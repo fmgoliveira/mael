@@ -331,8 +331,13 @@
   .compact.unread .subject {
     color: var(--ink);
   }
+  /* Unread dot, account marker and the gaps around them add up to 34px: the same width as the
+     category row icon plus its gap, so senders line up with the category names above. */
   .compact .dot {
-    margin-right: -2px;
+    margin-right: -4px;
+  }
+  .compact .acct {
+    margin-right: -1px;
   }
 
   /* Cozy and comfortable: stacked lines. */
