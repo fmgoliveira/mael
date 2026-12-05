@@ -60,5 +60,4 @@ test('settings tabs stay on one row at phone width', async ({ page, context }) =
     els.map((e) => Math.round(e.getBoundingClientRect().top)),
   );
   expect(new Set(tops).size).toBe(1);
-  await page.screenshot({ path: '/mnt/project-files/redesign/settings-mobile.png' });
 });
