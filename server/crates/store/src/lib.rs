@@ -13,6 +13,7 @@ pub mod blobs;
 pub mod changes;
 mod codec;
 pub mod drafts;
+pub mod images;
 pub mod mailboxes;
 pub mod messages;
 mod migrate;
@@ -93,10 +94,11 @@ impl Store {
         &self.pool
     }
 
-    /// Starts a write transaction. The first statement run in it should be a write so SQLite
-    /// takes the write lock immediately; all repository upserts satisfy this.
+    /// Starts a write transaction. It takes the write lock at once (`BEGIN IMMEDIATE`), so a
+    /// read followed by a write can never fail with `SQLITE_BUSY_SNAPSHOT` because another
+    /// writer committed in between; contention waits for the busy timeout instead.
     pub async fn begin(&self) -> Result<Tx> {
-        Ok(self.pool.begin().await?)
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
     /// Publishes the current modseq to subscribers. Call after committing changes.
@@ -235,7 +237,8 @@ impl Store {
              UNION SELECT html_blob FROM message WHERE html_blob IS NOT NULL AND deleted = 0
              UNION SELECT text_blob FROM message WHERE text_blob IS NOT NULL AND deleted = 0
              UNION SELECT blob_hash FROM attachment WHERE blob_hash IS NOT NULL
-             UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0",
+             UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0
+             UNION SELECT blob_hash FROM img_cache",
         )
         .fetch_all(&self.pool)
         .await?;

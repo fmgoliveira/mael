@@ -28,4 +28,6 @@ pub struct AppState {
     pub supervisor: Supervisor,
     /// Client operations.
     pub ops: OpsEngine,
+    /// Lets the image proxy contact private addresses (tests only; always false in production).
+    pub img_allow_private: bool,
 }

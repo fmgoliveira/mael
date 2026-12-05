@@ -94,6 +94,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         auth,
         supervisor,
         ops,
+        img_allow_private: false,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,
         public_url: config.public_url.clone(),
