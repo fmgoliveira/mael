@@ -1,0 +1,209 @@
+//! One full sync pass of an account: mailboxes, messages, then background bodies.
+
+use std::collections::HashMap;
+
+use mael_store::accounts::AccountRecord;
+use mael_store::blobs::BlobStore;
+use mael_store::mailboxes::{
+    delete_mailbox, list_mailboxes, set_mailbox_cursor, upsert_mailbox, MailboxRecord,
+};
+use mael_store::messages::{count_missing_bodies, list_missing_bodies};
+use mael_store::{new_id, Store, StoreError};
+
+use crate::adapter::{ProviderAdapter, ProviderError, RemoteMailbox, SyncPolicy};
+use crate::ingest::{clear_mailbox, refresh_mailbox_counts, store_body, IngestCtx, IngestSink};
+use crate::roles::infer_role;
+
+/// A sync pass failed.
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    /// The provider failed.
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+    /// The local database failed.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<mael_store::sqlx::Error> for SyncError {
+    fn from(e: mael_store::sqlx::Error) -> Self {
+        SyncError::Store(e.into())
+    }
+}
+
+/// What one pass did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    /// Messages inserted or changed.
+    pub changed: usize,
+    /// Messages removed.
+    pub removed: usize,
+    /// Bodies downloaded in this pass.
+    pub bodies_fetched: usize,
+    /// Bodies still to download (the caller should run another pass).
+    pub bodies_remaining: u64,
+}
+
+/// Limits of the background body download.
+#[derive(Debug, Clone, Copy)]
+pub struct BodyPolicy {
+    /// Only messages dated at or after this (unix ms) get bodies in the background (PLAN D3: last 12 months).
+    pub since: i64,
+    /// Bodies per pass, so the supervisor stays responsive.
+    pub batch: u32,
+}
+
+/// Syncs mailbox list, every mailbox, and a batch of bodies.
+pub async fn sync_account(
+    adapter: &mut dyn ProviderAdapter,
+    store: &Store,
+    blobs: &BlobStore,
+    account: &AccountRecord,
+    policy: &SyncPolicy,
+    bodies: BodyPolicy,
+) -> Result<SyncReport, SyncError> {
+    let mut report = SyncReport::default();
+    let remote = adapter.list_mailboxes().await?;
+    let local = reconcile_mailboxes(store, account, &remote).await?;
+
+    for rm in remote.iter().filter(|m| m.selectable) {
+        let Some(lm) = local.get(&rm.remote_id) else {
+            continue;
+        };
+        let ctx = IngestCtx {
+            store: store.clone(),
+            blobs: blobs.clone(),
+            user_id: account.user_id.clone(),
+            account_id: account.id.clone(),
+            mailbox_id: lm.id.clone(),
+        };
+        let mut sink = IngestSink::new(ctx);
+        let mut cursor = lm.cursor.clone();
+        let new_cursor = loop {
+            let attempt = match &cursor {
+                Some(c) => adapter.incremental_sync(rm, c, &mut sink).await,
+                None => adapter.initial_sync(rm, policy, &mut sink).await,
+            };
+            match attempt {
+                Err(ProviderError::CursorInvalid) if cursor.is_some() => {
+                    tracing::info!(mailbox = %rm.name, "cursor invalid, resyncing mailbox from scratch");
+                    clear_mailbox(store, &account.user_id, &lm.id).await?;
+                    set_mailbox_cursor(&mut *store.pool().acquire().await?, &lm.id, None).await?;
+                    cursor = None;
+                }
+                other => break other?,
+            }
+        };
+        // Persist the cursor only after every batch was applied, so a failed pass is retried in full.
+        set_mailbox_cursor(
+            &mut *store.pool().acquire().await?,
+            &lm.id,
+            Some(&new_cursor),
+        )
+        .await?;
+        report.changed += sink.changed;
+        report.removed += sink.removed;
+        refresh_mailbox_counts(store, &lm.id).await?;
+    }
+
+    // Background bodies, newest first.
+    let by_local_id: HashMap<&str, &RemoteMailbox> = local
+        .iter()
+        .filter_map(|(remote_id, lm)| {
+            remote
+                .iter()
+                .find(|r| &r.remote_id == remote_id)
+                .map(|r| (lm.id.as_str(), r))
+        })
+        .collect();
+    let pending = list_missing_bodies(
+        &mut *store.pool().acquire().await?,
+        &account.id,
+        bodies.since,
+        bodies.batch,
+    )
+    .await?;
+    for p in pending {
+        let Some(rm) = by_local_id.get(p.mailbox_id.as_str()) else {
+            continue;
+        };
+        match adapter.fetch_body(rm, &p.remote_id).await {
+            Ok(raw) => {
+                store_body(store, blobs, &account.user_id, &p.message_id, &raw).await?;
+                report.bodies_fetched += 1;
+            }
+            // Deleted since the listing; the next incremental sync removes it.
+            Err(ProviderError::NotFound(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    report.bodies_remaining = count_missing_bodies(
+        &mut *store.pool().acquire().await?,
+        &account.id,
+        bodies.since,
+    )
+    .await?;
+    Ok(report)
+}
+
+/// Brings the stored mailbox list in line with the provider's. Returns local records by remote id.
+async fn reconcile_mailboxes(
+    store: &Store,
+    account: &AccountRecord,
+    remote: &[RemoteMailbox],
+) -> Result<HashMap<String, MailboxRecord>, SyncError> {
+    let existing = list_mailboxes(&mut *store.pool().acquire().await?, &account.id).await?;
+    let mut by_remote: HashMap<String, MailboxRecord> = existing
+        .into_iter()
+        .map(|m| (m.remote_id.clone(), m))
+        .collect();
+
+    // First assign ids so parents can be resolved in any order.
+    let ids: HashMap<&str, String> = remote
+        .iter()
+        .map(|r| {
+            (
+                r.remote_id.as_str(),
+                by_remote
+                    .get(&r.remote_id)
+                    .map_or_else(new_id, |m| m.id.clone()),
+            )
+        })
+        .collect();
+    let mut tx = store.begin().await?;
+    for r in remote {
+        let id = ids[r.remote_id.as_str()].clone();
+        let prev = by_remote.get(&r.remote_id);
+        let rec = MailboxRecord {
+            id,
+            user_id: account.user_id.clone(),
+            account_id: account.id.clone(),
+            name: r.name.clone(),
+            role: infer_role(r.role_hint, &r.remote_id, &r.name),
+            parent_id: r.parent.as_deref().and_then(|p| ids.get(p).cloned()),
+            remote_id: r.remote_id.clone(),
+            cursor: prev.and_then(|p| p.cursor.clone()),
+            unread_count: prev.map_or(0, |p| p.unread_count),
+            total_count: prev.map_or(0, |p| p.total_count),
+        };
+        upsert_mailbox(&mut tx, &rec).await?;
+        by_remote.insert(r.remote_id.clone(), rec);
+    }
+    tx.commit().await?;
+
+    // Mailboxes that vanished at the provider.
+    let gone: Vec<String> = by_remote
+        .keys()
+        .filter(|k| !ids.contains_key(k.as_str()))
+        .cloned()
+        .collect();
+    for remote_id in gone {
+        if let Some(m) = by_remote.remove(&remote_id) {
+            clear_mailbox(store, &account.user_id, &m.id).await?;
+            let mut conn = store.pool().acquire().await?;
+            delete_mailbox(&mut conn, &account.user_id, &m.id).await?;
+        }
+    }
+    store.announce().await;
+    Ok(by_remote)
+}

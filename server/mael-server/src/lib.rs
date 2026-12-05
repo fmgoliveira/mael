@@ -5,6 +5,7 @@ pub mod api;
 pub mod backup;
 pub mod cli;
 pub mod config;
+pub mod providers;
 pub mod proxy;
 pub mod state;
 
@@ -16,6 +17,7 @@ use config::{Config, LogFormat};
 use mael_core::auth::AuthService;
 use mael_store::blobs::BlobStore;
 use mael_store::Store;
+use mael_sync::supervisor::{Supervisor, SupervisorConfig};
 use state::AppState;
 use tracing_subscriber::EnvFilter;
 
@@ -71,10 +73,18 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
     let store = Store::open(&config.data_dir.join(DB_FILE)).await?;
     let blobs = BlobStore::open(&config.data_dir).await?;
     let auth = Arc::new(AuthService::new(store.clone(), config.master_key.clone()));
+    let supervisor = Supervisor::new(
+        store.clone(),
+        blobs.clone(),
+        config.master_key.clone(),
+        Arc::new(providers::Providers),
+        SupervisorConfig::default(),
+    );
     Ok(AppState {
         store,
         blobs,
         auth,
+        supervisor,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,
         public_url: config.public_url.clone(),
@@ -88,13 +98,17 @@ pub async fn serve(
 ) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, version = VERSION, "listening");
-    let app = api::router(build_state(config).await?);
+    let state = build_state(config).await?;
+    state.supervisor.start_all().await?;
+    let supervisor = state.supervisor.clone();
+    let app = api::router(state);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
     .await?;
+    supervisor.shutdown();
     tracing::info!("server stopped");
     Ok(())
 }

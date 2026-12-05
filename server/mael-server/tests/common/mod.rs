@@ -41,10 +41,18 @@ impl TestApp {
             .unwrap()
             .as_bytes()
             .to_vec();
+        let supervisor = mael_sync::supervisor::Supervisor::new(
+            store.clone(),
+            blobs.clone(),
+            key.clone(),
+            std::sync::Arc::new(mael_server::providers::Providers),
+            mael_sync::supervisor::SupervisorConfig::default(),
+        );
         let state = AppState {
             store,
             blobs,
             auth,
+            supervisor,
             key,
             trust_proxy: true,
             public_url: None,

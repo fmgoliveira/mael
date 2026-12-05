@@ -97,7 +97,7 @@ fn message(id: &str, thread: &str, mailbox: &str, uid: i64) -> MessageRecord {
         size: 10,
         placements: vec![Placement {
             mailbox_id: mailbox.into(),
-            uid: Some(uid),
+            remote_id: Some(uid.to_string()),
         }],
         subject_norm: "hello".into(),
         reply_like: false,
@@ -189,7 +189,7 @@ async fn flag_change_and_move_are_changes() {
     );
     m.placements = vec![Placement {
         mailbox_id: "m2".into(),
-        uid: Some(9),
+        remote_id: Some("9".into()),
     }];
     assert_eq!(
         upsert_message(&mut conn, &m).await.unwrap(),
@@ -199,10 +199,13 @@ async fn flag_change_and_move_are_changes() {
     assert!(got.flags.seen);
     assert_eq!(got.placements[0].mailbox_id, "m2");
     assert_eq!(
-        find_by_uid(&mut conn, "m2", 9).await.unwrap().as_deref(),
+        find_by_remote_id(&mut conn, "m2", "9")
+            .await
+            .unwrap()
+            .as_deref(),
         Some("x1")
     );
-    assert_eq!(find_by_uid(&mut conn, "m1", 1).await.unwrap(), None);
+    assert_eq!(find_by_remote_id(&mut conn, "m1", "1").await.unwrap(), None);
 }
 
 #[tokio::test]

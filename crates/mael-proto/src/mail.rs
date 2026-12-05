@@ -251,3 +251,64 @@ pub struct Draft {
     /// Plain-text alternative.
     pub body_text: String,
 }
+
+/// Transport security of an IMAP or SMTP connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ConnectionSecurity {
+    /// TLS from the first byte (IMAPS 993, SMTPS 465).
+    Tls,
+    /// Plain connection upgraded with STARTTLS (IMAP 143, SMTP 587).
+    Starttls,
+    /// No encryption. Only accepted for loopback and test servers.
+    Plain,
+}
+
+/// Server settings of a generic IMAP/SMTP account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ImapSettings {
+    /// IMAP host name.
+    pub imap_host: String,
+    /// IMAP port.
+    pub imap_port: u16,
+    /// IMAP transport security.
+    pub imap_security: ConnectionSecurity,
+    /// SMTP host name.
+    pub smtp_host: String,
+    /// SMTP port.
+    pub smtp_port: u16,
+    /// SMTP transport security.
+    pub smtp_security: ConnectionSecurity,
+    /// Login name for both servers.
+    pub username: String,
+    /// Password or app password. Stored sealed on the server, never returned.
+    pub password: String,
+}
+
+/// Request body of `POST /api/v1/accounts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CreateAccountRequest {
+    /// Provider family. Only `imap` is accepted until the Gmail and Graph adapters land.
+    pub provider: Provider,
+    /// Display name for the account.
+    pub name: String,
+    /// Primary email address.
+    pub email: String,
+    /// Colour index 1..=6; the server picks the next free one when absent.
+    pub color: Option<u8>,
+    /// Required when `provider` is `imap`.
+    pub imap: Option<ImapSettings>,
+}
+
+/// Request body of `PATCH /api/v1/accounts/:id`. Absent fields stay unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AccountPatch {
+    /// New display name.
+    pub name: Option<String>,
+    /// New colour index 1..=6.
+    pub color: Option<u8>,
+}

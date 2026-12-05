@@ -6,6 +6,7 @@ use mael_core::auth::AuthService;
 use mael_core::crypto::MasterKey;
 use mael_store::blobs::BlobStore;
 use mael_store::Store;
+use mael_sync::supervisor::Supervisor;
 
 /// Everything handlers need. Cheap to clone.
 #[derive(Clone)]
@@ -22,4 +23,6 @@ pub struct AppState {
     pub trust_proxy: bool,
     /// Public URL of the server, when configured.
     pub public_url: Option<String>,
+    /// Per-account sync tasks.
+    pub supervisor: Supervisor,
 }

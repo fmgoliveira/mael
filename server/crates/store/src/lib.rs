@@ -8,6 +8,7 @@
 //!   transaction obtained from [`Store::begin`].
 
 pub mod accounts;
+pub mod attachments;
 pub mod blobs;
 pub mod changes;
 mod codec;
@@ -57,6 +58,7 @@ pub type Tx = Transaction<'static, Sqlite>;
 #[derive(Clone, Debug)]
 pub struct Store {
     pool: SqlitePool,
+    notify: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
 }
 
 impl Store {
@@ -73,8 +75,14 @@ impl Store {
             .max_connections(4)
             .connect_with(options)
             .await?;
-        let store = Self { pool };
+        let (tx, _) = tokio::sync::watch::channel(0);
+        let store = Self {
+            pool,
+            notify: std::sync::Arc::new(tx),
+        };
         migrate::run(&store.pool).await?;
+        let current = store.current_modseq().await?;
+        store.notify.send_replace(current);
         Ok(store)
     }
 
@@ -87,6 +95,25 @@ impl Store {
     /// takes the write lock immediately; all repository upserts satisfy this.
     pub async fn begin(&self) -> Result<Tx> {
         Ok(self.pool.begin().await?)
+    }
+
+    /// Publishes the current modseq to subscribers. Call after committing changes.
+    pub async fn announce(&self) {
+        if let Ok(m) = self.current_modseq().await {
+            self.notify.send_if_modified(|v| {
+                if *v == m {
+                    false
+                } else {
+                    *v = m;
+                    true
+                }
+            });
+        }
+    }
+
+    /// Subscribes to "state changed" announcements; the value is the latest announced modseq.
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.notify.subscribe()
     }
 
     /// Current value of the global modseq counter.

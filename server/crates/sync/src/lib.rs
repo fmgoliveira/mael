@@ -1,3 +1,10 @@
-//! Sync engine for Mael: threading, categorizing, provider adapters and operations.
+//! Sync engine for Mael: provider adapter trait, threading, categorizing, operations.
 
+pub mod adapter;
+pub mod conformance;
+pub mod engine;
+pub mod fake;
+pub mod ingest;
+pub mod roles;
+pub mod supervisor;
 pub mod threading;
