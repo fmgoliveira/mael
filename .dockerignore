@@ -1,6 +1,7 @@
 /target
 .git
-web
+web/node_modules
+web/dist
 android
 desktop
 design

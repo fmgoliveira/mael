@@ -8,6 +8,7 @@ pub mod config;
 pub mod providers;
 pub mod proxy;
 pub mod state;
+pub mod static_files;
 
 use std::net::SocketAddr;
 
