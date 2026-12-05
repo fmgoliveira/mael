@@ -1,6 +1,11 @@
 //! HTTP API, versioned under `/api/v1`.
 
+mod auth;
+mod error;
 mod health;
+
+pub use auth::require_auth;
+pub use error::ApiError;
 
 use axum::http::{HeaderName, Request};
 use axum::middleware;
@@ -11,6 +16,7 @@ use tower_http::request_id::{
 use tower_http::trace::TraceLayer;
 
 use crate::proxy;
+use crate::state::AppState;
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
@@ -27,9 +33,21 @@ impl MakeRequestId for UuidRequestId {
 
 /// Builds the full application router.
 ///
-/// `trust_proxy` controls whether `X-Forwarded-*` headers are believed.
-pub fn router(trust_proxy: bool) -> Router {
-    let v1 = Router::new().merge(health::routes());
+/// Routes in the protected group require a bearer token (see [`require_auth`]).
+pub fn router(state: AppState) -> Router {
+    let trust_proxy = state.trust_proxy;
+    let protected =
+        Router::new()
+            .merge(auth::protected_routes())
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            ));
+    let v1 = Router::new()
+        .merge(health::routes())
+        .merge(auth::public_routes())
+        .merge(protected)
+        .with_state(state);
 
     Router::new()
         .nest("/api/v1", v1)
