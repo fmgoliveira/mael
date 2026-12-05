@@ -437,6 +437,35 @@ impl ProviderAdapter for FakeAdapter {
         }
     }
 
+    async fn search(
+        &mut self,
+        query: &RemoteSearch,
+        within: &[RemoteMailbox],
+        limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        let st = self.check()?;
+        let mut out = Vec::new();
+        for mb in within {
+            let Some(m) = st.mailboxes.get(&mb.remote_id) else {
+                continue;
+            };
+            for (uid, msg) in m.messages.iter().rev() {
+                let text = String::from_utf8_lossy(&msg.raw).to_lowercase();
+                let head = String::from_utf8_lossy(&header_block(&msg.raw)).to_lowercase();
+                let has = |hay: &str, w: &String| hay.contains(&w.to_lowercase());
+                let ok = query.text.iter().all(|w| has(&text, w))
+                    && query.from.iter().all(|w| has(&head, w))
+                    && query.to.iter().all(|w| has(&head, w))
+                    && query.subject.iter().all(|w| has(&head, w));
+                if ok {
+                    out.push((mb.remote_id.clone(), remote_message(*uid, msg)));
+                }
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
     async fn send(&mut self, mime: &[u8], _identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
         let mut st = self.check()?;
         st.sent.push(mime.to_vec());

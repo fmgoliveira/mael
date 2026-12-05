@@ -27,8 +27,12 @@ use mael_store::threads::{get_thread, set_pinned};
 use mael_store::uploads::get_upload;
 use mael_store::{new_id, Store};
 
-use crate::adapter::{IdentityInfo, ProviderAdapter, ProviderOp, SyncPolicy};
+use crate::adapter::{
+    IdentityInfo, MailboxDelta, ProviderAdapter, ProviderOp, RemoteMailbox, RemoteSearch,
+    SyncPolicy,
+};
 use crate::engine::sync_mailbox;
+use crate::ingest::{apply_delta, IngestCtx};
 use crate::supervisor::{load_account_secrets, AdapterFactory};
 use crate::threading::recompute_thread;
 
@@ -1119,5 +1123,118 @@ impl OpsEngine {
         crate::ingest::store_body(&self.store, &self.blobs, user_id, message_id, &raw)
             .await
             .map_err(internal)
+    }
+}
+
+/// What a provider search brought in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RemoteSearchReport {
+    /// Messages added or refreshed on the server.
+    pub imported: usize,
+    /// Accounts whose provider could not be searched (offline, unsupported, rejected).
+    pub failed: usize,
+}
+
+/// How long one provider may take to answer a search.
+const REMOTE_SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
+impl OpsEngine {
+    /// Asks every account's provider for matches and stores them like synced mail, so the
+    /// server's own search finds them afterwards. Bodies stay at the provider until opened.
+    pub async fn search_remote(
+        &self,
+        user_id: &str,
+        query: &RemoteSearch,
+        limit: usize,
+    ) -> Result<RemoteSearchReport, String> {
+        let mut report = RemoteSearchReport::default();
+        let accounts = {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            mael_store::accounts::list_accounts(&mut conn, user_id)
+                .await
+                .map_err(db)?
+        };
+        for account in accounts {
+            match self.search_account(&account, query, limit).await {
+                Ok(n) => report.imported += n,
+                Err(e) => {
+                    tracing::warn!(account = %account.id, error = %e, "provider search failed");
+                    report.failed += 1;
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    async fn search_account(
+        &self,
+        account: &AccountRecord,
+        query: &RemoteSearch,
+        limit: usize,
+    ) -> Result<usize, String> {
+        let mailboxes: Vec<MailboxRecord> = {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            list_mailboxes(&mut conn, &account.id).await.map_err(db)?
+        }
+        .into_iter()
+        // What the person deleted or marked as junk stays out unless a search names it.
+        .filter(|m| {
+            !matches!(
+                m.role,
+                MailboxRole::Trash | MailboxRole::Spam | MailboxRole::Drafts
+            )
+        })
+        .collect();
+        let within: Vec<RemoteMailbox> = mailboxes
+            .iter()
+            .map(|m| RemoteMailbox {
+                remote_id: m.remote_id.clone(),
+                name: m.name.clone(),
+                role_hint: None,
+                parent: None,
+                selectable: true,
+            })
+            .collect();
+        let secrets = load_account_secrets(&self.store, &self.key, &account.id).await?;
+        let mut adapter = self
+            .factory
+            .create(account, &secrets)
+            .await
+            .map_err(|e| e.to_string())?;
+        let found = tokio::time::timeout(REMOTE_SEARCH_TIMEOUT, async {
+            adapter.connect().await?;
+            adapter.search(query, &within, limit).await
+        })
+        .await
+        .map_err(|_| "the provider took too long".to_owned())?
+        .map_err(|e| e.to_string())?;
+        let mut by_mailbox: HashMap<String, Vec<crate::adapter::RemoteMessage>> = HashMap::new();
+        for (mailbox, m) in found {
+            by_mailbox.entry(mailbox).or_default().push(m);
+        }
+        let mut imported = 0;
+        for lm in &mailboxes {
+            let Some(upserts) = by_mailbox.remove(&lm.remote_id) else {
+                continue;
+            };
+            let ctx = IngestCtx {
+                store: self.store.clone(),
+                blobs: self.blobs.clone(),
+                user_id: account.user_id.clone(),
+                account_id: account.id.clone(),
+                mailbox_id: lm.id.clone(),
+            };
+            let (changed, _) = apply_delta(
+                &ctx,
+                MailboxDelta {
+                    upserts,
+                    removed: Vec::new(),
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            imported += changed;
+        }
+        Ok(imported)
     }
 }

@@ -981,3 +981,43 @@ async fn role_overrides_win_over_the_guess_and_survive_resync() {
         assert_eq!(role, "archive");
     }
 }
+
+#[tokio::test]
+async fn provider_search_imports_matches_that_were_not_synced() {
+    use mael_sync::adapter::RemoteSearch;
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.thread_ids().await.len(), 1);
+    // Older mail the server never fetched.
+    e.server.add_message(
+        "Archive",
+        &mail("Old <old@past.example>", "contract 2019", ""),
+        true,
+    );
+    e.server.add_message(
+        "Archive",
+        &mail("Other <other@past.example>", "invoice", ""),
+        true,
+    );
+    let q = RemoteSearch {
+        from: vec!["old@past.example".into()],
+        ..Default::default()
+    };
+    let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!((r.imported, r.failed), (1, 0));
+    assert_eq!(e.thread_ids().await.len(), 2);
+    e.thread_named("contract 2019").await;
+    // Searching again changes nothing.
+    let again = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!(again.failed, 0);
+    assert_eq!(e.thread_ids().await.len(), 2);
+    // A provider that cannot search is reported, not fatal.
+    e.server.fail_next(ProviderError::Unsupported);
+    let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!(r.failed, 1);
+}

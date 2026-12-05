@@ -323,6 +323,34 @@ fn member(labels: &[String], mailbox: &str) -> bool {
     has(mailbox)
 }
 
+/// Gmail's search syntax for a [`RemoteSearch`].
+fn gmail_query(q: &RemoteSearch) -> String {
+    let quote = |v: &str| format!("\"{}\"", v.replace('"', ""));
+    let mut parts: Vec<String> = Vec::new();
+    parts.extend(q.from.iter().map(|v| format!("from:{}", quote(v))));
+    parts.extend(q.to.iter().map(|v| format!("to:{}", quote(v))));
+    parts.extend(q.subject.iter().map(|v| format!("subject:{}", quote(v))));
+    parts.extend(q.text.iter().map(|v| quote(v)));
+    if q.has_attachment {
+        parts.push("has:attachment".into());
+    }
+    if q.unread {
+        parts.push("is:unread".into());
+    }
+    if q.starred {
+        parts.push("is:starred".into());
+    }
+    if let Some(ms) = q.after_ms {
+        let (y, m, d) = civil_day(ms);
+        parts.push(format!("after:{y}/{m}/{d}"));
+    }
+    if let Some(ms) = q.before_ms {
+        let (y, m, d) = civil_day(ms);
+        parts.push(format!("before:{y}/{m}/{d}"));
+    }
+    parts.join(" ")
+}
+
 fn parse_cursor(c: &str) -> ProviderResult<u64> {
     c.parse::<u64>().map_err(|_| ProviderError::CursorInvalid)
 }
@@ -707,6 +735,30 @@ impl ProviderAdapter for GmailAdapter {
         })
     }
 
+    async fn search(
+        &mut self,
+        query: &RemoteSearch,
+        within: &[RemoteMailbox],
+        limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        let q = vec![
+            ("q", gmail_query(query)),
+            ("maxResults", limit.clamp(1, 100).to_string()),
+        ];
+        let page: IdList = self.client.get("/messages", &q, Cost::Normal).await?;
+        let ids: Vec<String> = page.messages.into_iter().map(|m| m.id).collect();
+        let mut out = Vec::new();
+        for (_, meta) in self.metas(&ids, false).await? {
+            let Some(m) = meta else { continue };
+            for mb in within {
+                if member(&m.labels, &mb.remote_id) {
+                    out.push((mb.remote_id.clone(), m.remote.clone()));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
         #[derive(Deserialize)]
         struct SendAs {
@@ -831,6 +883,24 @@ impl GmailAdapter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gmail_query_uses_gmail_operators() {
+        let q = {
+            use mael_sync::adapter::RemoteSearch;
+            RemoteSearch {
+                from: vec!["ann".into()],
+                subject: vec!["q1 plan".into()],
+                text: vec!["budget".into()],
+                has_attachment: true,
+                after_ms: Some(1_733_011_200_000), // 2024-12-01
+                ..Default::default()
+            }
+        };
+        assert_eq!(
+            gmail_query(&q),
+            "from:\"ann\" subject:\"q1 plan\" \"budget\" has:attachment after:2024/12/1"
+        );
+    }
     use super::*;
 
     fn labels(l: &[&str]) -> Vec<String> {

@@ -118,6 +118,8 @@ struct GMessage {
     flag: Flag,
     #[serde(rename = "internetMessageHeaders", default)]
     headers: Vec<Header>,
+    #[serde(rename = "parentFolderId")]
+    parent_folder: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -330,6 +332,30 @@ fn rfc2822(ms: i64) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+/// KQL for a [`RemoteSearch`] (the text between the quotes of `$search`).
+fn graph_query(q: &RemoteSearch) -> String {
+    let clean = |v: &str| v.replace(['"', '\\'], "");
+    let mut parts: Vec<String> = Vec::new();
+    parts.extend(q.from.iter().map(|v| format!("from:{}", clean(v))));
+    parts.extend(q.to.iter().map(|v| format!("to:{}", clean(v))));
+    parts.extend(q.subject.iter().map(|v| format!("subject:{}", clean(v))));
+    parts.extend(q.text.iter().map(|v| clean(v)));
+    if q.has_attachment {
+        parts.push("hasattachments:true".into());
+    }
+    let day = |ms| {
+        let (y, m, d) = civil_day(ms);
+        format!("{y}-{m:02}-{d:02}")
+    };
+    if let Some(ms) = q.after_ms {
+        parts.push(format!("received>={}", day(ms)));
+    }
+    if let Some(ms) = q.before_ms {
+        parts.push(format!("received<{}", day(ms)));
+    }
+    parts.join(" ")
 }
 
 fn to_remote(m: GMessage) -> RemoteMessage {
@@ -549,6 +575,33 @@ impl ProviderAdapter for GraphAdapter {
         })
     }
 
+    async fn search(
+        &mut self,
+        query: &RemoteSearch,
+        within: &[RemoteMailbox],
+        limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        // `$search` cannot be combined with `$filter` or `$orderby`, so every condition goes
+        // into the KQL string. One call covers all folders; `parentFolderId` places each hit.
+        let params = vec![
+            ("$search", format!("\"{}\"", graph_query(query))),
+            ("$select", format!("{SELECT},parentFolderId")),
+            ("$top", limit.clamp(1, 100).to_string()),
+        ];
+        let page: DeltaPage = self
+            .client
+            .get("/messages", &params, &[("ConsistencyLevel", "eventual")])
+            .await?;
+        let mut out = Vec::new();
+        for m in page.value {
+            let folder = m.parent_folder.clone().unwrap_or_default();
+            if within.iter().any(|w| w.remote_id == folder) {
+                out.push((folder, to_remote(m)));
+            }
+        }
+        Ok(out)
+    }
+
     async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
         #[derive(Deserialize)]
         struct Me {
@@ -683,6 +736,24 @@ impl GraphAdapter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn graph_query_is_kql() {
+        let q = {
+            use mael_sync::adapter::RemoteSearch;
+            RemoteSearch {
+                from: vec!["ann".into()],
+                subject: vec!["q1 plan".into()],
+                text: vec!["budget".into()],
+                has_attachment: true,
+                after_ms: Some(1_733_011_200_000), // 2024-12-01
+                ..Default::default()
+            }
+        };
+        assert_eq!(
+            graph_query(&q),
+            "from:ann subject:q1 plan budget hasattachments:true received>=2024-12-01"
+        );
+    }
     use super::*;
 
     #[test]

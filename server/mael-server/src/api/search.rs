@@ -1,7 +1,7 @@
 //! `GET /api/v1/search`: full-text search over the server's copy of the mail.
 
 use axum::extract::{Query, State};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use mael_core::auth::AuthContext;
 use mael_proto::SearchResponse;
@@ -13,7 +13,9 @@ use crate::state::AppState;
 
 /// Routes (need a bearer token).
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/search", get(search))
+    Router::new()
+        .route("/search", get(search))
+        .route("/search/remote", post(search_remote))
 }
 
 #[derive(Deserialize)]
@@ -59,5 +61,64 @@ async fn search(
     Ok(Json(SearchResponse {
         threads,
         next_cursor: page.next.map(|n| n.to_string()),
+    }))
+}
+
+#[derive(Deserialize)]
+struct RemoteBody {
+    q: String,
+}
+
+/// Result of a provider search: the client then repeats its normal search.
+#[derive(serde::Serialize)]
+struct RemoteResult {
+    imported: usize,
+    failed: usize,
+}
+
+/// The positive conditions of a query, as the providers can take them. Negated terms and
+/// anything a provider cannot express are left to the server's own search afterwards.
+fn remote_query(q: &mael_search::query::Query) -> mael_sync::adapter::RemoteSearch {
+    use mael_search::query::{Clause, Flag};
+    let mut r = mael_sync::adapter::RemoteSearch::default();
+    for t in q.terms.iter().filter(|t| !t.negated) {
+        match &t.clause {
+            Clause::Text(v) => r.text.push(v.clone()),
+            Clause::From(v) => r.from.push(v.clone()),
+            Clause::To(v) => r.to.push(v.clone()),
+            Clause::Subject(v) => r.subject.push(v.clone()),
+            Clause::Is(Flag::Unread) => r.unread = true,
+            Clause::Is(Flag::Starred) => r.starred = true,
+            Clause::Is(Flag::Attachment) => r.has_attachment = true,
+            Clause::After(ms) => r.after_ms = Some(*ms),
+            Clause::Before(ms) => r.before_ms = Some(*ms),
+            _ => {}
+        }
+    }
+    r
+}
+
+async fn search_remote(
+    State(s): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Json(body): Json<RemoteBody>,
+) -> Result<Json<RemoteResult>, ApiError> {
+    if body.q.len() > 1000 {
+        return Err(ApiError::bad_request("the query is too long"));
+    }
+    let query = remote_query(&mael_search::query::parse(&body.q));
+    if query.is_empty() {
+        return Err(ApiError::bad_request("add something to search for"));
+    }
+    let report = s
+        .ops
+        .search_remote(&ctx.user_id, &query, 100)
+        .await
+        .map_err(|e| ApiError::internal(std::io::Error::other(e)))?;
+    // Make what was just stored searchable before the client asks again.
+    s.indexer.catch_up().await.map_err(ApiError::internal)?;
+    Ok(Json(RemoteResult {
+        imported: report.imported,
+        failed: report.failed,
     }))
 }

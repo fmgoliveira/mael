@@ -249,6 +249,51 @@ pub struct RemoteContact {
     pub name: Option<String>,
 }
 
+/// What to look for when the provider's own index is searched. Only the positive conditions of
+/// the user's query: the provider is asked for candidates, and the server's own search decides
+/// what finally matches (negation, exact phrases, flags the provider cannot express).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteSearch {
+    /// Free words.
+    pub text: Vec<String>,
+    /// Sender names or addresses.
+    pub from: Vec<String>,
+    /// Recipient names or addresses.
+    pub to: Vec<String>,
+    /// Subject words.
+    pub subject: Vec<String>,
+    /// Must have an attachment.
+    pub has_attachment: bool,
+    /// Must be unread.
+    pub unread: bool,
+    /// Must be starred.
+    pub starred: bool,
+    /// On or after this day (unix ms).
+    pub after_ms: Option<i64>,
+    /// Before this day (unix ms).
+    pub before_ms: Option<i64>,
+}
+
+impl RemoteSearch {
+    /// True when nothing would narrow the search.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `(year, month, day)` of a unix-millisecond time, UTC.
+pub fn civil_day(ms: i64) -> (i64, u32, u32) {
+    let z = ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
 /// The provider interface. Implementations must be cancel-safe at `await` points: the
 /// supervisor aborts the task when an account is removed.
 #[async_trait]
@@ -290,6 +335,18 @@ pub trait ProviderAdapter: Send {
 
     /// Sends a message.
     async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome>;
+
+    /// Searches the provider's own index (mail the server has not synced, such as older mail).
+    /// Returns candidates as `(mailbox remote id, message)`, newest first, at most `limit`
+    /// messages. A message in several mailboxes is reported once per mailbox listed in `within`.
+    async fn search(
+        &mut self,
+        _query: &RemoteSearch,
+        _within: &[RemoteMailbox],
+        _limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        Err(ProviderError::Unsupported)
+    }
 
     /// Addresses the account can send as. Providers without that notion report none.
     async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
