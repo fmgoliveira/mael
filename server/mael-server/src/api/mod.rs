@@ -2,7 +2,9 @@
 
 mod accounts;
 mod auth;
+mod changes;
 mod error;
+mod events;
 mod health;
 mod ops;
 
@@ -42,6 +44,7 @@ pub fn router(state: AppState) -> Router {
         .merge(auth::protected_routes())
         .merge(accounts::routes())
         .merge(ops::routes())
+        .merge(changes::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -49,6 +52,7 @@ pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .merge(health::routes())
         .merge(auth::public_routes())
+        .merge(events::routes())
         .merge(protected)
         .with_state(state);
 

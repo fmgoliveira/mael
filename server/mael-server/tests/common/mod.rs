@@ -95,6 +95,25 @@ impl TestApp {
         (status, v)
     }
 
+    /// A code for the step `steps` after now (each code can be used once).
+    pub fn code_ahead(&self, steps: u64) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        totp_code_at(&self.totp_secret, now + 30 * steps)
+    }
+
+    /// Logs in with the code `steps` ahead, for a second device in the same test.
+    pub async fn login_ahead(&self, ip: &str, steps: u64) -> (StatusCode, Value) {
+        self.json(post_json(
+            "/api/v1/auth/login",
+            json!({"email":"me@example.com","password":PASSWORD,"totp":self.code_ahead(steps),"device_name":"Test2","platform":"web"}),
+            Some(ip),
+        ))
+        .await
+    }
+
     pub async fn login(&self, ip: &str) -> (StatusCode, Value) {
         self.json(post_json(
             "/api/v1/auth/login",

@@ -107,3 +107,11 @@ pub struct ApiError {
     /// Seconds to wait before retrying, for `rate_limited`.
     pub retry_after: Option<u32>,
 }
+
+/// First message a client sends on `WS /api/v1/events`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EventsAuth {
+    /// Current access token.
+    pub token: String,
+}
