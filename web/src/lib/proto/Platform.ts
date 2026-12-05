@@ -3,4 +3,4 @@
 /**
  * Kind of client a device is.
  */
-export type Platform = 'web' | 'windows' | 'android';
+export type Platform = "web" | "windows" | "android";

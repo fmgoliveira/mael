@@ -3,4 +3,4 @@
 /**
  * Smart Inbox category assigned by the server to every new conversation.
  */
-export type Category = 'people' | 'invitations' | 'notifications' | 'newsletters';
+export type Category = "people" | "invitations" | "notifications" | "newsletters";

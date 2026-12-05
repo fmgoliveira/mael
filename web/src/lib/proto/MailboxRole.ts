@@ -3,5 +3,4 @@
 /**
  * Role of a mailbox. Hides the Gmail label / Graph folder / IMAP folder difference from the UI.
  */
-export type MailboxRole =
-  'inbox' | 'sent' | 'drafts' | 'archive' | 'trash' | 'spam' | 'snoozed' | 'custom';
+export type MailboxRole = "inbox" | "sent" | "drafts" | "archive" | "trash" | "spam" | "snoozed" | "custom";

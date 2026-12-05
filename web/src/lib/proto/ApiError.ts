@@ -3,17 +3,16 @@
 /**
  * Generic error body for all non-2xx API responses.
  */
-export type ApiError = {
-  /**
-   * Stable machine-readable code, e.g. `invalid_credentials`, `rate_limited`, `unauthorized`.
-   */
-  code: string;
-  /**
-   * Short human-readable message. Never contains secrets or mail content.
-   */
-  message: string;
-  /**
-   * Seconds to wait before retrying, for `rate_limited`.
-   */
-  retry_after: number | null;
-};
+export type ApiError = { 
+/**
+ * Stable machine-readable code, e.g. `invalid_credentials`, `rate_limited`, `unauthorized`.
+ */
+code: string, 
+/**
+ * Short human-readable message. Never contains secrets or mail content.
+ */
+message: string, 
+/**
+ * Seconds to wait before retrying, for `rate_limited`.
+ */
+retry_after: number | null, };

@@ -3,9 +3,8 @@
 /**
  * First message a client sends on `WS /api/v1/events`.
  */
-export type EventsAuth = {
-  /**
-   * Current access token.
-   */
-  token: string;
-};
+export type EventsAuth = { 
+/**
+ * Current access token.
+ */
+token: string, };
