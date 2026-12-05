@@ -1,0 +1,745 @@
+//! Client operations against the in-memory provider.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use mael_core::crypto::MasterKey;
+use mael_proto::{
+    AccountId, AccountStatus, Address, Category, Draft, DraftId, IdentityId, MailboxRole, Op,
+    OpEnvelope, OpId, OpOutcome, Provider, ThreadId,
+};
+use mael_store::accounts::{upsert_account, upsert_identity, AccountRecord};
+use mael_store::blobs::BlobStore;
+use mael_store::Store;
+use mael_sync::adapter::{ProviderAdapter, ProviderError, SyncPolicy};
+use mael_sync::conformance::sample_message;
+use mael_sync::engine::{sync_account, BodyPolicy};
+use mael_sync::fake::FakeServer;
+use mael_sync::ops::OpsEngine;
+use mael_sync::supervisor::AdapterFactory;
+
+const USER: &str = "u1";
+
+struct Factory(FakeServer);
+
+#[async_trait]
+impl AdapterFactory for Factory {
+    async fn create(
+        &self,
+        _a: &AccountRecord,
+        _s: &HashMap<String, Vec<u8>>,
+    ) -> Result<Box<dyn ProviderAdapter>, ProviderError> {
+        Ok(Box::new(self.0.adapter()))
+    }
+}
+
+struct Env {
+    _dir: tempfile::TempDir,
+    store: Store,
+    blobs: BlobStore,
+    server: FakeServer,
+    ops: OpsEngine,
+    account: AccountRecord,
+}
+
+async fn env() -> Env {
+    env_with(true).await
+}
+
+async fn env_with(extra_folders: bool) -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("t.db")).await.unwrap();
+    let blobs = BlobStore::open(dir.path()).await.unwrap();
+    let server = FakeServer::new();
+    if extra_folders {
+        server.add_mailbox("Archive", Some(MailboxRole::Archive));
+        server.add_mailbox("Trash", Some(MailboxRole::Trash));
+        server.add_mailbox("Spam", Some(MailboxRole::Spam));
+    }
+    let account = AccountRecord {
+        id: "a1".into(),
+        user_id: USER.into(),
+        name: "Me".into(),
+        email: "me@example.com".into(),
+        provider: Provider::Imap,
+        color: 1,
+        config: serde_json::json!({}),
+        status: AccountStatus::Ok,
+        status_detail: None,
+        created_at: 1,
+    };
+    let mut conn = store.pool().acquire().await.unwrap();
+    upsert_account(&mut conn, &account).await.unwrap();
+    upsert_identity(
+        &mut conn,
+        USER,
+        &mael_proto::Identity {
+            id: IdentityId::new("i1"),
+            account_id: AccountId::new("a1"),
+            name: "Me".into(),
+            email: "me@example.com".into(),
+            is_default: true,
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let ops = OpsEngine::new(
+        store.clone(),
+        blobs.clone(),
+        MasterKey::from_bytes([1; 32]),
+        Arc::new(Factory(server.clone())),
+    );
+    Env {
+        _dir: dir,
+        store,
+        blobs,
+        server,
+        ops,
+        account,
+    }
+}
+
+impl Env {
+    async fn sync(&self) {
+        let mut a = self.server.adapter();
+        a.connect().await.unwrap();
+        sync_account(
+            &mut a,
+            &self.store,
+            &self.blobs,
+            &self.account,
+            &SyncPolicy::default(),
+            BodyPolicy {
+                since: 0,
+                batch: 50,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn run(&self, id: &str, op: Op) -> OpOutcome {
+        let mut r = self
+            .ops
+            .execute(
+                USER,
+                vec![OpEnvelope {
+                    id: OpId::new(id),
+                    op,
+                }],
+            )
+            .await;
+        r.remove(0).outcome
+    }
+
+    async fn thread_ids(&self) -> Vec<ThreadId> {
+        let ids: Vec<String> = mael_store::sqlx::query_scalar(
+            "SELECT id FROM thread WHERE deleted = 0 ORDER BY last_date",
+        )
+        .fetch_all(self.store.pool())
+        .await
+        .unwrap();
+        ids.into_iter().map(ThreadId::new).collect()
+    }
+
+    async fn mailbox_id(&self, name: &str) -> String {
+        mael_store::sqlx::query_scalar("SELECT id FROM mailbox WHERE name = ?1")
+            .bind(name)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
+    /// Names of the mailboxes holding live messages of a thread.
+    async fn thread_boxes(&self, thread: &ThreadId) -> Vec<String> {
+        mael_store::sqlx::query_scalar(
+            "SELECT DISTINCT b.name FROM message m JOIN message_mailbox mm ON mm.message_id = m.id
+             JOIN mailbox b ON b.id = mm.mailbox_id WHERE m.thread_id = ?1 AND m.deleted = 0 ORDER BY b.name",
+        )
+        .bind(thread.as_str())
+        .fetch_all(self.store.pool())
+        .await
+        .unwrap()
+    }
+}
+
+fn applied(o: &OpOutcome) -> bool {
+    matches!(o, OpOutcome::Applied)
+}
+
+fn failed(o: &OpOutcome) -> &str {
+    match o {
+        OpOutcome::Failed { reason } => reason,
+        other => panic!("expected failure, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn done_moves_the_thread_to_archive_and_replaying_is_a_no_op() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.server
+        .add_message("INBOX", &sample_message(2, "two"), false);
+    e.sync().await;
+    let threads = e.thread_ids().await;
+    assert_eq!(threads.len(), 2);
+    let t = threads[0].clone();
+    assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"]);
+
+    let out = e
+        .run(
+            "op-done",
+            Op::Archive {
+                thread_ids: vec![t.clone()],
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(
+        e.thread_boxes(&t).await,
+        vec!["Archive"],
+        "left the inbox locally"
+    );
+    assert_eq!(e.server.list("INBOX").len(), 1, "moved at the provider");
+    assert_eq!(e.server.list("Archive").len(), 1);
+
+    // Replaying the same id changes nothing, even after the state moved on.
+    let back = e
+        .run(
+            "op-undone",
+            Op::Undone {
+                thread_ids: vec![t.clone()],
+            },
+        )
+        .await;
+    assert!(applied(&back), "{back:?}");
+    assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"]);
+    let again = e
+        .run(
+            "op-done",
+            Op::Archive {
+                thread_ids: vec![t.clone()],
+            },
+        )
+        .await;
+    assert!(applied(&again));
+    assert_eq!(
+        e.thread_boxes(&t).await,
+        vec!["INBOX"],
+        "replay must not re-archive"
+    );
+    assert_eq!(e.server.list("Archive").len(), 0);
+}
+
+#[tokio::test]
+async fn the_next_sync_adopts_the_moved_message_without_duplicates() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    assert!(applied(
+        &e.run(
+            "o1",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    e.sync().await;
+    let live: i64 =
+        mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE deleted = 0")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(live, 1, "one message, not a duplicate");
+    let pending: i64 = mael_store::sqlx::query_scalar(
+        "SELECT COUNT(*) FROM message_mailbox WHERE remote_id IS NULL",
+    )
+    .fetch_one(e.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(pending, 0, "the placement learned its provider id");
+    assert_eq!(e.thread_ids().await, vec![t.clone()]);
+    assert_eq!(e.thread_boxes(&t).await, vec!["Archive"]);
+}
+
+#[tokio::test]
+async fn provider_failure_reverts_the_local_change() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.server.fail_next(ProviderError::Offline("down".into()));
+    let out = e
+        .run(
+            "o1",
+            Op::Archive {
+                thread_ids: vec![t.clone()],
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("mail server"), "{out:?}");
+    assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"], "reverted");
+    assert_eq!(e.server.list("INBOX").len(), 1);
+
+    // Flags revert too.
+    e.server.fail_next(ProviderError::Offline("down".into()));
+    let out = e
+        .run(
+            "o2",
+            Op::MarkRead {
+                thread_ids: vec![t.clone()],
+                read: true,
+            },
+        )
+        .await;
+    failed(&out);
+    let unread: bool = mael_store::sqlx::query_scalar("SELECT unread FROM thread WHERE id = ?1")
+        .bind(t.as_str())
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(unread, "still unread after the failed op");
+}
+
+#[tokio::test]
+async fn read_and_star_flags_reach_the_provider() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    assert!(applied(
+        &e.run(
+            "r",
+            Op::MarkRead {
+                thread_ids: vec![t.clone()],
+                read: true
+            }
+        )
+        .await
+    ));
+    assert!(applied(
+        &e.run(
+            "s",
+            Op::Star {
+                thread_ids: vec![t.clone()],
+                starred: true
+            }
+        )
+        .await
+    ));
+    let flags = &e.server.list("INBOX")[0].1;
+    assert!(flags.seen && flags.flagged, "{flags:?}");
+    let (unread,): (bool,) = mael_store::sqlx::query_as("SELECT unread FROM thread WHERE id = ?1")
+        .bind(t.as_str())
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(!unread);
+    // Unread again.
+    assert!(applied(
+        &e.run(
+            "u",
+            Op::MarkRead {
+                thread_ids: vec![t.clone()],
+                read: false
+            }
+        )
+        .await
+    ));
+    assert!(!e.server.list("INBOX")[0].1.seen);
+}
+
+#[tokio::test]
+async fn trash_and_spam_go_to_their_folders() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.server
+        .add_message("INBOX", &sample_message(2, "two"), false);
+    e.sync().await;
+    let ts = e.thread_ids().await;
+    assert!(applied(
+        &e.run(
+            "t",
+            Op::Trash {
+                thread_ids: vec![ts[0].clone()]
+            }
+        )
+        .await
+    ));
+    assert!(applied(
+        &e.run(
+            "s",
+            Op::Spam {
+                thread_ids: vec![ts[1].clone()]
+            }
+        )
+        .await
+    ));
+    assert_eq!(e.server.list("Trash").len(), 1);
+    assert_eq!(e.server.list("Spam").len(), 1);
+    assert_eq!(e.server.list("INBOX").len(), 0);
+    // Move to an explicit mailbox.
+    let archive = e.mailbox_id("Archive").await;
+    let out = e
+        .run(
+            "m",
+            Op::Move {
+                thread_ids: vec![ts[0].clone()],
+                mailbox_id: mael_proto::MailboxId::new(archive),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.server.list("Archive").len(), 1);
+    assert_eq!(e.server.list("Trash").len(), 0);
+}
+
+#[tokio::test]
+async fn pin_survives_provider_resync() {
+    let e = env().await;
+    let id = e
+        .server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    assert!(applied(
+        &e.run(
+            "p",
+            Op::Pin {
+                thread_ids: vec![t.clone()],
+                pinned: true
+            }
+        )
+        .await
+    ));
+    // Another client changes the message; everything is re-read.
+    e.server.set_seen("INBOX", &id, true);
+    e.sync().await;
+    // And a move + sync cycle.
+    assert!(applied(
+        &e.run(
+            "d",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    e.sync().await;
+    let pinned: bool = mael_store::sqlx::query_scalar("SELECT pinned FROM thread WHERE id = ?1")
+        .bind(t.as_str())
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(pinned);
+    assert_eq!(e.thread_ids().await, vec![t]);
+}
+
+#[tokio::test]
+async fn drafts_can_be_saved_sent_and_deleted() {
+    let e = env().await;
+    e.sync().await;
+    let draft = |id: &str| Draft {
+        id: DraftId::new(id),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "friend@example.org".into(),
+        }],
+        cc: vec![],
+        bcc: vec![Address {
+            name: None,
+            email: "hidden@example.org".into(),
+        }],
+        subject: "Hello".into(),
+        body_html: "<p>Hi there</p>".into(),
+        body_text: String::new(),
+    };
+    assert!(applied(
+        &e.run("s1", Op::SaveDraft { draft: draft("d1") }).await
+    ));
+    assert!(applied(
+        &e.run("s2", Op::SaveDraft { draft: draft("d2") }).await
+    ));
+    assert!(applied(
+        &e.run(
+            "x",
+            Op::DeleteDraft {
+                draft_id: DraftId::new("d2")
+            }
+        )
+        .await
+    ));
+    let n: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM draft WHERE deleted = 0")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+
+    let out = e
+        .run(
+            "send",
+            Op::Send {
+                draft_id: DraftId::new("d1"),
+                send_at: None,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let sent = e.server.sent();
+    assert_eq!(sent.len(), 1);
+    let text = String::from_utf8_lossy(&sent[0]).to_lowercase();
+    assert!(text.contains("subject: hello") && text.contains("hi there"));
+    assert_eq!(e.server.list("Sent").len(), 1, "a copy is kept in Sent");
+    let n: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM draft WHERE deleted = 0")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0, "sent drafts are removed");
+
+    // A draft that does not exist, a scheduled send and a bad identity fail cleanly.
+    assert!(failed(
+        &e.run(
+            "send2",
+            Op::Send {
+                draft_id: DraftId::new("nope"),
+                send_at: None
+            }
+        )
+        .await
+    )
+    .contains("not found"));
+    let scheduled = e
+        .run(
+            "send3",
+            Op::Send {
+                draft_id: DraftId::new("d1"),
+                send_at: Some(mael_proto::Timestamp(1)),
+            },
+        )
+        .await;
+    assert!(failed(&scheduled).contains("scheduled"));
+    let mut bad = draft("d9");
+    bad.identity_id = IdentityId::new("ghost");
+    assert!(failed(&e.run("s9", Op::SaveDraft { draft: bad }).await).contains("identity"));
+}
+
+#[tokio::test]
+async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
+    let e = env().await;
+    let out = e
+        .run(
+            "a",
+            Op::Archive {
+                thread_ids: vec![ThreadId::new("nope")],
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not found"));
+    let out = e
+        .run(
+            "b",
+            Op::Label {
+                thread_ids: vec![],
+                add: vec![],
+                remove: vec![],
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not supported"));
+    let out = e
+        .run(
+            "c",
+            Op::Unsubscribe {
+                thread_id: ThreadId::new("x"),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not available"));
+}
+
+#[tokio::test]
+async fn done_without_an_archive_folder_explains_itself_and_changes_nothing() {
+    let e = env_with(false).await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    let out = e
+        .run(
+            "a",
+            Op::Archive {
+                thread_ids: vec![t.clone()],
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("Archive"), "{out:?}");
+    assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"]);
+}
+
+fn mail(from: &str, subject: &str, extra_headers: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: {subject}\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <{subject}-{from}>\r\n{extra_headers}MIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+    )
+    .into_bytes()
+}
+
+impl Env {
+    async fn category_of(&self, subject: &str) -> String {
+        mael_store::sqlx::query_scalar("SELECT category FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
+    async fn thread_named(&self, subject: &str) -> ThreadId {
+        let id: String = mael_store::sqlx::query_scalar("SELECT id FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap();
+        ThreadId::new(id)
+    }
+}
+
+#[tokio::test]
+async fn new_conversations_get_a_category_when_they_are_synced() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@brand.example>",
+            "weekly",
+            "List-Unsubscribe: <mailto:u@brand.example>\r\n",
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("GitHub <noreply@github.com>", "ci failed", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("lunch").await, "people");
+    assert_eq!(e.category_of("weekly").await, "newsletters");
+    assert_eq!(e.category_of("ci failed").await, "notifications");
+}
+
+#[tokio::test]
+async fn a_calendar_message_is_an_invitation() {
+    let e = env().await;
+    let raw = "From: Bob <bob@company.example>\r\nTo: me@example.com\r\nSubject: Planning\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <cal@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+    e.server.add_message("INBOX", raw.as_bytes(), false);
+    e.sync().await;
+    assert_eq!(e.category_of("Planning").await, "invitations");
+}
+
+#[tokio::test]
+async fn anyone_the_user_has_written_to_stays_people() {
+    let e = env().await;
+    let sent = "From: me@example.com\r\nTo: shop@brand.example\r\nSubject: my question\r\nDate: Mon, 02 Dec 2024 10:00:00 +0000\r\nMessage-ID: <q@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhi\r\n";
+    e.server.add_message("Sent", sent.as_bytes(), true);
+    e.sync().await;
+    assert_eq!(e.category_of("my question").await, "people", "own mail");
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Shop <shop@brand.example>",
+            "answer",
+            "List-Unsubscribe: <mailto:u@brand.example>\r\n",
+        ),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("answer").await, "people");
+}
+
+#[tokio::test]
+async fn set_category_can_remember_the_sender_and_wins_over_the_rules() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "first", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "second", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Bob <bob@friend.example>", "other", ""),
+        false,
+    );
+    e.sync().await;
+
+    // Without apply_to_sender only the chosen thread moves.
+    let first = e.thread_named("first").await;
+    let out = e
+        .run(
+            "c1",
+            Op::SetCategory {
+                thread_ids: vec![first.clone()],
+                category: Category::Notifications,
+                apply_to_sender: false,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.category_of("first").await, "notifications");
+    assert_eq!(e.category_of("second").await, "people");
+
+    // With it, the sender's other threads follow and later mail from them too.
+    let out = e
+        .run(
+            "c2",
+            Op::SetCategory {
+                thread_ids: vec![first],
+                category: Category::Newsletters,
+                apply_to_sender: true,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.category_of("first").await, "newsletters");
+    assert_eq!(e.category_of("second").await, "newsletters");
+    assert_eq!(e.category_of("other").await, "people");
+
+    // The override wins even though nothing in this mail looks like a newsletter.
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "third", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("third").await, "newsletters");
+
+    let out = e
+        .run(
+            "c3",
+            Op::SetCategory {
+                thread_ids: vec![ThreadId::new("missing")],
+                category: Category::People,
+                apply_to_sender: true,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not found"), "{out:?}");
+}

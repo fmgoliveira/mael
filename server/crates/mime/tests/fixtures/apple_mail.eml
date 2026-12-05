@@ -1,0 +1,32 @@
+From: =?UTF-8?Q?Jos=C3=A9_Silva?= <jose@icloud.example>
+To: me@example.com, "Team" <team@example.com>
+Cc: carol@example.com
+Subject: Photos and contract
+Date: Wed, 04 Dec 2024 18:20:11 +0100
+Message-ID: <apple-5@icloud.example>
+Mime-Version: 1.0 (Mac OS X Mail 16.0)
+Content-Type: multipart/mixed; boundary="am"
+
+--am
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body style=3D"word-wrap: break-word;"><div>Here is the logo:</div><img src=3D"cid:logo123@icloud.example" alt=3D"logo"><div>Contract attached, caf=C3=A9 tomorrow?</div></body></html>
+--rel
+Content-Type: image/png; name="logo.png"
+Content-Disposition: inline; filename="logo.png"
+Content-ID: <logo123@icloud.example>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4z8DwHwAFAAIBpfZFQAAAAABJRU5ErkJggg==
+--rel--
+--am
+Content-Type: application/pdf; name="Contract.pdf"
+Content-Disposition: attachment; filename="Contract.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iajw8Pj5lbmRvYmoKdHJhaWxlcjw8Pj4KJSVFT0YK
+--am--

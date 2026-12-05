@@ -1,0 +1,17 @@
+fixture: minimal_no_mime
+subject: no mime headers
+from: plain@example.org
+to: 
+cc: 
+date_ms: 1733209200000
+message_id: None
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: false  has_calendar: false
+has_attachments: false
+snippet: Just a body without Message-ID or MIME-Version.
+text: Just a body without Message-ID or MIME-Version.

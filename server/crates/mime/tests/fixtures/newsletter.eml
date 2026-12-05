@@ -1,0 +1,27 @@
+From: "Acme Weekly" <news@mail.acme.example>
+To: me@example.com
+Subject: =?UTF-8?B?8J+agCBZb3VyIHdlZWtseSBkaWdlc3Q=?=
+Date: Tue, 03 Dec 2024 08:00:00 +0000
+Message-ID: <digest-42@mail.acme.example>
+List-Id: Acme Weekly <weekly.acme.example>
+List-Unsubscribe: <mailto:unsub@acme.example?subject=unsub>, <https://acme.example/unsub?u=123>
+Precedence: bulk
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Your weekly digest. Read online: https://acme.example/digest/42
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>.x{color:red}</style></head><body style="margin:0">
+<table width="600" bgcolor="#ffffff"><tr><td style="font-family:Arial; background:url(https://acme.example/bg.png)">
+<h1>Your weekly digest</h1><p>Top stories &amp; offers</p>
+<a href="https://acme.example/digest/42?utm=1">Read more</a>
+<img src="https://track.acme.example/open.gif?id=123" width="1" height="1">
+<img src="https://cdn.acme.example/hero.jpg" alt="hero">
+<script>document.location='http://evil.example'</script>
+</td></tr></table></body></html>
+--b1--

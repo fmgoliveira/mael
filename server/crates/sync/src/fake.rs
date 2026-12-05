@@ -1,0 +1,450 @@
+//! An in-memory provider for tests: [`FakeServer`] is the "remote mailbox store" shared with the
+//! test, [`FakeAdapter`] is a connection to it. Other crates use it to test sync and operations
+//! without a network, and the adapter conformance suite runs against it.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use async_trait::async_trait;
+use mael_proto::{MailboxRole, MessageFlags};
+
+use crate::adapter::*;
+
+#[derive(Debug, Clone)]
+struct FakeMessage {
+    raw: Vec<u8>,
+    flags: MessageFlags,
+    date: i64,
+    modseq: u64,
+}
+
+#[derive(Debug, Clone)]
+struct FakeMailbox {
+    role_hint: Option<MailboxRole>,
+    messages: BTreeMap<u32, FakeMessage>,
+    expunged: Vec<(u64, u32)>,
+    next_uid: u32,
+    validity: u32,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    mailboxes: BTreeMap<String, FakeMailbox>,
+    modseq: u64,
+    sent: Vec<Vec<u8>>,
+    /// The next provider call fails with this error.
+    fail_next: Option<ProviderError>,
+    connects: u32,
+}
+
+/// The shared "server side". Cloning shares the same data.
+#[derive(Debug, Clone, Default)]
+pub struct FakeServer {
+    state: Arc<Mutex<State>>,
+}
+
+impl FakeServer {
+    /// A server with `INBOX` and `Sent` (announced as `\Sent`).
+    pub fn new() -> Self {
+        let s = Self::default();
+        s.add_mailbox("INBOX", Some(MailboxRole::Inbox));
+        s.add_mailbox("Sent", Some(MailboxRole::Sent));
+        s
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Creates a mailbox.
+    pub fn add_mailbox(&self, name: &str, role_hint: Option<MailboxRole>) {
+        self.lock().mailboxes.insert(
+            name.to_owned(),
+            FakeMailbox {
+                role_hint,
+                messages: BTreeMap::new(),
+                expunged: vec![],
+                next_uid: 1,
+                validity: 1,
+            },
+        );
+    }
+
+    /// Adds a message as another client would; returns its id.
+    pub fn add_message(&self, mailbox: &str, raw: &[u8], seen: bool) -> String {
+        let mut st = self.lock();
+        st.modseq += 1;
+        let modseq = st.modseq;
+        let mb = st.mailboxes.get_mut(mailbox).expect("mailbox exists");
+        let uid = mb.next_uid;
+        mb.next_uid += 1;
+        mb.messages.insert(
+            uid,
+            FakeMessage {
+                raw: raw.to_vec(),
+                flags: MessageFlags {
+                    seen,
+                    ..Default::default()
+                },
+                date: 1_700_000_000_000 + i64::from(uid) * 1000,
+                modseq,
+            },
+        );
+        uid.to_string()
+    }
+
+    /// Changes the `\Seen` flag as another client would.
+    pub fn set_seen(&self, mailbox: &str, remote_id: &str, seen: bool) {
+        let mut st = self.lock();
+        st.modseq += 1;
+        let modseq = st.modseq;
+        if let Some(m) = st
+            .mailboxes
+            .get_mut(mailbox)
+            .and_then(|mb| mb.messages.get_mut(&remote_id.parse().unwrap_or(0)))
+        {
+            m.flags.seen = seen;
+            m.modseq = modseq;
+        }
+    }
+
+    /// Expunges a message as another client would.
+    pub fn expunge(&self, mailbox: &str, remote_id: &str) {
+        let mut st = self.lock();
+        st.modseq += 1;
+        let modseq = st.modseq;
+        let uid: u32 = remote_id.parse().unwrap_or(0);
+        if let Some(mb) = st.mailboxes.get_mut(mailbox) {
+            if mb.messages.remove(&uid).is_some() {
+                mb.expunged.push((modseq, uid));
+            }
+        }
+    }
+
+    /// Makes every cursor of `mailbox` invalid and renumbers nothing (like a changed `UIDVALIDITY`).
+    pub fn invalidate(&self, mailbox: &str) {
+        if let Some(mb) = self.lock().mailboxes.get_mut(mailbox) {
+            mb.validity += 1;
+        }
+    }
+
+    /// Makes the next adapter call fail with `error`.
+    pub fn fail_next(&self, error: ProviderError) {
+        self.lock().fail_next = Some(error);
+    }
+
+    /// Messages "sent" through the adapter, raw.
+    pub fn sent(&self) -> Vec<Vec<u8>> {
+        self.lock().sent.clone()
+    }
+
+    /// Ids and flags currently in a mailbox.
+    pub fn list(&self, mailbox: &str) -> Vec<(String, MessageFlags)> {
+        self.lock()
+            .mailboxes
+            .get(mailbox)
+            .map(|mb| {
+                mb.messages
+                    .iter()
+                    .map(|(uid, m)| (uid.to_string(), m.flags))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Raw message by id.
+    pub fn raw(&self, mailbox: &str, remote_id: &str) -> Option<Vec<u8>> {
+        self.lock()
+            .mailboxes
+            .get(mailbox)?
+            .messages
+            .get(&remote_id.parse().ok()?)
+            .map(|m| m.raw.clone())
+    }
+
+    /// How many times an adapter connected.
+    pub fn connect_count(&self) -> u32 {
+        self.lock().connects
+    }
+
+    /// A new connection to this server.
+    pub fn adapter(&self) -> FakeAdapter {
+        FakeAdapter {
+            server: self.clone(),
+            connected: false,
+        }
+    }
+}
+
+/// A connection to a [`FakeServer`].
+#[derive(Debug)]
+pub struct FakeAdapter {
+    server: FakeServer,
+    connected: bool,
+}
+
+impl FakeAdapter {
+    fn check(&self) -> ProviderResult<MutexGuard<'_, State>> {
+        let mut st = self.server.lock();
+        if let Some(e) = st.fail_next.take() {
+            return Err(e);
+        }
+        if !self.connected {
+            return Err(ProviderError::Protocol("not connected".into()));
+        }
+        Ok(st)
+    }
+}
+
+fn parse_cursor(cursor: &str) -> Option<(u32, u64)> {
+    let (v, m) = cursor.split_once(':')?;
+    Some((v.parse().ok()?, m.parse().ok()?))
+}
+
+#[async_trait]
+impl ProviderAdapter for FakeAdapter {
+    async fn connect(&mut self) -> ProviderResult<Capabilities> {
+        let mut st = self.server.lock();
+        if let Some(e) = st.fail_next.take() {
+            return Err(e);
+        }
+        st.connects += 1;
+        self.connected = true;
+        Ok(Capabilities {
+            push: false,
+            native_move: true,
+        })
+    }
+
+    async fn list_mailboxes(&mut self) -> ProviderResult<Vec<RemoteMailbox>> {
+        let st = self.check()?;
+        Ok(st
+            .mailboxes
+            .iter()
+            .map(|(name, mb)| RemoteMailbox {
+                remote_id: name.clone(),
+                name: name.clone(),
+                role_hint: mb.role_hint,
+                parent: None,
+                selectable: true,
+            })
+            .collect())
+    }
+
+    async fn initial_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        policy: &SyncPolicy,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String> {
+        let (batches, cursor) = {
+            let st = self.check()?;
+            let mb = st
+                .mailboxes
+                .get(&mailbox.remote_id)
+                .ok_or_else(|| ProviderError::NotFound(mailbox.remote_id.clone()))?;
+            let all: Vec<RemoteMessage> = mb
+                .messages
+                .iter()
+                .map(|(uid, m)| remote_message(*uid, m))
+                .collect();
+            let batches: Vec<Vec<RemoteMessage>> = all
+                .chunks(policy.batch_size.max(1))
+                .map(<[_]>::to_vec)
+                .collect();
+            (batches, format!("{}:{}", mb.validity, st.modseq))
+        };
+        for upserts in batches {
+            sink.deliver(MailboxDelta {
+                upserts,
+                removed: vec![],
+            })
+            .await?;
+        }
+        Ok(cursor)
+    }
+
+    async fn incremental_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        cursor: &str,
+        _known: &dyn KnownState,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String> {
+        let (delta, new_cursor) = {
+            let st = self.check()?;
+            let mb = st
+                .mailboxes
+                .get(&mailbox.remote_id)
+                .ok_or_else(|| ProviderError::NotFound(mailbox.remote_id.clone()))?;
+            let (validity, since) = parse_cursor(cursor).ok_or(ProviderError::CursorInvalid)?;
+            if validity != mb.validity {
+                return Err(ProviderError::CursorInvalid);
+            }
+            let upserts = mb
+                .messages
+                .iter()
+                .filter(|(_, m)| m.modseq > since)
+                .map(|(uid, m)| remote_message(*uid, m))
+                .collect();
+            let removed = mb
+                .expunged
+                .iter()
+                .filter(|(ms, _)| *ms > since)
+                .map(|(_, uid)| uid.to_string())
+                .collect();
+            (
+                MailboxDelta { upserts, removed },
+                format!("{}:{}", mb.validity, st.modseq),
+            )
+        };
+        if !delta.is_empty() {
+            sink.deliver(delta).await?;
+        }
+        Ok(new_cursor)
+    }
+
+    async fn fetch_body(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        remote_id: &str,
+    ) -> ProviderResult<Vec<u8>> {
+        let st = self.check()?;
+        st.mailboxes
+            .get(&mailbox.remote_id)
+            .and_then(|mb| mb.messages.get(&remote_id.parse().unwrap_or(0)))
+            .map(|m| m.raw.clone())
+            .ok_or_else(|| ProviderError::NotFound(remote_id.to_owned()))
+    }
+
+    async fn apply(&mut self, op: &ProviderOp) -> ProviderResult<ApplyOutcome> {
+        let mut st = self.check()?;
+        st.modseq += 1;
+        let modseq = st.modseq;
+        let missing = |what: &str| ProviderError::NotFound(what.to_owned());
+        match op {
+            ProviderOp::SetFlags {
+                mailbox,
+                remote_id,
+                seen,
+                flagged,
+                answered,
+            } => {
+                let m = st
+                    .mailboxes
+                    .get_mut(mailbox)
+                    .and_then(|mb| mb.messages.get_mut(&remote_id.parse().unwrap_or(0)))
+                    .ok_or_else(|| missing(remote_id))?;
+                if let Some(v) = seen {
+                    m.flags.seen = *v;
+                }
+                if let Some(v) = flagged {
+                    m.flags.flagged = *v;
+                }
+                if let Some(v) = answered {
+                    m.flags.answered = *v;
+                }
+                m.modseq = modseq;
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Move {
+                from,
+                to,
+                remote_id,
+            } => {
+                let uid: u32 = remote_id.parse().unwrap_or(0);
+                if !st.mailboxes.contains_key(to) {
+                    return Err(missing(to));
+                }
+                let src = st.mailboxes.get_mut(from).ok_or_else(|| missing(from))?;
+                let mut msg = src
+                    .messages
+                    .remove(&uid)
+                    .ok_or_else(|| missing(remote_id))?;
+                src.expunged.push((modseq, uid));
+                msg.modseq = modseq;
+                let dst = st.mailboxes.get_mut(to).ok_or_else(|| missing(to))?;
+                let new_uid = dst.next_uid;
+                dst.next_uid += 1;
+                dst.messages.insert(new_uid, msg);
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(new_uid.to_string()),
+                })
+            }
+            ProviderOp::Delete { mailbox, remote_id } => {
+                let uid: u32 = remote_id.parse().unwrap_or(0);
+                let mb = st
+                    .mailboxes
+                    .get_mut(mailbox)
+                    .ok_or_else(|| missing(mailbox))?;
+                mb.messages.remove(&uid).ok_or_else(|| missing(remote_id))?;
+                mb.expunged.push((modseq, uid));
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Append {
+                mailbox,
+                raw,
+                seen,
+                draft,
+            } => {
+                let mb = st
+                    .mailboxes
+                    .get_mut(mailbox)
+                    .ok_or_else(|| missing(mailbox))?;
+                let uid = mb.next_uid;
+                mb.next_uid += 1;
+                mb.messages.insert(
+                    uid,
+                    FakeMessage {
+                        raw: raw.clone(),
+                        flags: MessageFlags {
+                            seen: *seen,
+                            draft: *draft,
+                            ..Default::default()
+                        },
+                        date: 1_700_000_000_000 + i64::from(uid) * 1000,
+                        modseq,
+                    },
+                );
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(uid.to_string()),
+                })
+            }
+        }
+    }
+
+    async fn send(&mut self, mime: &[u8], _identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
+        let mut st = self.check()?;
+        st.sent.push(mime.to_vec());
+        Ok(SendOutcome {
+            saved_to_sent: false,
+        })
+    }
+
+    async fn wait_for_changes(&mut self, timeout: std::time::Duration) -> ProviderResult<bool> {
+        // Fake servers are polled: wait a short moment so supervisor loops do not spin.
+        tokio::time::sleep(timeout.min(std::time::Duration::from_millis(20))).await;
+        Ok(true)
+    }
+}
+
+fn remote_message(uid: u32, m: &FakeMessage) -> RemoteMessage {
+    RemoteMessage {
+        remote_id: uid.to_string(),
+        flags: m.flags,
+        internal_date: m.date,
+        size: m.raw.len() as u64,
+        raw: RawContent::Headers(header_block(&m.raw)),
+    }
+}
+
+/// The header block of a raw message (everything before the first blank line).
+pub fn header_block(raw: &[u8]) -> Vec<u8> {
+    let end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map(|i| i + 4)
+        .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|i| i + 2))
+        .unwrap_or(raw.len());
+    raw[..end].to_vec()
+}

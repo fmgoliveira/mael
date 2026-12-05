@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{Draft, DraftId, MailboxId, OpId, ThreadId, Timestamp};
+use crate::{Category, Draft, DraftId, MailboxId, OpId, ThreadId, Timestamp};
 
 /// One mutation requested by a client. Operations are idempotent and applied optimistically by the client first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -13,8 +13,18 @@ pub enum Op {
         /// Target threads.
         thread_ids: Vec<ThreadId>,
     },
+    /// Undo Done: move threads from the archive back to the inbox.
+    Undone {
+        /// Target threads.
+        thread_ids: Vec<ThreadId>,
+    },
     /// Move threads to the trash.
     Trash {
+        /// Target threads.
+        thread_ids: Vec<ThreadId>,
+    },
+    /// Move threads to the spam mailbox.
+    Spam {
         /// Target threads.
         thread_ids: Vec<ThreadId>,
     },
@@ -48,6 +58,17 @@ pub enum Op {
         /// True to star.
         starred: bool,
     },
+    /// Move threads to another Smart Inbox category. With `apply_to_sender`, the sender of each
+    /// thread's first message gets a rule (later mail follows it) and their recent threads move
+    /// too.
+    SetCategory {
+        /// Target threads.
+        thread_ids: Vec<ThreadId>,
+        /// The new category.
+        category: Category,
+        /// Remember the choice for the sender.
+        apply_to_sender: bool,
+    },
     /// Pin or unpin threads.
     Pin {
         /// Target threads.
@@ -71,6 +92,11 @@ pub enum Op {
     SaveDraft {
         /// The full draft.
         draft: Draft,
+    },
+    /// Delete a draft.
+    DeleteDraft {
+        /// Draft to delete.
+        draft_id: DraftId,
     },
     /// Send a draft now, or at `send_at`.
     Send {

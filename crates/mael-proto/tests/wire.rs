@@ -37,7 +37,13 @@ fn all_ops() -> Vec<Op> {
         Op::Archive {
             thread_ids: threads(),
         },
+        Op::Undone {
+            thread_ids: threads(),
+        },
         Op::Trash {
+            thread_ids: threads(),
+        },
+        Op::Spam {
             thread_ids: threads(),
         },
         Op::Move {
@@ -61,6 +67,11 @@ fn all_ops() -> Vec<Op> {
             thread_ids: threads(),
             pinned: true,
         },
+        Op::SetCategory {
+            thread_ids: threads(),
+            category: Category::Newsletters,
+            apply_to_sender: true,
+        },
         Op::Snooze {
             thread_ids: threads(),
             until: Timestamp(1_800_000_000_000),
@@ -69,6 +80,9 @@ fn all_ops() -> Vec<Op> {
             thread_ids: threads(),
         },
         Op::SaveDraft { draft: draft() },
+        Op::DeleteDraft {
+            draft_id: DraftId::new("d1"),
+        },
         Op::Send {
             draft_id: DraftId::new("d1"),
             send_at: Some(Timestamp(1_800_000_000_000)),
@@ -97,12 +111,16 @@ fn all_ops() -> Vec<Op> {
     for op in &ops {
         match op {
             Op::Archive { .. }
+            | Op::Undone { .. }
+            | Op::Spam { .. }
+            | Op::DeleteDraft { .. }
             | Op::Trash { .. }
             | Op::Move { .. }
             | Op::Label { .. }
             | Op::MarkRead { .. }
             | Op::Star { .. }
             | Op::Pin { .. }
+            | Op::SetCategory { .. }
             | Op::Snooze { .. }
             | Op::Unsnooze { .. }
             | Op::SaveDraft { .. }
@@ -176,6 +194,15 @@ fn server_event_is_tagged() {
         r#"{"t":"state","state":1234}"#
     );
     round_trip(&ev);
+    let ev = ServerEvent::AccountStatus {
+        account_id: AccountId::new("a1"),
+        status: AccountStatus::Offline,
+    };
+    assert_eq!(
+        serde_json::to_string(&ev).unwrap(),
+        r#"{"t":"account_status","account_id":"a1","status":"offline"}"#
+    );
+    round_trip(&ev);
 }
 
 #[test]
@@ -242,6 +269,7 @@ fn core_types_round_trip() {
         email: "me@example.com".into(),
         provider: Provider::Graph,
         color: 2,
+        status: AccountStatus::AuthError,
     });
     round_trip(&Identity {
         id: IdentityId::new("i1"),
@@ -310,5 +338,39 @@ fn core_types_round_trip() {
         snippet: "s".into(),
         has_attachments: false,
         size: 1234,
+    });
+}
+
+#[test]
+fn auth_types_round_trip_and_hide_secrets_in_debug() {
+    let login = LoginRequest {
+        email: "me@example.com".into(),
+        password: "hunter2hunter2".into(),
+        totp: "123456".into(),
+        device_name: "Laptop".into(),
+        platform: Platform::Windows,
+    };
+    round_trip(&login);
+    assert!(!format!("{login:?}").contains("hunter2"));
+    let pair = TokenPair {
+        access_token: "a".into(),
+        access_expires_in: 900,
+        refresh_token: "r".into(),
+        device_id: "d".into(),
+    };
+    round_trip(&pair);
+    assert!(!format!("{pair:?}").contains("\"a\""));
+    round_trip(&Device {
+        id: "d".into(),
+        name: "Laptop".into(),
+        platform: Platform::Android,
+        created_at: Timestamp(1),
+        last_seen_at: None,
+        current: true,
+    });
+    round_trip(&ApiError {
+        code: "rate_limited".into(),
+        message: "slow down".into(),
+        retry_after: Some(30),
     });
 }

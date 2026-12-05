@@ -1,0 +1,31 @@
+fixture: hostile_html
+subject: Totally legit invoice
+from: attacker@evil.example
+to: me@example.com
+cc: 
+date_ms: 1733209200000
+message_id: Some("evil-1@evil.example")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: false  has_html: true  has_calendar: false
+has_attachments: false
+snippet: Pay Pay now obfuscateddata overlay Invoice total: $1,000 <img src="http://evil.example/np.gif">
+sanitized_html: 
+
+
+Pay
+<a rel="noopener noreferrer nofollow">Pay now</a>
+<a rel="noopener noreferrer nofollow">obfuscated</a><a rel="noopener noreferrer nofollow">data</a>
+<img><img>
+<div style="top:0; left:0">overlay</div>
+
+
+<p>Invoice total: $1,000</p>
+
+
+
+

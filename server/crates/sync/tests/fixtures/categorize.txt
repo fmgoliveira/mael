@@ -1,0 +1,101 @@
+# label | from | subject | flags (lu=List-Unsubscribe lid=List-Id auto=Auto-Submitted prec=Precedence cal=calendar wt=written-to self)
+people|anna.silva@gmail.com|Dinner on Friday?|
+people|joao.pereira@outlook.com|Re: contract draft|
+people|mum@family.example|Photos from the weekend|
+people|carlos@startup.io|Quick question about the API|
+people|recruiter@talentco.com|Opportunity at Acme - are you open to chat?|
+people|prof.santos@uni.example|Meeting about your thesis|
+people|landlord@properties.example|Rent receipt for November|
+people|dentist@clinic.example|Appointment moved to Tuesday|
+people|bob@company.com|Re: Re: budget numbers|
+people|sara.k@gmail.com|Can you review my PR?|
+people|neighbor@gmail.com|Parcel left at my door|
+people|support@smallshop.example|Re: your order question|
+people|info@bakery.example|Your cake pickup time|
+people|david@client.example|Invoice question|
+people|lena@freelance.example|Updated mockups attached|
+people|tiago@gmail.com|Re: weekend trip|
+people|hr@company.com|Your onboarding schedule|
+people|accountant@firm.example|Documents I need for your tax return|
+people|pedro@gmail.com|Fwd: funny article|
+people|team-lead@company.com|1:1 notes|
+people|alice@partner.example|Contract signed, thanks|
+people|ana.costa@company.com|Re: roadmap review|wt
+people|newsletter-friend@gmail.com|Thought you'd like this|wt lu
+people|gym-buddy@gmail.com|Leg day tomorrow?|wt
+people|me@example.com|Note to self: renew passport|self
+people|me@example.com|Re: Dinner on Friday?|self lu
+people|old-colleague@company.com|Long time no see|wt prec=list
+people|volunteer-coord@charity.example|Shift swap request|
+people|editor@magazine.example|Re: your pitch|
+people|ceo@startup.io|Board deck feedback|
+invitations|calendar-notification@google.com|Invitation: Sprint planning @ Mon 10am|cal
+invitations|calendar-notification@google.com|Updated invitation: 1:1 @ Tue 3pm|cal
+invitations|noreply@calendar.google.com|Invitation: Birthday dinner|cal
+invitations|bob@company.com|Lunch next week?|cal
+invitations|organizer@events.example|You're invited: Product launch party|cal lu
+invitations|no-reply@zoom.us|Invitation: Zoom meeting - Design review|cal
+invitations|calendar@outlook.com|Accepted: Project kickoff|cal
+invitations|invite@calendly.com|Invitation: 30 min intro call|
+invitations|calendar-notification@google.com|Invitation from Google Calendar: Standup|
+invitations|ana@company.com|Workshop on Thursday|cal wt
+invitations|noreply@meetup.com|Invitation: Rust Lisbon meetup|cal lu
+invitations|noreply@eventbrite.com|Your ticket and calendar invite|cal
+notifications|notifications@github.com|[mael] New comment on issue #12|lid
+notifications|noreply@github.com|[GitHub] A new SSH key was added|
+notifications|notifications@github.com|Re: [mael] CI failed|lid auto=auto-generated
+notifications|noreply@accounts.google.com|Security alert: new sign-in|
+notifications|alerts@bank.example|Your card was used at Amazon|
+notifications|no-reply@paypal.com|You sent a payment|
+notifications|security@dropbox.com|New device linked to your account|
+notifications|mailer-daemon@googlemail.com|Delivery Status Notification (Failure)|auto=auto-replied
+notifications|noreply@amazon.com|Your order has shipped|
+notifications|tracking@dhl.example|Your parcel is out for delivery|
+notifications|billing@cloudhost.example|Invoice #8841 is available|
+notifications|noreply@slack.com|New messages in #general|
+notifications|jira@company.atlassian.net|[JIRA] (MAEL-12) assigned to you|
+notifications|builds@circleci.com|Build #441 failed|
+notifications|colleague@company.com|Out of office: back on Monday|auto=auto-replied
+notifications|no-reply@spotify.com|Your receipt from Spotify|
+notifications|noreply@uber.com|Your Friday evening trip|
+notifications|notify@twitter.com|You have a new follower|
+notifications|no-reply@facebookmail.com|You have 3 new notifications|lu
+notifications|monitoring@status.example|[ALERT] CPU above 90%|prec=bulk
+notifications|noreply@dmv.example|Your appointment is confirmed|
+notifications|support@cloudhost.example|[Ticket #4411] We received your request|auto=auto-generated
+notifications|do-not-reply@bank.example|Your statement is ready|
+notifications|verify@service.example|Verify your email address|
+notifications|password@service.example|Reset your password|
+notifications|noreply@docs.google.com|Ana shared a document with you|
+notifications|sentry@sentry.io|New issue in mael-web|
+notifications|noreply@linkedin.com|You appeared in 5 searches this week|lu
+notifications|noreply@airline.example|Check in now for your flight|
+notifications|bounces@mailer.example|Message undeliverable|auto=auto-generated
+notifications|noreply@vercel.com|Deployment ready: mael-web|
+newsletters|hello@substack.com|The Sunday Read|lu lid
+newsletters|newsletter@techweekly.example|Rust Weekly #512|lu lid
+newsletters|news@medium.com|Stories for you this week|lu
+newsletters|deals@store.example|50% off everything this weekend|lu
+newsletters|marketing@brand.example|Introducing our spring collection|lu
+newsletters|noreply@brand.example|Your weekly style picks|lu
+newsletters|dev-list@lists.example|Re: [dev] release plan|lid
+newsletters|hello@startup.example|Product update: what's new in May|lu
+newsletters|editor@morningbrew.example|Your morning briefing|lu prec=bulk
+newsletters|info@airline.example|Fly to Lisbon from 29 EUR|lu
+newsletters|team@notion.so|New in Notion: templates|lu
+newsletters|promo@fashion.example|Last chance: sale ends tonight|lu prec=bulk
+newsletters|updates@github.blog|The GitHub Changelog|lu
+newsletters|community@meetup.example|Events near you this week|lu
+newsletters|ana@indie-writer.example|Issue 42: on writing slowly|lu lid
+newsletters|rust-users@lists.example|[rust-users] Help with lifetimes|lid
+newsletters|newsletter@bank.example|Market outlook for Q3|lu
+newsletters|no-reply@mailchimp-send.example|Join our webinar next week|lu
+newsletters|hello@podcast.example|New episode: building in public|lu
+newsletters|support@saas.example|Tips to get more from our product|lu
+newsletters|noreply@learn.example|Your learning streak is at risk|lu
+newsletters|news@gov.example|Public consultation: new bike lanes|prec=bulk lu
+newsletters|jobs@board.example|12 new jobs matching your search|lu
+newsletters|noreply@brand.example|We miss you - here's 20% off|prec=bulk
+people|marketing-manager@company.com|Re: campaign copy|
+notifications|reminders@app.example|You have 3 tasks due today|lu
+newsletters|friend.of.friend@gmail.com|Fwd: weekly meme roundup|lu

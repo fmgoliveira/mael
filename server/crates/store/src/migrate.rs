@@ -1,0 +1,51 @@
+//! Embedded, ordered migrations. Applied versions are recorded in `schema_migration`.
+
+use sqlx::SqlitePool;
+
+use crate::{Result, StoreError};
+
+/// `(name, sql)` in application order. Add new files at the end; never edit applied ones.
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("../migrations/0001_init.sql")),
+    ("0002_auth", include_str!("../migrations/0002_auth.sql")),
+    (
+        "0003_threading",
+        include_str!("../migrations/0003_threading.sql"),
+    ),
+    ("0004_ops", include_str!("../migrations/0004_ops.sql")),
+    (
+        "0005_img_cache",
+        include_str!("../migrations/0005_img_cache.sql"),
+    ),
+];
+
+pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS schema_migration (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)",
+    )
+    .execute(pool)
+    .await?;
+    for (name, sql) in MIGRATIONS {
+        let done: Option<String> =
+            sqlx::query_scalar("SELECT name FROM schema_migration WHERE name = ?1")
+                .bind(*name)
+                .fetch_optional(pool)
+                .await?;
+        if done.is_some() {
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        // `raw_sql` runs a multi-statement script.
+        sqlx::raw_sql(*sql)
+            .execute(&mut *tx)
+            .await
+            .map_err(|source| StoreError::Migration { name, source })?;
+        sqlx::query("INSERT INTO schema_migration (name, applied_at) VALUES (?1, unixepoch())")
+            .bind(*name)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        tracing::info!(migration = name, "applied migration");
+    }
+    Ok(())
+}

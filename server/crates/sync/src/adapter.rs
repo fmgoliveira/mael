@@ -1,0 +1,267 @@
+//! The provider adapter interface.
+//!
+//! One trait, implemented per provider (IMAP now, Gmail and Graph later). Sync and operation
+//! logic only ever talks to this trait, so it is provider-agnostic. Adapters are *dumb
+//! transports*: they move bytes and flags between a provider and Mael and know nothing about the
+//! database, threading or categories.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use mael_proto::{MailboxRole, MessageFlags};
+
+/// Why a provider call failed. The kind decides how the supervisor reacts.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProviderError {
+    /// The provider rejected the credentials. Retrying is pointless until the user fixes them.
+    #[error("authentication failed: {0}")]
+    Auth(String),
+    /// Network or server trouble. Retry with backoff.
+    #[error("provider unreachable: {0}")]
+    Offline(String),
+    /// The stored sync cursor is no longer valid (for example IMAP `UIDVALIDITY` changed):
+    /// the mailbox must be synced from scratch.
+    #[error("sync cursor is no longer valid")]
+    CursorInvalid,
+    /// The referenced mailbox or message does not exist (any more).
+    #[error("not found: {0}")]
+    NotFound(String),
+    /// The provider refused the operation permanently (bad recipient, over quota, too large).
+    #[error("rejected by provider: {0}")]
+    Rejected(String),
+    /// The provider answered something unexpected.
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    /// This provider cannot do that.
+    #[error("not supported by this provider")]
+    Unsupported,
+}
+
+impl ProviderError {
+    /// Whether the call is worth retrying later without any user action.
+    pub fn is_transient(&self) -> bool {
+        matches!(self, ProviderError::Offline(_) | ProviderError::Protocol(_))
+    }
+}
+
+/// Convenience alias.
+pub type ProviderResult<T> = Result<T, ProviderError>;
+
+/// What a connection can do, reported by [`ProviderAdapter::connect`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// The provider can notify about changes while [`ProviderAdapter::wait_for_changes`] waits (IMAP IDLE).
+    pub push: bool,
+    /// Moves are atomic (IMAP `MOVE`); otherwise the adapter emulates them with copy + delete.
+    pub native_move: bool,
+}
+
+/// A folder or label as the provider names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteMailbox {
+    /// Provider identifier (IMAP path, Gmail label id, Graph folder id). Stable across syncs.
+    pub remote_id: String,
+    /// Display name (last path component).
+    pub name: String,
+    /// Role announced by the provider (IMAP `SPECIAL-USE`); `None` means infer from the name.
+    pub role_hint: Option<MailboxRole>,
+    /// Remote id of the parent folder, if nested.
+    pub parent: Option<String>,
+    /// Messages can be listed in it (false for pure containers such as `[Gmail]`).
+    pub selectable: bool,
+}
+
+/// How much to download during the first sync of a mailbox (PLAN D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncPolicy {
+    /// Messages per delivered batch.
+    pub batch_size: usize,
+}
+
+impl Default for SyncPolicy {
+    fn default() -> Self {
+        Self { batch_size: 200 }
+    }
+}
+
+/// Raw bytes of a message as far as the adapter fetched them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RawContent {
+    /// Only the header block (envelope sync).
+    Headers(Vec<u8>),
+    /// The complete RFC 5322 message.
+    Full(Vec<u8>),
+}
+
+impl RawContent {
+    /// The bytes, whichever kind.
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            RawContent::Headers(b) | RawContent::Full(b) => b,
+        }
+    }
+}
+
+/// A message as reported by a provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteMessage {
+    /// Id inside its mailbox (IMAP UID as a decimal string).
+    pub remote_id: String,
+    /// Current flags.
+    pub flags: MessageFlags,
+    /// Provider's received date, unix ms. Used when the `Date` header is missing.
+    pub internal_date: i64,
+    /// Size in bytes as reported by the provider.
+    pub size: u64,
+    /// Header block or full message.
+    pub raw: RawContent,
+}
+
+/// A batch of changes in one mailbox.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailboxDelta {
+    /// New or changed messages (flags changes arrive here too, with their current flags).
+    pub upserts: Vec<RemoteMessage>,
+    /// Remote ids that no longer exist in the mailbox.
+    pub removed: Vec<String>,
+}
+
+impl MailboxDelta {
+    /// Nothing to apply.
+    pub fn is_empty(&self) -> bool {
+        self.upserts.is_empty() && self.removed.is_empty()
+    }
+}
+
+/// Receives batches while an adapter syncs, so a large mailbox never sits in memory at once.
+#[async_trait]
+pub trait DeltaSink: Send {
+    /// Applies one batch. An error aborts the sync.
+    async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()>;
+}
+
+/// What the caller currently holds for a mailbox. Providers without change feeds (plain IMAP)
+/// compare it with the server to find removed messages and changed flags.
+#[async_trait]
+pub trait KnownState: Send + Sync {
+    /// `(remote id, flags)` of every message held locally in the mailbox.
+    async fn messages(&self) -> ProviderResult<Vec<(String, MessageFlags)>>;
+}
+
+/// A change to apply at the provider. Mailbox arguments are remote ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProviderOp {
+    /// Set or clear flags (`None` leaves a flag alone).
+    SetFlags {
+        /// Mailbox holding the message.
+        mailbox: String,
+        /// Message id in that mailbox.
+        remote_id: String,
+        /// `\Seen`.
+        seen: Option<bool>,
+        /// `\Flagged`.
+        flagged: Option<bool>,
+        /// `\Answered`.
+        answered: Option<bool>,
+    },
+    /// Move a message between mailboxes.
+    Move {
+        /// Source mailbox.
+        from: String,
+        /// Destination mailbox.
+        to: String,
+        /// Message id in the source mailbox.
+        remote_id: String,
+    },
+    /// Delete permanently.
+    Delete {
+        /// Mailbox holding the message.
+        mailbox: String,
+        /// Message id.
+        remote_id: String,
+    },
+    /// Store a new message (drafts, sent copies).
+    Append {
+        /// Destination mailbox.
+        mailbox: String,
+        /// Complete RFC 5322 message.
+        raw: Vec<u8>,
+        /// Mark as read.
+        seen: bool,
+        /// Mark as draft.
+        draft: bool,
+    },
+}
+
+/// Result of [`ProviderAdapter::apply`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ApplyOutcome {
+    /// Id of the message in its new location (after a move or append), when the provider says so.
+    pub new_remote_id: Option<String>,
+}
+
+/// Who a message is sent as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityInfo {
+    /// Address used in the envelope.
+    pub email: String,
+    /// Display name.
+    pub name: String,
+}
+
+/// Result of [`ProviderAdapter::send`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendOutcome {
+    /// The provider already stored a copy in Sent (Gmail, Graph). When false the caller appends one.
+    pub saved_to_sent: bool,
+}
+
+/// The provider interface. Implementations must be cancel-safe at `await` points: the
+/// supervisor aborts the task when an account is removed.
+#[async_trait]
+pub trait ProviderAdapter: Send {
+    /// Opens the connection and authenticates.
+    async fn connect(&mut self) -> ProviderResult<Capabilities>;
+
+    /// Lists every folder/label.
+    async fn list_mailboxes(&mut self) -> ProviderResult<Vec<RemoteMailbox>>;
+
+    /// First sync of a mailbox: delivers every message in batches and returns the cursor to pass
+    /// to [`ProviderAdapter::incremental_sync`] next time.
+    async fn initial_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        policy: &SyncPolicy,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String>;
+
+    /// Delivers what changed since `cursor` and returns the new cursor. Returns
+    /// [`ProviderError::CursorInvalid`] when the cursor can no longer be used.
+    async fn incremental_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        cursor: &str,
+        known: &dyn KnownState,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String>;
+
+    /// Fetches the complete raw message.
+    async fn fetch_body(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        remote_id: &str,
+    ) -> ProviderResult<Vec<u8>>;
+
+    /// Applies a change at the provider.
+    async fn apply(&mut self, op: &ProviderOp) -> ProviderResult<ApplyOutcome>;
+
+    /// Sends a message.
+    async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome>;
+
+    /// Waits up to `timeout` for the provider to signal changes. Returns true if something may
+    /// have changed. The default just sleeps, so the caller polls.
+    async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
+        tokio::time::sleep(timeout).await;
+        Ok(true)
+    }
+}

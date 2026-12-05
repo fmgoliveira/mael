@@ -1,0 +1,24 @@
+From: Alice <alice@gmail.example>
+To: me@example.com
+Subject: Re: Lunch?
+Date: Tue, 03 Dec 2024 12:00:00 +0000
+Message-ID: <CAGmail-9@mail.gmail.example>
+In-Reply-To: <lunch-1@example.com>
+References: <lunch-0@example.com> <lunch-1@example.com>
+Content-Type: multipart/alternative; boundary="gm"
+MIME-Version: 1.0
+
+--gm
+Content-Type: text/plain; charset="UTF-8"
+
+Sounds great, see you at noon!
+
+On Tue, Dec 3, 2024 at 11:00 AM Me <me@example.com> wrote:
+
+> Lunch tomorrow?
+> Maybe the Italian place.
+--gm
+Content-Type: text/html; charset="UTF-8"
+
+<div dir="ltr">Sounds great, see you at noon!</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Tue, Dec 3, 2024 at 11:00 AM Me &lt;<a href="mailto:me@example.com">me@example.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204)"><div dir="ltr">Lunch tomorrow?</div></blockquote></div>
+--gm--

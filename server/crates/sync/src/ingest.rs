@@ -1,0 +1,415 @@
+//! Writing provider data into the store: messages, threads, bodies.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use async_trait::async_trait;
+use mael_core::crypto::sha256_hex;
+use mael_mime::{parse, sanitize_html, ParsedMessage, SanitizeOptions};
+use mael_proto::Timestamp;
+use mael_store::accounts::{get_account, list_identities};
+use mael_store::attachments::{replace_attachments, AttachmentRecord};
+use mael_store::blobs::BlobStore;
+use mael_store::mailboxes::get_mailbox;
+use mael_store::messages::{
+    find_by_remote_id, find_pending_placement, get_body_refs, get_message, remove_placement,
+    set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
+};
+use mael_store::senders::{category_override, has_written_to};
+use mael_store::sqlx::SqliteConnection;
+use mael_store::threads::{get_thread, set_category};
+use mael_store::{new_id, Store, StoreError};
+
+use crate::adapter::{
+    DeltaSink, MailboxDelta, ProviderError, ProviderResult, RawContent, RemoteMessage,
+};
+use crate::categorize::{categorize, Context, Signals};
+use crate::threading::{assign_thread, recompute_thread, ThreadMsg};
+
+/// Deterministic internal id of the message at `(mailbox, remote_id)`, so re-syncs update rows
+/// in place instead of duplicating them.
+pub fn message_id_for(account_id: &str, mailbox_id: &str, remote_id: &str) -> String {
+    sha256_hex(format!("{account_id}\0{mailbox_id}\0{remote_id}").as_bytes())[..32].to_owned()
+}
+
+/// Everything an ingest of one mailbox needs.
+#[derive(Clone)]
+pub struct IngestCtx {
+    /// Database.
+    pub store: Store,
+    /// Blob store for bodies.
+    pub blobs: BlobStore,
+    /// Owner.
+    pub user_id: String,
+    /// Account being synced.
+    pub account_id: String,
+    /// Local id of the mailbox being synced.
+    pub mailbox_id: String,
+}
+
+fn store_err(e: impl std::fmt::Display) -> ProviderError {
+    ProviderError::Protocol(format!("storage failure: {e}"))
+}
+
+/// Blob hashes produced for a fully fetched message.
+struct StoredBody {
+    refs: BodyRefs,
+    attachments: Vec<AttachmentRecord>,
+}
+
+async fn put_body_blobs(
+    blobs: &BlobStore,
+    message_id: &str,
+    raw: &[u8],
+    parsed: &ParsedMessage,
+) -> std::io::Result<StoredBody> {
+    let raw_hash = blobs.put_bytes(raw).await?;
+    let html_hash = match &parsed.html {
+        Some(h) => Some(
+            blobs
+                .put_bytes(sanitize_html(h, &SanitizeOptions { message_id }).as_bytes())
+                .await?,
+        ),
+        None => None,
+    };
+    let text_hash = match &parsed.text {
+        Some(t) => Some(blobs.put_bytes(t.as_bytes()).await?),
+        None => None,
+    };
+    let mut attachments = Vec::new();
+    for a in &parsed.attachments {
+        attachments.push(AttachmentRecord {
+            id: new_id(),
+            message_id: message_id.to_owned(),
+            part_id: a.part_id.clone(),
+            filename: a.filename.clone(),
+            mime: a.mime.clone(),
+            size: a.size,
+            content_id: a.content_id.clone(),
+            inline: a.inline,
+            blob_hash: Some(blobs.put_bytes(&a.data).await?),
+        });
+    }
+    Ok(StoredBody {
+        refs: BodyRefs {
+            raw: Some(raw_hash),
+            html: html_hash,
+            text: text_hash,
+        },
+        attachments,
+    })
+}
+
+fn guess_has_attachments(parsed: &ParsedMessage, full: bool) -> bool {
+    if full {
+        parsed.has_attachments()
+    } else {
+        parsed
+            .content_type
+            .as_deref()
+            .is_some_and(|c| c.starts_with("multipart/mixed") || c.starts_with("application/"))
+    }
+}
+
+fn to_record(
+    ctx: &IngestCtx,
+    id: &str,
+    thread_id: &str,
+    m: &RemoteMessage,
+    parsed: &ParsedMessage,
+    full: bool,
+) -> MessageRecord {
+    let mut headers = parsed.headers.clone();
+    if headers.date.0 <= 0 {
+        headers.date = Timestamp(m.internal_date);
+    }
+    let (subject_norm, reply_like) = crate::threading::normalize_subject(&headers.subject);
+    MessageRecord {
+        id: id.to_owned(),
+        user_id: ctx.user_id.clone(),
+        account_id: ctx.account_id.clone(),
+        thread_id: thread_id.to_owned(),
+        headers,
+        flags: m.flags,
+        snippet: parsed.snippet.clone(),
+        has_attachments: guess_has_attachments(parsed, full),
+        size: m.size,
+        placements: vec![Placement {
+            mailbox_id: ctx.mailbox_id.clone(),
+            remote_id: Some(m.remote_id.clone()),
+        }],
+        subject_norm,
+        reply_like,
+    }
+}
+
+/// Applies one batch of provider changes to the store in a single transaction. Returns the
+/// number of messages inserted or changed and removed.
+pub async fn apply_delta(
+    ctx: &IngestCtx,
+    delta: MailboxDelta,
+) -> Result<(usize, usize), StoreError> {
+    // Phase 1, no database lock held: parse and write blobs for fully fetched messages.
+    struct Prepared {
+        id: String,
+        remote: RemoteMessage,
+        parsed: ParsedMessage,
+        body: Option<StoredBody>,
+    }
+    let mut prepared = Vec::with_capacity(delta.upserts.len());
+    for remote in delta.upserts {
+        let parsed = parse(remote.raw.bytes());
+        // A message the user just moved here is already stored (placed without a remote id):
+        // adopt the provider's copy instead of creating a duplicate.
+        let mut id = message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id);
+        if let Some(header_id) = &parsed.headers.message_id {
+            let mut conn = ctx.store.pool().acquire().await?;
+            if find_by_remote_id(&mut conn, &ctx.mailbox_id, &remote.remote_id)
+                .await?
+                .is_none()
+            {
+                if let Some(pending) =
+                    find_pending_placement(&mut conn, &ctx.account_id, &ctx.mailbox_id, header_id)
+                        .await?
+                {
+                    id = pending;
+                }
+            }
+        }
+        let body = match &remote.raw {
+            RawContent::Full(raw) => Some(
+                put_body_blobs(&ctx.blobs, &id, raw, &parsed)
+                    .await
+                    .map_err(|e| StoreError::Codec(format!("blob store: {e}")))?,
+            ),
+            RawContent::Headers(_) => None,
+        };
+        prepared.push(Prepared {
+            id,
+            remote,
+            parsed,
+            body,
+        });
+    }
+
+    // Phase 2: one write transaction.
+    let mut tx = ctx.store.begin().await?;
+    let mut touched: BTreeSet<String> = BTreeSet::new();
+    // New conversations and the signals of their oldest message in this batch.
+    let mut fresh: BTreeMap<String, (i64, Signals)> = BTreeMap::new();
+    let mut changed = 0;
+    for p in &prepared {
+        let existing = get_message(&mut tx, &p.id).await?;
+        let thread_id = match &existing {
+            Some(e) => e.thread_id.clone(),
+            None => {
+                let (subject_norm, reply_like) =
+                    crate::threading::normalize_subject(&p.parsed.headers.subject);
+                let date = if p.parsed.headers.date.0 > 0 {
+                    p.parsed.headers.date.0
+                } else {
+                    p.remote.internal_date
+                };
+                let tm = ThreadMsg {
+                    id: p.id.clone(),
+                    message_id: p.parsed.headers.message_id.clone(),
+                    references: p.parsed.headers.references.clone(),
+                    in_reply_to: p.parsed.headers.in_reply_to.clone(),
+                    subject_norm,
+                    reply_like,
+                    date,
+                };
+                let thread_id = assign_thread(&mut tx, &ctx.user_id, &ctx.account_id, &tm)
+                    .await?
+                    .thread_id;
+                if get_thread(&mut tx, &thread_id).await?.is_none() {
+                    let older = fresh.get(&thread_id).is_none_or(|(d, _)| date < *d);
+                    if older {
+                        fresh.insert(thread_id.clone(), (date, Signals::of(&p.parsed)));
+                    }
+                }
+                thread_id
+            }
+        };
+        let mut record = to_record(
+            ctx,
+            &p.id,
+            &thread_id,
+            &p.remote,
+            &p.parsed,
+            p.body.is_some(),
+        );
+        if let (Some(e), None) = (&existing, &p.body) {
+            // A header-only refresh (flags changed) must not wipe what a body fetch learned.
+            record.snippet = e.snippet.clone();
+            record.has_attachments = e.has_attachments;
+            record.size = e.size.max(record.size);
+        }
+        if let Some(body) = &p.body {
+            record.size = p.remote.raw.bytes().len() as u64;
+            upsert_message(&mut tx, &record)
+                .await?
+                .changed()
+                .then(|| changed += 1);
+            set_body_refs(&mut tx, &p.id, &body.refs).await?;
+            replace_attachments(&mut tx, &ctx.user_id, &p.id, &body.attachments).await?;
+        } else if upsert_message(&mut tx, &record).await?.changed() {
+            changed += 1;
+        }
+        touched.insert(thread_id);
+    }
+    let mut removed = 0;
+    for remote_id in &delta.removed {
+        if let Some(mid) = find_by_remote_id(&mut tx, &ctx.mailbox_id, remote_id).await? {
+            if let Some(m) = get_message(&mut tx, &mid).await? {
+                touched.insert(m.thread_id);
+            }
+            remove_placement(&mut tx, &ctx.user_id, &mid, &ctx.mailbox_id).await?;
+            removed += 1;
+        }
+    }
+    for t in touched {
+        recompute_thread(&mut tx, &ctx.user_id, &t).await?;
+    }
+    categorize_new_threads(ctx, &mut tx, fresh).await?;
+    tx.commit().await?;
+    ctx.store.announce().await;
+    Ok((changed, removed))
+}
+
+/// Gives every conversation created in this batch its Smart Inbox category.
+async fn categorize_new_threads(
+    ctx: &IngestCtx,
+    conn: &mut SqliteConnection,
+    fresh: BTreeMap<String, (i64, Signals)>,
+) -> Result<(), StoreError> {
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    let mut own: BTreeSet<String> = BTreeSet::new();
+    if let Some(a) = get_account(conn, &ctx.account_id).await? {
+        own.insert(a.email.to_ascii_lowercase());
+    }
+    for i in list_identities(conn, &ctx.account_id).await? {
+        own.insert(i.email.to_ascii_lowercase());
+    }
+    for (thread_id, (_, signals)) in fresh {
+        let context = Context {
+            override_: category_override(conn, &ctx.user_id, &signals.from).await?,
+            from_self: own.contains(&signals.from),
+            written_to: has_written_to(conn, &ctx.user_id, &signals.from).await?,
+        };
+        let category = categorize(&signals, &context);
+        set_category(conn, &ctx.user_id, &thread_id, category).await?;
+    }
+    Ok(())
+}
+
+/// Stores the full raw message of an already known message: blobs, parsed body fields,
+/// attachments, snippet. Used for background body fetches and on-demand fetches.
+pub async fn store_body(
+    store: &Store,
+    blobs: &BlobStore,
+    user_id: &str,
+    message_id: &str,
+    raw: &[u8],
+) -> Result<(), StoreError> {
+    let parsed = parse(raw);
+    let body = put_body_blobs(blobs, message_id, raw, &parsed)
+        .await
+        .map_err(|e| StoreError::Codec(format!("blob store: {e}")))?;
+    let mut tx = store.begin().await?;
+    let Some(mut record) = get_message(&mut tx, message_id).await? else {
+        return Ok(());
+    };
+    record.snippet = parsed.snippet.clone();
+    record.has_attachments = parsed.has_attachments();
+    record.size = raw.len() as u64;
+    upsert_message(&mut tx, &record).await?;
+    set_body_refs(&mut tx, message_id, &body.refs).await?;
+    replace_attachments(&mut tx, user_id, message_id, &body.attachments).await?;
+    recompute_thread(&mut tx, user_id, &record.thread_id).await?;
+    tx.commit().await?;
+    store.announce().await;
+    Ok(())
+}
+
+/// Whether a message's body is already cached.
+pub async fn has_body(conn: &mut SqliteConnection, message_id: &str) -> Result<bool, StoreError> {
+    Ok(get_body_refs(conn, message_id).await?.raw.is_some())
+}
+
+/// Drops every message placement in a mailbox (used before a full resync after the provider
+/// invalidated its ids). Messages left without any placement are tombstoned.
+pub async fn clear_mailbox(
+    store: &Store,
+    user_id: &str,
+    mailbox_id: &str,
+) -> Result<(), StoreError> {
+    let mut tx = store.begin().await?;
+    let ids = mael_store::messages::list_remote_ids(&mut tx, mailbox_id).await?;
+    let mut touched = BTreeSet::new();
+    for (_, mid) in &ids {
+        if let Some(m) = get_message(&mut tx, mid).await? {
+            touched.insert(m.thread_id);
+        }
+        remove_placement(&mut tx, user_id, mid, mailbox_id).await?;
+    }
+    for t in touched {
+        recompute_thread(&mut tx, user_id, &t).await?;
+    }
+    tx.commit().await?;
+    store.announce().await;
+    Ok(())
+}
+
+/// Recomputes unread and total counters of a mailbox from its messages.
+pub async fn refresh_mailbox_counts(store: &Store, mailbox_id: &str) -> Result<(), StoreError> {
+    let mut tx = store.begin().await?;
+    let Some(mut mb) = get_mailbox(&mut tx, mailbox_id).await? else {
+        return Ok(());
+    };
+    let (total, unread): (i64, i64) = mael_store::sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN m.seen = 0 AND m.draft = 0 THEN 1 ELSE 0 END), 0)
+         FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ?1 AND m.deleted = 0",
+    )
+    .bind(mailbox_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    mb.total_count = total as u32;
+    mb.unread_count = unread as u32;
+    mael_store::mailboxes::upsert_mailbox(&mut tx, &mb).await?;
+    tx.commit().await?;
+    store.announce().await;
+    Ok(())
+}
+
+/// A [`DeltaSink`] that ingests every batch into the store.
+pub struct IngestSink {
+    ctx: IngestCtx,
+    /// Messages inserted or changed so far.
+    pub changed: usize,
+    /// Messages removed so far.
+    pub removed: usize,
+}
+
+impl IngestSink {
+    /// Creates a sink for one mailbox.
+    pub fn new(ctx: IngestCtx) -> Self {
+        Self {
+            ctx,
+            changed: 0,
+            removed: 0,
+        }
+    }
+}
+
+#[async_trait]
+impl DeltaSink for IngestSink {
+    async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()> {
+        let (c, r) = apply_delta(&self.ctx, delta).await.map_err(store_err)?;
+        self.changed += c;
+        self.removed += r;
+        Ok(())
+    }
+}

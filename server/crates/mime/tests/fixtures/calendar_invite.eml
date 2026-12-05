@@ -1,0 +1,39 @@
+From: "Calendar" <calendar-notification@google.example>
+To: me@example.com
+Subject: Invitation: Sync @ Thu Dec 5, 2024 15:00
+Date: Wed, 04 Dec 2024 09:00:00 +0000
+Message-ID: <cal-1@google.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="cb"
+
+--cb
+Content-Type: multipart/alternative; boundary="ca"
+
+--ca
+Content-Type: text/plain; charset=UTF-8
+
+You have been invited to Sync.
+--ca
+Content-Type: text/calendar; charset=UTF-8; method=REQUEST
+Content-Transfer-Encoding: 7bit
+
+BEGIN:VCALENDAR
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:abc-123@google.example
+DTSTART:20241205T150000Z
+DTEND:20241205T153000Z
+SUMMARY:Sync
+ORGANIZER:mailto:boss@example.com
+END:VEVENT
+END:VCALENDAR
+--ca--
+--cb
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+Content-Transfer-Encoding: 7bit
+
+BEGIN:VCALENDAR
+METHOD:REQUEST
+END:VCALENDAR
+--cb--
