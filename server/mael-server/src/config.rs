@@ -4,6 +4,8 @@
 //! variable and say what is wrong so a misconfigured container fails with a readable log line.
 
 use std::net::SocketAddr;
+
+use mael_core::crypto::MasterKey;
 use std::path::PathBuf;
 
 /// How log lines are rendered.
@@ -24,8 +26,8 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Public HTTPS URL clients and OAuth redirects use (`MAEL_PUBLIC_URL`).
     pub public_url: Option<String>,
-    /// Base64 master key sealing secrets at rest (`MAEL_MASTER_KEY`). Never logged.
-    pub master_key: String,
+    /// Master key sealing secrets at rest (`MAEL_MASTER_KEY`, base64 of 32 bytes). Never logged.
+    pub master_key: MasterKey,
     /// `tracing` filter directive (`MAEL_LOG`).
     pub log_filter: String,
     /// Log output format (`MAEL_LOG_FORMAT`).
@@ -82,6 +84,10 @@ impl Config {
         };
 
         let master_key = get("MAEL_MASTER_KEY").ok_or(ConfigError::Missing("MAEL_MASTER_KEY"))?;
+        let master_key = MasterKey::from_base64(&master_key).map_err(|e| ConfigError::Invalid {
+            var: "MAEL_MASTER_KEY",
+            reason: e.to_string(),
+        })?;
 
         let log_format = match get("MAEL_LOG_FORMAT").as_deref() {
             None | Some("pretty") => LogFormat::Pretty,
@@ -122,6 +128,9 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// Base64 of 32 zero bytes.
+    const KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
     fn cfg(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let map: HashMap<String, String> = pairs
             .iter()
@@ -132,7 +141,7 @@ mod tests {
 
     #[test]
     fn defaults_apply() {
-        let c = cfg(&[("MAEL_MASTER_KEY", "abc")]).unwrap();
+        let c = cfg(&[("MAEL_MASTER_KEY", KEY)]).unwrap();
         assert_eq!(c.bind.to_string(), "127.0.0.1:8080");
         assert_eq!(c.data_dir, PathBuf::from("/data"));
         assert_eq!(c.log_filter, "info");
@@ -148,6 +157,12 @@ mod tests {
     }
 
     #[test]
+    fn short_master_key_is_rejected_with_hint() {
+        let err = cfg(&[("MAEL_MASTER_KEY", "abc")]).unwrap_err();
+        assert!(err.to_string().contains("openssl rand -base64 32"), "{err}");
+    }
+
+    #[test]
     fn blank_master_key_counts_as_missing() {
         assert_eq!(
             cfg(&[("MAEL_MASTER_KEY", "  ")]).unwrap_err(),
@@ -157,7 +172,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_values() {
-        let key = ("MAEL_MASTER_KEY", "k");
+        let key = ("MAEL_MASTER_KEY", KEY);
         assert!(cfg(&[key, ("MAEL_BIND", "nope")]).is_err());
         assert!(cfg(&[key, ("MAEL_TRUST_PROXY", "maybe")]).is_err());
         assert!(cfg(&[key, ("MAEL_LOG_FORMAT", "xml")]).is_err());
@@ -167,7 +182,7 @@ mod tests {
     #[test]
     fn public_url_loses_trailing_slash() {
         let c = cfg(&[
-            ("MAEL_MASTER_KEY", "k"),
+            ("MAEL_MASTER_KEY", KEY),
             ("MAEL_PUBLIC_URL", "https://mail.example.com/"),
             ("MAEL_TRUST_PROXY", "true"),
         ])

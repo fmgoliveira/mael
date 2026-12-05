@@ -11,7 +11,7 @@ publish = false
 
 # Shared dependency versions. Members opt in with `dep.workspace = true`.
 [workspace.dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "fs", "io-util", "sync", "time", "net"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -23,6 +23,11 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.6", default-features = false, features = ["trace", "request-id", "util"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite"] }
+aes-gcm = "0.11"
+sha2 = "0.11"
+base64 = "0.22"
+rand = "0.10"
+mael-core = { path = "server/crates/core" }
 mael-proto = { path = "crates/mael-proto" }
 mael-store = { path = "server/crates/store" }
 
