@@ -1,0 +1,21 @@
+[package]
+name = "mael-imap"
+description = "IMAP/SMTP provider adapter for Mael"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Integration tests against a real IMAP/SMTP server (GreenMail). See README.md.
+imap-it = []
+
+[dependencies]
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "time"] }
+
+[lints]
+workspace = true
