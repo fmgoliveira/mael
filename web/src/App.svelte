@@ -3,13 +3,10 @@
   import { router } from './lib/router.svelte';
   import { mail } from './lib/sync/mail.svelte';
   import Login from './routes/login/Login.svelte';
-  import Settings from './routes/settings/Settings.svelte';
   import MailRoute from './routes/mail/MailRoute.svelte';
   import Picker from './lib/components/Picker.svelte';
   import { ui } from './lib/ui.svelte';
   import { installKeys } from './lib/keys/engine';
-  import CommandPalette from './lib/components/CommandPalette.svelte';
-  import CheatSheet from './lib/components/CheatSheet.svelte';
   import Toast from './lib/components/Toast.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
@@ -38,13 +35,23 @@
 {:else if route.name === 'mail'}
   <MailRoute view={route.view} threadId={route.threadId} />
 {:else}
-  <Settings section={route.section} />
+  {#await import('./routes/settings/Settings.svelte') then { default: Settings }}
+    <Settings section={route.section} />
+  {/await}
 {/if}
 
 {#if auth.signedIn}
   <Picker />
-  {#if ui.paletteOpen}<CommandPalette />{/if}
-  {#if ui.cheatSheetOpen}<CheatSheet />{/if}
+  {#if ui.paletteOpen}
+    {#await import('./lib/components/CommandPalette.svelte') then { default: CommandPalette }}
+      <CommandPalette />
+    {/await}
+  {/if}
+  {#if ui.cheatSheetOpen}
+    {#await import('./lib/components/CheatSheet.svelte') then { default: CheatSheet }}
+      <CheatSheet />
+    {/await}
+  {/if}
   {#if ui.composeLoaded}
     {#await import('./lib/components/ComposeDock.svelte') then { default: ComposeDock }}
       <ComposeDock />
