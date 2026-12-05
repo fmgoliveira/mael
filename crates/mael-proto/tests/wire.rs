@@ -1,0 +1,314 @@
+//! Wire-format tests: serde round trips for every `Op` variant and a snapshot of `ChangesResponse`.
+
+use mael_proto::*;
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::json;
+
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) {
+    let text = serde_json::to_string(value).unwrap();
+    let back: T = serde_json::from_str(&text).unwrap();
+    assert_eq!(&back, value, "round trip through {text}");
+}
+
+fn threads() -> Vec<ThreadId> {
+    vec![ThreadId::new("t1"), ThreadId::new("t2")]
+}
+
+fn draft() -> Draft {
+    Draft {
+        id: DraftId::new("d1"),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: Some(MessageId::new("m1")),
+        to: vec![Address {
+            name: Some("Ana".into()),
+            email: "ana@example.com".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Hello".into(),
+        body_html: "<p>Hi</p>".into(),
+        body_text: "Hi".into(),
+    }
+}
+
+/// One value of every `Op` variant. The match below fails to compile when a variant is added without a case here.
+fn all_ops() -> Vec<Op> {
+    let ops = vec![
+        Op::Archive {
+            thread_ids: threads(),
+        },
+        Op::Trash {
+            thread_ids: threads(),
+        },
+        Op::Move {
+            thread_ids: threads(),
+            mailbox_id: MailboxId::new("mb1"),
+        },
+        Op::Label {
+            thread_ids: threads(),
+            add: vec![MailboxId::new("a")],
+            remove: vec![MailboxId::new("b")],
+        },
+        Op::MarkRead {
+            thread_ids: threads(),
+            read: true,
+        },
+        Op::Star {
+            thread_ids: threads(),
+            starred: false,
+        },
+        Op::Pin {
+            thread_ids: threads(),
+            pinned: true,
+        },
+        Op::Snooze {
+            thread_ids: threads(),
+            until: Timestamp(1_800_000_000_000),
+        },
+        Op::Unsnooze {
+            thread_ids: threads(),
+        },
+        Op::SaveDraft { draft: draft() },
+        Op::Send {
+            draft_id: DraftId::new("d1"),
+            send_at: Some(Timestamp(1_800_000_000_000)),
+        },
+        Op::Send {
+            draft_id: DraftId::new("d1"),
+            send_at: None,
+        },
+        Op::CancelSend {
+            draft_id: DraftId::new("d1"),
+        },
+        Op::BlockSender {
+            email: "spam@example.com".into(),
+        },
+        Op::AllowSender {
+            email: "friend@example.com".into(),
+        },
+        Op::Unsubscribe {
+            thread_id: ThreadId::new("t1"),
+        },
+        Op::SetSetting {
+            key: "density".into(),
+            value: json!({"mode": "compact"}),
+        },
+    ];
+    for op in &ops {
+        match op {
+            Op::Archive { .. }
+            | Op::Trash { .. }
+            | Op::Move { .. }
+            | Op::Label { .. }
+            | Op::MarkRead { .. }
+            | Op::Star { .. }
+            | Op::Pin { .. }
+            | Op::Snooze { .. }
+            | Op::Unsnooze { .. }
+            | Op::SaveDraft { .. }
+            | Op::Send { .. }
+            | Op::CancelSend { .. }
+            | Op::BlockSender { .. }
+            | Op::AllowSender { .. }
+            | Op::Unsubscribe { .. }
+            | Op::SetSetting { .. } => {}
+        }
+    }
+    ops
+}
+
+#[test]
+fn every_op_variant_round_trips_bare_and_in_an_envelope() {
+    for (i, op) in all_ops().into_iter().enumerate() {
+        round_trip(&op);
+        round_trip(&OpEnvelope {
+            id: OpId::new(format!("op{i}")),
+            op,
+        });
+    }
+}
+
+#[test]
+fn op_envelope_json_is_flat() {
+    let env = OpEnvelope {
+        id: OpId::new("o1"),
+        op: Op::Archive {
+            thread_ids: vec![ThreadId::new("t1")],
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(&env).unwrap(),
+        json!({"id": "o1", "op": "archive", "thread_ids": ["t1"]})
+    );
+}
+
+#[test]
+fn op_results_round_trip() {
+    for outcome in [
+        OpOutcome::Applied,
+        OpOutcome::Pending,
+        OpOutcome::Failed {
+            reason: "provider rejected".into(),
+        },
+    ] {
+        round_trip(&OpResult {
+            id: OpId::new("o1"),
+            outcome,
+        });
+    }
+    let failed = OpResult {
+        id: OpId::new("o1"),
+        outcome: OpOutcome::Failed {
+            reason: "nope".into(),
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(&failed).unwrap(),
+        json!({"id": "o1", "status": "failed", "reason": "nope"})
+    );
+}
+
+#[test]
+fn server_event_is_tagged() {
+    let ev = ServerEvent::State { state: State(1234) };
+    assert_eq!(
+        serde_json::to_string(&ev).unwrap(),
+        r#"{"t":"state","state":1234}"#
+    );
+    round_trip(&ev);
+}
+
+#[test]
+fn changes_response_snapshot() {
+    let response = ChangesResponse {
+        state: State(42),
+        has_more: false,
+        upserts: Upserts {
+            threads: vec![ThreadSummary {
+                id: ThreadId::new("t1"),
+                account_id: AccountId::new("a1"),
+                subject: "Q1 planning".into(),
+                participants: vec![Address {
+                    name: Some("Ana Ribeiro".into()),
+                    email: "ana@example.com".into(),
+                }],
+                snippet: "Can you review the deck?".into(),
+                last_date: Timestamp(1_796_000_000_000),
+                unread: true,
+                pinned: false,
+                category: Category::People,
+                labels: vec![MailboxId::new("inbox")],
+                has_attachments: true,
+                message_count: 3,
+            }],
+            ..Upserts::default()
+        },
+        deletes: Deletes {
+            messages: vec![MessageId::new("m9")],
+            ..Deletes::default()
+        },
+    };
+    let expected = json!({
+        "state": 42,
+        "has_more": false,
+        "upserts": {
+            "accounts": [], "identities": [], "mailboxes": [], "messages": [],
+            "threads": [{
+                "id": "t1",
+                "account_id": "a1",
+                "subject": "Q1 planning",
+                "participants": [{"name": "Ana Ribeiro", "email": "ana@example.com"}],
+                "snippet": "Can you review the deck?",
+                "last_date": 1_796_000_000_000_i64,
+                "unread": true,
+                "pinned": false,
+                "category": "people",
+                "labels": ["inbox"],
+                "has_attachments": true,
+                "message_count": 3
+            }]
+        },
+        "deletes": {"accounts": [], "identities": [], "mailboxes": [], "threads": [], "messages": ["m9"]}
+    });
+    assert_eq!(serde_json::to_value(&response).unwrap(), expected);
+    round_trip(&response);
+}
+
+#[test]
+fn core_types_round_trip() {
+    round_trip(&Account {
+        id: AccountId::new("a1"),
+        name: "Work".into(),
+        email: "me@example.com".into(),
+        provider: Provider::Graph,
+        color: 2,
+    });
+    round_trip(&Identity {
+        id: IdentityId::new("i1"),
+        account_id: AccountId::new("a1"),
+        name: "Me".into(),
+        email: "me@example.com".into(),
+        is_default: true,
+    });
+    for role in [
+        MailboxRole::Inbox,
+        MailboxRole::Sent,
+        MailboxRole::Drafts,
+        MailboxRole::Archive,
+        MailboxRole::Trash,
+        MailboxRole::Spam,
+        MailboxRole::Snoozed,
+        MailboxRole::Custom,
+    ] {
+        round_trip(&Mailbox {
+            id: MailboxId::new("mb"),
+            account_id: AccountId::new("a1"),
+            name: "x".into(),
+            role,
+            parent_id: None,
+            unread_count: 1,
+            total_count: 2,
+        });
+    }
+    assert_eq!(
+        serde_json::to_string(&MailboxRole::Inbox).unwrap(),
+        "\"inbox\""
+    );
+    for category in [
+        Category::People,
+        Category::Invitations,
+        Category::Notifications,
+        Category::Newsletters,
+    ] {
+        round_trip(&category);
+    }
+    let headers = MessageHeaders {
+        message_id: Some("abc@example.com".into()),
+        subject: "Hi".into(),
+        from: vec![Address {
+            name: None,
+            email: "a@example.com".into(),
+        }],
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        reply_to: vec![],
+        date: Timestamp(1),
+        in_reply_to: None,
+        references: vec!["r1".into()],
+    };
+    round_trip(&Message {
+        id: MessageId::new("m1"),
+        thread_id: ThreadId::new("t1"),
+        account_id: AccountId::new("a1"),
+        mailbox_ids: vec![MailboxId::new("inbox")],
+        headers,
+        flags: MessageFlags {
+            seen: true,
+            ..MessageFlags::default()
+        },
+        snippet: "s".into(),
+        has_attachments: false,
+        size: 1234,
+    });
+}
