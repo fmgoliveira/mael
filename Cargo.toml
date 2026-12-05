@@ -34,6 +34,9 @@ base64 = "0.22"
 rand = "0.10"
 mael-mime = { path = "server/crates/mime" }
 async-trait = "0.1"
+futures-util = "0.3"
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 mael-sync = { path = "server/crates/sync" }
 mael-imap = { path = "server/crates/providers/imap" }
 mael-core = { path = "server/crates/core" }
@@ -47,3 +50,8 @@ unsafe_code = "forbid"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Optimise third-party crates even in dev/test builds: protocol parsing (imap-proto), password
+# hashing (argon2) and TLS are far too slow unoptimised and would make tests flaky.
+[profile.dev.package."*"]
+opt-level = 2

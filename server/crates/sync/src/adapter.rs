@@ -140,6 +140,14 @@ pub trait DeltaSink: Send {
     async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()>;
 }
 
+/// What the caller currently holds for a mailbox. Providers without change feeds (plain IMAP)
+/// compare it with the server to find removed messages and changed flags.
+#[async_trait]
+pub trait KnownState: Send + Sync {
+    /// `(remote id, flags)` of every message held locally in the mailbox.
+    async fn messages(&self) -> ProviderResult<Vec<(String, MessageFlags)>>;
+}
+
 /// A change to apply at the provider. Mailbox arguments are remote ids.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProviderOp {
@@ -233,6 +241,7 @@ pub trait ProviderAdapter: Send {
         &mut self,
         mailbox: &RemoteMailbox,
         cursor: &str,
+        known: &dyn KnownState,
         sink: &mut dyn DeltaSink,
     ) -> ProviderResult<String>;
 

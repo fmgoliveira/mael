@@ -268,6 +268,7 @@ impl ProviderAdapter for FakeAdapter {
         &mut self,
         mailbox: &RemoteMailbox,
         cursor: &str,
+        _known: &dyn KnownState,
         sink: &mut dyn DeltaSink,
     ) -> ProviderResult<String> {
         let (delta, new_cursor) = {
