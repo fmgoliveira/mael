@@ -6,7 +6,7 @@ use ammonia::Builder;
 pub const SNIPPET_LEN: usize = 200;
 
 /// Replaces common HTML entities with their characters.
-fn decode_entities(s: &str) -> String {
+pub(crate) fn decode_entities(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {

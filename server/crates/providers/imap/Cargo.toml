@@ -15,6 +15,7 @@ imap-it = []
 async-imap.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
+mael-mime.workspace = true
 mael-proto.workspace = true
 mael-store.workspace = true
 mael-sync.workspace = true
@@ -22,6 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
+mail-send.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

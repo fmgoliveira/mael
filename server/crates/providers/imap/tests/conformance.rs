@@ -79,6 +79,10 @@ impl ConformanceHarness for ImapHarness {
         .await;
     }
 
+    fn can_send(&self) -> bool {
+        true
+    }
+
     async fn external_expunge(&mut self, mailbox: &str, remote_id: &str) {
         self.with_selected(mailbox, async |c| {
             c.ok(&format!("UID STORE {remote_id} +FLAGS.SILENT (\\Deleted)"))
