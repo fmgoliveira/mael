@@ -3,28 +3,29 @@
 /**
  * Attachment metadata. Content comes from `/messages/:id/attachments/:aid`.
  */
-export type AttachmentInfo = { 
-/**
- * Attachment identifier.
- */
-id: string, 
-/**
- * File name, when the sender gave one.
- */
-filename: string | null, 
-/**
- * Media type.
- */
-mime: string, 
-/**
- * Size in bytes.
- */
-size: number, 
-/**
- * `Content-ID` for `cid:` references.
- */
-content_id: string | null, 
-/**
- * Displayed inside the body rather than offered as a download.
- */
-inline: boolean, };
+export type AttachmentInfo = {
+  /**
+   * Attachment identifier.
+   */
+  id: string;
+  /**
+   * File name, when the sender gave one.
+   */
+  filename: string | null;
+  /**
+   * Media type.
+   */
+  mime: string;
+  /**
+   * Size in bytes.
+   */
+  size: number;
+  /**
+   * `Content-ID` for `cid:` references.
+   */
+  content_id: string | null;
+  /**
+   * Displayed inside the body rather than offered as a download.
+   */
+  inline: boolean;
+};

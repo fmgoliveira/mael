@@ -3,20 +3,21 @@
 /**
  * Per-message flags.
  */
-export type MessageFlags = { 
-/**
- * Message has been read.
- */
-seen: boolean, 
-/**
- * Starred / flagged.
- */
-flagged: boolean, 
-/**
- * Message is a draft.
- */
-draft: boolean, 
-/**
- * Message has been replied to.
- */
-answered: boolean, };
+export type MessageFlags = {
+  /**
+   * Message has been read.
+   */
+  seen: boolean;
+  /**
+   * Starred / flagged.
+   */
+  flagged: boolean;
+  /**
+   * Message is a draft.
+   */
+  draft: boolean;
+  /**
+   * Message has been replied to.
+   */
+  answered: boolean;
+};

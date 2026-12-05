@@ -1,0 +1,172 @@
+import type { Account } from '../proto/Account';
+import type { Category } from '../proto/Category';
+import type { Mailbox } from '../proto/Mailbox';
+import type { Op } from '../proto/Op';
+import type { ThreadSummary } from '../proto/ThreadSummary';
+
+/** Pure helpers shared by the store, the actions and the list: views, ordering and the optimistic overlay. */
+
+/** A view id as used in routes and `GET /threads?view=`. */
+export type ViewId = string;
+
+export const CATEGORIES: Category[] = ['people', 'invitations', 'notifications', 'newsletters'];
+
+/** Lookup of mailboxes by id and by (account, role), built from the synced mailbox list. */
+export class MailboxIndex {
+  private byId = new Map<string, Mailbox>();
+  private byRole = new Map<string, string>();
+
+  constructor(mailboxes: Iterable<Mailbox>) {
+    for (const m of mailboxes) {
+      this.byId.set(m.id, m);
+      if (m.role !== 'custom') this.byRole.set(`${m.account_id}:${m.role}`, m.id);
+    }
+  }
+
+  get(id: string): Mailbox | undefined {
+    return this.byId.get(id);
+  }
+  roleOf(id: string): Mailbox['role'] | undefined {
+    return this.byId.get(id)?.role;
+  }
+  /** Mailbox id of `role` in `accountId`, when the account has one. */
+  find(accountId: string, role: Mailbox['role']): string | undefined {
+    return this.byRole.get(`${accountId}:${role}`);
+  }
+  hasRole(t: ThreadSummary, role: Mailbox['role']): boolean {
+    return t.labels.some((l) => this.byId.get(l)?.role === role);
+  }
+}
+
+/** Newest first, ties broken by id, exactly like the server's paging order. */
+export function compareThreads(a: ThreadSummary, b: ThreadSummary): number {
+  return b.last_date - a.last_date || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+/** Does `t` belong in `view`? Mirrors `mael_store::threads::list_page`. */
+export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolean {
+  const sep = view.indexOf(':');
+  const head = sep < 0 ? view : view.slice(0, sep);
+  const arg = sep < 0 ? '' : view.slice(sep + 1);
+  switch (head) {
+    case 'all_inboxes':
+      return mb.hasRole(t, 'inbox');
+    case 'account':
+      return t.account_id === arg;
+    case 'mailbox':
+      return t.labels.includes(arg);
+    case 'pinned':
+      return t.pinned;
+    case 'drafts':
+      return mb.hasRole(t, 'drafts');
+    case 'sent':
+      return mb.hasRole(t, 'sent');
+    case 'done':
+      return mb.hasRole(t, 'archive');
+    case 'category':
+      return t.category === arg && mb.hasRole(t, 'inbox');
+    default:
+      return false;
+  }
+}
+
+/** Human title of a view for headers and the command palette. */
+export function viewTitle(view: ViewId, accounts: Account[], mailboxes: MailboxIndex): string {
+  const sep = view.indexOf(':');
+  const head = sep < 0 ? view : view.slice(0, sep);
+  const arg = sep < 0 ? '' : view.slice(sep + 1);
+  switch (head) {
+    case 'all_inboxes':
+      return 'All inboxes';
+    case 'pinned':
+      return 'Pinned';
+    case 'drafts':
+      return 'Drafts';
+    case 'sent':
+      return 'Sent';
+    case 'done':
+      return 'Done';
+    case 'account':
+      return accounts.find((a) => a.id === arg)?.name ?? 'Account';
+    case 'mailbox':
+      return mailboxes.get(arg)?.name ?? 'Folder';
+    case 'category':
+      return arg.charAt(0).toUpperCase() + arg.slice(1);
+    default:
+      return view;
+  }
+}
+
+/** The thread ids an op touches (empty for ops that are not about threads). */
+export function opThreadIds(op: Op): string[] {
+  return 'thread_ids' in op ? op.thread_ids : 'thread_id' in op ? [op.thread_id] : [];
+}
+
+/**
+ * Applies one op to a thread summary the way the server will, so the UI can move at once.
+ * Returns the same object when the op has no visible effect on it.
+ */
+export function applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex): ThreadSummary {
+  switch (op.op) {
+    case 'archive': {
+      const inbox = t.labels.filter((l) => mb.roleOf(l) !== 'inbox');
+      const archive = mb.find(t.account_id, 'archive');
+      if (archive && !inbox.includes(archive)) inbox.push(archive);
+      return { ...t, labels: inbox };
+    }
+    case 'undone': {
+      const labels = t.labels.filter((l) => mb.roleOf(l) !== 'archive');
+      const inbox = mb.find(t.account_id, 'inbox');
+      if (inbox && !labels.includes(inbox)) labels.push(inbox);
+      return { ...t, labels };
+    }
+    case 'trash':
+    case 'spam': {
+      const target = mb.find(t.account_id, op.op === 'trash' ? 'trash' : 'spam');
+      return { ...t, labels: target ? [target] : [], pinned: false };
+    }
+    case 'move':
+      return { ...t, labels: [op.mailbox_id] };
+    case 'label': {
+      const labels = t.labels.filter((l) => !op.remove.includes(l));
+      for (const a of op.add) if (!labels.includes(a)) labels.push(a);
+      return { ...t, labels };
+    }
+    case 'mark_read':
+      return t.unread === !op.read ? t : { ...t, unread: !op.read };
+    case 'pin':
+      return t.pinned === op.pinned ? t : { ...t, pinned: op.pinned };
+    case 'set_category':
+      return t.category === op.category ? t : { ...t, category: op.category };
+    default:
+      return t;
+  }
+}
+
+/** Overlays pending ops (oldest first) on the server's truth. */
+export function applyPending(
+  base: ThreadSummary,
+  pending: readonly Op[],
+  mb: MailboxIndex,
+): ThreadSummary {
+  let t = base;
+  for (const op of pending) if (opThreadIds(op).includes(t.id)) t = applyOp(t, op, mb);
+  return t;
+}
+
+/** The set of thread ids any pending op touches. */
+export function touchedIds(pending: readonly Op[]): Set<string> {
+  const s = new Set<string>();
+  for (const op of pending) for (const id of opThreadIds(op)) s.add(id);
+  return s;
+}
+
+/** Ids of drafts with a queued save or delete: the server's copy must not overwrite local edits. */
+export function draftIdsInQueue(pending: readonly Op[]): Set<string> {
+  const s = new Set<string>();
+  for (const op of pending) {
+    if (op.op === 'save_draft') s.add(op.draft.id);
+    if (op.op === 'delete_draft') s.add(op.draft_id);
+  }
+  return s;
+}

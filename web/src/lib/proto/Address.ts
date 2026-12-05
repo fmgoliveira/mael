@@ -3,12 +3,13 @@
 /**
  * A name and email address.
  */
-export type Address = { 
-/**
- * Display name, when the header had one.
- */
-name: string | null, 
-/**
- * Email address.
- */
-email: string, };
+export type Address = {
+  /**
+   * Display name, when the header had one.
+   */
+  name: string | null;
+  /**
+   * Email address.
+   */
+  email: string;
+};

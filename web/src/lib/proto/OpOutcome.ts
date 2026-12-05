@@ -3,8 +3,13 @@
 /**
  * What happened to one operation.
  */
-export type OpOutcome = { "status": "applied" } | { "status": "pending" } | { "status": "failed", 
-/**
- * Human-readable reason.
- */
-reason: string, };
+export type OpOutcome =
+  | { status: 'applied' }
+  | { status: 'pending' }
+  | {
+      status: 'failed';
+      /**
+       * Human-readable reason.
+       */
+      reason: string;
+    };
