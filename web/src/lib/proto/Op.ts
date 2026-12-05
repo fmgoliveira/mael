@@ -12,7 +12,15 @@ export type Op = { "op": "archive",
 /**
  * Target threads.
  */
+thread_ids: Array<ThreadId>, } | { "op": "undone", 
+/**
+ * Target threads.
+ */
 thread_ids: Array<ThreadId>, } | { "op": "trash", 
+/**
+ * Target threads.
+ */
+thread_ids: Array<ThreadId>, } | { "op": "spam", 
 /**
  * Target threads.
  */
@@ -76,7 +84,11 @@ thread_ids: Array<ThreadId>, } | { "op": "save_draft",
 /**
  * The full draft.
  */
-draft: Draft, } | { "op": "send", 
+draft: Draft, } | { "op": "delete_draft", 
+/**
+ * Draft to delete.
+ */
+draft_id: DraftId, } | { "op": "send", 
 /**
  * Draft to send.
  */

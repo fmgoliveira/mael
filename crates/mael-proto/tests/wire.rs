@@ -37,7 +37,13 @@ fn all_ops() -> Vec<Op> {
         Op::Archive {
             thread_ids: threads(),
         },
+        Op::Undone {
+            thread_ids: threads(),
+        },
         Op::Trash {
+            thread_ids: threads(),
+        },
+        Op::Spam {
             thread_ids: threads(),
         },
         Op::Move {
@@ -69,6 +75,9 @@ fn all_ops() -> Vec<Op> {
             thread_ids: threads(),
         },
         Op::SaveDraft { draft: draft() },
+        Op::DeleteDraft {
+            draft_id: DraftId::new("d1"),
+        },
         Op::Send {
             draft_id: DraftId::new("d1"),
             send_at: Some(Timestamp(1_800_000_000_000)),
@@ -97,6 +106,9 @@ fn all_ops() -> Vec<Op> {
     for op in &ops {
         match op {
             Op::Archive { .. }
+            | Op::Undone { .. }
+            | Op::Spam { .. }
+            | Op::DeleteDraft { .. }
             | Op::Trash { .. }
             | Op::Move { .. }
             | Op::Label { .. }

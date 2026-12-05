@@ -12,9 +12,11 @@ pub mod attachments;
 pub mod blobs;
 pub mod changes;
 mod codec;
+pub mod drafts;
 pub mod mailboxes;
 pub mod messages;
 mod migrate;
+pub mod oplog;
 pub mod threads;
 
 use std::path::Path;

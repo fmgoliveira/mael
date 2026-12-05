@@ -6,6 +6,7 @@ use mael_core::auth::AuthService;
 use mael_core::crypto::MasterKey;
 use mael_store::blobs::BlobStore;
 use mael_store::Store;
+use mael_sync::ops::OpsEngine;
 use mael_sync::supervisor::Supervisor;
 
 /// Everything handlers need. Cheap to clone.
@@ -25,4 +26,6 @@ pub struct AppState {
     pub public_url: Option<String>,
     /// Per-account sync tasks.
     pub supervisor: Supervisor,
+    /// Client operations.
+    pub ops: OpsEngine,
 }
