@@ -173,7 +173,18 @@ pub enum ProviderOp {
         /// Message id in the source mailbox.
         remote_id: String,
     },
-    /// Delete permanently.
+    /// Also put a message into another mailbox (a label, for providers where messages can live in
+    /// several). Folder providers make a copy.
+    Copy {
+        /// Mailbox the message is in.
+        from: String,
+        /// Mailbox to add it to.
+        to: String,
+        /// Message id in the source mailbox.
+        remote_id: String,
+    },
+    /// Take a message out of one mailbox. Folder providers delete it; label providers (Gmail)
+    /// only drop the label, and delete for real when `mailbox` is the trash.
     Delete {
         /// Mailbox holding the message.
         mailbox: String,

@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::{
     Account, AccountId, AccountStatus, Identity, IdentityId, Mailbox, MailboxId, Message,
-    MessageId, State, ThreadId, ThreadSummary,
+    MessageId, Setting, State, ThreadId, ThreadSummary,
 };
 
 /// Rows created or changed since the client's `since` state.
@@ -20,6 +20,9 @@ pub struct Upserts {
     pub threads: Vec<ThreadSummary>,
     /// Changed messages.
     pub messages: Vec<Message>,
+    /// Changed synced settings.
+    #[serde(default)]
+    pub settings: Vec<Setting>,
 }
 
 /// Identifiers deleted since the client's `since` state (tombstones).

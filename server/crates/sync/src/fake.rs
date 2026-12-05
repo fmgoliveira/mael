@@ -371,6 +371,30 @@ impl ProviderAdapter for FakeAdapter {
                     new_remote_id: Some(new_uid.to_string()),
                 })
             }
+            ProviderOp::Copy {
+                from,
+                to,
+                remote_id,
+            } => {
+                let uid: u32 = remote_id.parse().unwrap_or(0);
+                let msg = st
+                    .mailboxes
+                    .get(from)
+                    .ok_or_else(|| missing(from))?
+                    .messages
+                    .get(&uid)
+                    .ok_or_else(|| missing(remote_id))?
+                    .clone();
+                let mut msg = msg;
+                msg.modseq = modseq;
+                let dst = st.mailboxes.get_mut(to).ok_or_else(|| missing(to))?;
+                let new_uid = dst.next_uid;
+                dst.next_uid += 1;
+                dst.messages.insert(new_uid, msg);
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(new_uid.to_string()),
+                })
+            }
             ProviderOp::Delete { mailbox, remote_id } => {
                 let uid: u32 = remote_id.parse().unwrap_or(0);
                 let mb = st

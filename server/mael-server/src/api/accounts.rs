@@ -2,17 +2,18 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use mael_core::auth::AuthContext;
 use mael_core::secrets::put_secret;
 use mael_proto::{
     Account, AccountId, AccountPatch, AccountStatus, ConnectionSecurity, CreateAccountRequest,
-    Identity, IdentityId, ImapSettings, Provider,
+    Identity, IdentityId, ImapSettings, MailboxRole, Provider, TestAccountResponse,
 };
 use mael_store::accounts::{
     delete_account, get_account, list_accounts, upsert_account, upsert_identity, AccountRecord,
 };
+use mael_store::mailboxes::list_mailboxes;
 use mael_store::new_id;
 
 use super::error::ApiError;
@@ -25,6 +26,7 @@ pub const PASSWORD_SECRET: &str = "password";
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounts", get(list).post(create))
+        .route("/accounts/test", post(test))
         .route("/accounts/{id}", get(show).patch(patch).delete(remove))
 }
 
@@ -190,6 +192,44 @@ async fn create(
     Ok((StatusCode::CREATED, Json(to_proto(&rec))))
 }
 
+/// Tries an IMAP/SMTP login without saving anything.
+async fn test(
+    Extension(_ctx): Extension<AuthContext>,
+    Json(req): Json<CreateAccountRequest>,
+) -> Result<Json<TestAccountResponse>, ApiError> {
+    let imap = match (req.provider, req.imap) {
+        (Provider::Imap, Some(i)) => i,
+        (Provider::Imap, None) => return Err(ApiError::bad_request("imap settings are required")),
+        _ => {
+            return Err(ApiError::bad_request(
+                "only imap accounts can be tested; Gmail and Outlook sign in through OAuth",
+            ))
+        }
+    };
+    validate_imap(&imap)?;
+    let cfg = mael_imap::ImapConfig::from_settings(&imap);
+    // A hung server must not hold the request forever.
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        mael_imap::test_connection(cfg),
+    )
+    .await;
+    Ok(Json(match result {
+        Ok(Ok(detail)) => TestAccountResponse {
+            ok: true,
+            detail: Some(detail),
+        },
+        Ok(Err(e)) => TestAccountResponse {
+            ok: false,
+            detail: Some(e.to_string()),
+        },
+        Err(_) => TestAccountResponse {
+            ok: false,
+            detail: Some("the server did not answer in time".into()),
+        },
+    }))
+}
+
 async fn patch(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthContext>,
@@ -209,9 +249,46 @@ async fn patch(
         rec.color = c;
     }
     let mut conn = state.store.pool().acquire().await?;
-    if upsert_account(&mut conn, &rec).await?.changed() {
-        drop(conn);
+    if let Some(overrides) = p.role_overrides {
+        let boxes = list_mailboxes(&mut conn, &rec.id).await?;
+        let mut map = mael_sync::engine::role_overrides(&rec.config);
+        for o in &overrides {
+            let mb = boxes
+                .iter()
+                .find(|m| m.id == o.mailbox_id.as_str())
+                .ok_or_else(|| ApiError::bad_request("mailbox not found in this account"))?;
+            match o.role {
+                Some(MailboxRole::Snoozed) => {
+                    return Err(ApiError::bad_request("the Snoozed role is managed by Mael"))
+                }
+                Some(r) => {
+                    map.insert(mb.remote_id.clone(), r);
+                }
+                None => {
+                    map.remove(&mb.remote_id);
+                }
+            }
+        }
+        let value = serde_json::to_value(&map).map_err(ApiError::internal)?;
+        if let Some(o) = rec.config.as_object_mut() {
+            o.insert("role_overrides".into(), value);
+        }
+        // Show the new role at once; the next sync keeps it because reconcile reads the overrides.
+        let mut tx_boxes = boxes;
+        for o in &overrides {
+            if let Some(mb) = tx_boxes.iter_mut().find(|m| m.id == o.mailbox_id.as_str()) {
+                if let Some(r) = o.role {
+                    mb.role = r;
+                    mael_store::mailboxes::upsert_mailbox(&mut conn, mb).await?;
+                }
+            }
+        }
+    }
+    let changed = upsert_account(&mut conn, &rec).await?.changed();
+    drop(conn);
+    if changed {
         state.store.announce().await;
+        state.supervisor.sync_now(&rec.id);
     }
     Ok(Json(to_proto(&rec)))
 }

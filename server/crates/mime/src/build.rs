@@ -558,3 +558,79 @@ mod tests {
         );
     }
 }
+
+/// Moves `data:` images out of an HTML body into inline attachments referenced as `cid:`.
+///
+/// Mail clients do not show `data:` URLs, and some strip them, so pasted images must travel as
+/// MIME parts. Returns the rewritten HTML and the extracted images (already named and typed).
+pub fn extract_data_images(html: &str) -> (String, Vec<OutAttachment>) {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let mut out = String::with_capacity(html.len());
+    let mut files = Vec::new();
+    let mut rest = html;
+    while let Some(pos) = rest.find("src=\"data:image/") {
+        let start = pos + "src=\"".len();
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let Some(end) = after.find('"') else {
+            out.push_str(after);
+            rest = "";
+            break;
+        };
+        let uri = &after[..end];
+        let parsed = uri
+            .strip_prefix("data:")
+            .and_then(|u| u.split_once(";base64,"))
+            .and_then(|(mime, b64)| {
+                STANDARD
+                    .decode(b64.trim())
+                    .ok()
+                    .filter(|d| !d.is_empty())
+                    .map(|d| (mime.to_owned(), d))
+            });
+        match parsed {
+            Some((mime, data)) => {
+                let ext = mime.rsplit('/').next().unwrap_or("png");
+                let cid = format!("img{}-{}@mael", files.len() + 1, data.len());
+                out.push_str("cid:");
+                out.push_str(&cid);
+                files.push(OutAttachment {
+                    filename: format!("image{}.{ext}", files.len() + 1),
+                    content_type: mime,
+                    data,
+                    content_id: Some(cid),
+                });
+            }
+            None => out.push_str(uri),
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    (out, files)
+}
+
+#[cfg(test)]
+mod data_image_tests {
+    use super::*;
+
+    #[test]
+    fn data_images_become_cid_parts() {
+        let html = r#"<p>Hi</p><img src="data:image/png;base64,iVBORw0KGgo=" alt="x"><img src="https://e.com/a.png">"#;
+        let (out, files) = extract_data_images(html);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].content_type, "image/png");
+        let cid = files[0].content_id.clone().unwrap();
+        assert!(out.contains(&format!("src=\"cid:{cid}\"")));
+        assert!(out.contains("https://e.com/a.png"));
+        assert!(!out.contains("base64"));
+    }
+
+    #[test]
+    fn broken_data_urls_are_left_alone() {
+        let html = r#"<img src="data:image/png;base64,@@@">"#;
+        let (out, files) = extract_data_images(html);
+        assert!(files.is_empty());
+        assert_eq!(out, html);
+    }
+}

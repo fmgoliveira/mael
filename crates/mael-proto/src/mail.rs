@@ -32,6 +32,8 @@ pub struct Account {
     pub color: u8,
     /// Current sync health of the account.
     pub status: AccountStatus,
+    /// Why the account is not `ok` (the last provider error, never mail content).
+    pub status_detail: Option<String>,
 }
 
 /// Sync health of an account, reported by the server's sync supervisor.
@@ -250,6 +252,84 @@ pub struct Draft {
     pub body_html: String,
     /// Plain-text alternative.
     pub body_text: String,
+    /// Files attached to the draft, uploaded with `POST /api/v1/uploads` beforehand.
+    #[serde(default)]
+    pub attachments: Vec<DraftAttachment>,
+}
+
+/// A file uploaded for a draft. Inline images carry a `content_id` and are referenced from the
+/// body as `cid:<content_id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DraftAttachment {
+    /// Upload identifier returned by `POST /api/v1/uploads`.
+    pub id: String,
+    /// File name shown to the recipient.
+    pub filename: String,
+    /// Media type.
+    pub mime: String,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Set for inline images: the body references them as `cid:<content_id>`.
+    pub content_id: Option<String>,
+}
+
+/// A synced user setting (`set_setting` op).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Setting {
+    /// Setting key, for example `density` or `shortcuts.preset`.
+    pub key: String,
+    /// JSON value.
+    #[ts(type = "unknown")]
+    pub value: serde_json::Value,
+}
+
+/// Which providers the server has OAuth credentials for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OAuthProviders {
+    /// `MAEL_GOOGLE_CLIENT_ID` and secret are set.
+    pub google: bool,
+    /// `MAEL_MS_CLIENT_ID` and secret are set.
+    pub microsoft: bool,
+}
+
+/// Body of `POST /api/v1/oauth/:provider/start`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OAuthStartRequest {
+    /// Reconnect this account (after `auth_error`) instead of adding a new one.
+    pub account_id: Option<AccountId>,
+}
+
+/// Response of `POST /api/v1/oauth/:provider/start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OAuthStartResponse {
+    /// Where to send the browser: the provider's consent page.
+    pub url: String,
+}
+
+/// Result of `POST /api/v1/accounts/test`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TestAccountResponse {
+    /// The server could log in.
+    pub ok: bool,
+    /// What went wrong (or a short note on success), never containing the password.
+    pub detail: Option<String>,
+}
+
+/// Changes the role of one mailbox. `role: null` goes back to the automatic guess.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RoleOverride {
+    /// Mailbox to change.
+    pub mailbox_id: MailboxId,
+    /// New role, or `null` to remove the override.
+    pub role: Option<MailboxRole>,
 }
 
 /// Transport security of an IMAP or SMTP connection.
@@ -311,4 +391,6 @@ pub struct AccountPatch {
     pub name: Option<String>,
     /// New colour index 1..=6.
     pub color: Option<u8>,
+    /// Role changes for individual mailboxes (for example "this folder is the archive").
+    pub role_overrides: Option<Vec<RoleOverride>>,
 }

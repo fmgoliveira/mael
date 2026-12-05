@@ -19,7 +19,9 @@ pub mod messages;
 mod migrate;
 pub mod oplog;
 pub mod senders;
+pub mod settings;
 pub mod threads;
+pub mod uploads;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -239,7 +241,8 @@ impl Store {
              UNION SELECT text_blob FROM message WHERE text_blob IS NOT NULL AND deleted = 0
              UNION SELECT blob_hash FROM attachment WHERE blob_hash IS NOT NULL
              UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0
-             UNION SELECT blob_hash FROM img_cache",
+             UNION SELECT blob_hash FROM img_cache
+             UNION SELECT blob_hash FROM upload",
         )
         .fetch_all(&self.pool)
         .await?;

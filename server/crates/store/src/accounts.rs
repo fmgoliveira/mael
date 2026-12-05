@@ -41,6 +41,7 @@ impl AccountRecord {
             provider: self.provider,
             color: self.color,
             status: self.status,
+            status_detail: self.status_detail.clone(),
         }
     }
 

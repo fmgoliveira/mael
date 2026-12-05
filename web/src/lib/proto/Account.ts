@@ -30,4 +30,8 @@ color: number,
 /**
  * Current sync health of the account.
  */
-status: AccountStatus, };
+status: AccountStatus, 
+/**
+ * Why the account is not `ok` (the last provider error, never mail content).
+ */
+status_detail: string | null, };

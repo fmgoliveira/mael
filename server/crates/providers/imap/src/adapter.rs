@@ -378,6 +378,21 @@ impl ProviderAdapter for ImapAdapter {
                 }
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::Copy {
+                from,
+                to,
+                remote_id,
+            } => {
+                let uid = parse_uid(remote_id)?;
+                self.select(from).await?;
+                let sess = self.sess().await?;
+                let r = sess.uid_copy(uid.to_string(), to).await;
+                match r {
+                    Ok(()) => Ok(ApplyOutcome::default()),
+                    Err(ImapError::No(m)) => Err(ProviderError::Rejected(m)),
+                    Err(e) => Err(self.fail(e)),
+                }
+            }
             ProviderOp::Delete { mailbox, remote_id } => {
                 let uid = parse_uid(remote_id)?;
                 self.select(mailbox).await?;

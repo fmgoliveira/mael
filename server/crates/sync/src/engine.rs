@@ -216,6 +216,7 @@ async fn reconcile_mailboxes(
             )
         })
         .collect();
+    let overrides = role_overrides(&account.config);
     let mut tx = store.begin().await?;
     for r in remote {
         let id = ids[r.remote_id.as_str()].clone();
@@ -225,7 +226,10 @@ async fn reconcile_mailboxes(
             user_id: account.user_id.clone(),
             account_id: account.id.clone(),
             name: r.name.clone(),
-            role: infer_role(r.role_hint, &r.remote_id, &r.name),
+            role: overrides
+                .get(&r.remote_id)
+                .copied()
+                .unwrap_or_else(|| infer_role(r.role_hint, &r.remote_id, &r.name)),
             parent_id: r.parent.as_deref().and_then(|p| ids.get(p).cloned()),
             remote_id: r.remote_id.clone(),
             cursor: prev.and_then(|p| p.cursor.clone()),
@@ -252,4 +256,12 @@ async fn reconcile_mailboxes(
     }
     store.announce().await;
     Ok(by_remote)
+}
+
+/// Roles the user set by hand: `config.role_overrides` maps provider mailbox ids to roles.
+pub fn role_overrides(config: &serde_json::Value) -> HashMap<String, mael_proto::MailboxRole> {
+    config
+        .get("role_overrides")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
 }

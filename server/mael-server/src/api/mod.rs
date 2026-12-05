@@ -9,6 +9,7 @@ mod health;
 pub mod img;
 mod ops;
 mod threads;
+mod uploads;
 
 pub use auth::require_auth;
 pub use error::ApiError;
@@ -48,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .merge(ops::routes())
         .merge(changes::routes())
         .merge(threads::routes())
+        .merge(uploads::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

@@ -28,6 +28,13 @@ fn draft() -> Draft {
         subject: "Hello".into(),
         body_html: "<p>Hi</p>".into(),
         body_text: "Hi".into(),
+        attachments: vec![DraftAttachment {
+            id: "u1".into(),
+            filename: "a.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 12,
+            content_id: None,
+        }],
     }
 }
 
@@ -239,7 +246,7 @@ fn changes_response_snapshot() {
         "state": 42,
         "has_more": false,
         "upserts": {
-            "accounts": [], "identities": [], "mailboxes": [], "messages": [],
+            "accounts": [], "identities": [], "mailboxes": [], "messages": [], "settings": [],
             "threads": [{
                 "id": "t1",
                 "account_id": "a1",
@@ -270,6 +277,7 @@ fn core_types_round_trip() {
         provider: Provider::Graph,
         color: 2,
         status: AccountStatus::AuthError,
+        status_detail: Some("token revoked".into()),
     });
     round_trip(&Identity {
         id: IdentityId::new("i1"),

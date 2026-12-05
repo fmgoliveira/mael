@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mael_core::crypto::MasterKey;
-use mael_mime::{build, OutgoingMessage};
+use mael_mime::{build, extract_data_images, OutAttachment, OutgoingMessage};
 use mael_proto::{
     Address, Category, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult,
 };
@@ -17,12 +17,14 @@ use mael_store::blobs::BlobStore;
 use mael_store::drafts::{delete_draft, get_draft, upsert_draft, DraftRecord};
 use mael_store::mailboxes::{list_mailboxes, MailboxRecord};
 use mael_store::messages::{
-    get_message, list_thread_messages, move_placement, restore_placement, set_message_flags,
-    MessageRecord,
+    add_placement, get_message, list_thread_messages, move_placement, remove_placement,
+    restore_placement, set_message_flags, MessageRecord,
 };
 use mael_store::oplog::{get_outcome, prune, record_outcome};
 use mael_store::senders::{set_category_override, threads_from_sender};
+use mael_store::settings::{clear_setting, set_setting};
 use mael_store::threads::{get_thread, set_pinned};
+use mael_store::uploads::get_upload;
 use mael_store::{new_id, Store};
 
 use crate::adapter::{IdentityInfo, ProviderAdapter, ProviderOp, SyncPolicy};
@@ -237,14 +239,18 @@ impl OpsEngine {
                 }
                 self.send(s, user_id, draft_id.as_str()).await
             }
-            Op::Label { .. } => Err("labels are not supported for IMAP accounts".into()),
+            Op::Label {
+                thread_ids,
+                add,
+                remove,
+            } => self.label(s, user_id, thread_ids, add, remove).await,
+            Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
             Op::Snooze { .. }
             | Op::Unsnooze { .. }
             | Op::CancelSend { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
-            | Op::Unsubscribe { .. }
-            | Op::SetSetting { .. } => Err("this operation is not available yet".into()),
+            | Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
         }
     }
 
@@ -643,6 +649,234 @@ impl OpsEngine {
         Ok(())
     }
 
+    async fn set_setting(
+        &self,
+        user_id: &str,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), Failure> {
+        if key.is_empty()
+            || key.len() > 100
+            || !key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        {
+            return Err("invalid setting key".into());
+        }
+        if value.to_string().len() > 64 * 1024 {
+            return Err("setting value is too large".into());
+        }
+        let mut tx = self.store.begin().await.map_err(db)?;
+        if value.is_null() {
+            clear_setting(&mut tx, user_id, key).await.map_err(db)?;
+        } else {
+            set_setting(&mut tx, user_id, key, value, now_ms())
+                .await
+                .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    /// Adds and removes labels. Labels are mailboxes of the same account: providers with real
+    /// labels (Gmail) tag the message, folder providers keep a copy per label.
+    async fn label(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        add: &[mael_proto::MailboxId],
+        remove: &[mael_proto::MailboxId],
+    ) -> Result<(), Failure> {
+        let threads = self.load_threads(user_id, thread_ids).await?;
+        let threads = self
+            .refresh_pending(s, user_id, thread_ids, threads)
+            .await?;
+        let mailboxes = self.mailbox_map(&threads).await?;
+        for id in add.iter().chain(remove) {
+            let Some(mb) = mailboxes.get(id.as_str()) else {
+                // The map only holds mailboxes of the accounts involved.
+                return Err("label not found for this account".into());
+            };
+            if matches!(
+                mb.role,
+                MailboxRole::Inbox
+                    | MailboxRole::Sent
+                    | MailboxRole::Drafts
+                    | MailboxRole::Trash
+                    | MailboxRole::Spam
+                    | MailboxRole::Archive
+            ) {
+                return Err(format!("{} is not a label", mb.name));
+            }
+        }
+        enum Change {
+            Add {
+                msg: String,
+                to: MailboxRecord,
+                from: MailboxRecord,
+                remote_id: String,
+            },
+            Remove {
+                msg: String,
+                mailbox: MailboxRecord,
+                remote_id: String,
+            },
+        }
+        let mut changes: Vec<Change> = Vec::new();
+        for (_, account_id, msgs) in &threads {
+            for m in msgs.iter().filter(|m| !m.flags.draft) {
+                let placed: HashSet<&str> =
+                    m.placements.iter().map(|p| p.mailbox_id.as_str()).collect();
+                for id in add {
+                    let to = &mailboxes[id.as_str()];
+                    if &to.account_id != account_id {
+                        return Err("label belongs to another account".into());
+                    }
+                    if placed.contains(id.as_str()) {
+                        continue;
+                    }
+                    let Some((from, rid)) = m.placements.iter().find_map(|p| {
+                        p.remote_id
+                            .clone()
+                            .and_then(|r| mailboxes.get(&p.mailbox_id).map(|mb| (mb.clone(), r)))
+                    }) else {
+                        continue;
+                    };
+                    changes.push(Change::Add {
+                        msg: m.id.clone(),
+                        to: to.clone(),
+                        from,
+                        remote_id: rid,
+                    });
+                }
+                for id in remove {
+                    let mb = &mailboxes[id.as_str()];
+                    if &mb.account_id != account_id {
+                        return Err("label belongs to another account".into());
+                    }
+                    let Some(p) = m.placements.iter().find(|p| p.mailbox_id == id.as_str()) else {
+                        continue;
+                    };
+                    if m.placements.len() < 2 {
+                        continue;
+                    }
+                    changes.push(Change::Remove {
+                        msg: m.id.clone(),
+                        mailbox: mb.clone(),
+                        remote_id: p.remote_id.clone().unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        {
+            let mut tx = self.store.begin().await.map_err(db)?;
+            for c in &changes {
+                match c {
+                    Change::Add { msg, to, .. } => {
+                        add_placement(&mut tx, user_id, msg, &to.id, None).await
+                    }
+                    Change::Remove { msg, mailbox, .. } => {
+                        remove_placement(&mut tx, user_id, msg, &mailbox.id)
+                            .await
+                            .map(|_| ())
+                    }
+                }
+                .map_err(db)?;
+            }
+            for (t, _, _) in &threads {
+                recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+            }
+            tx.commit().await.map_err(db)?;
+            self.store.announce().await;
+        }
+        let mut failure: Option<(usize, Failure)> = None;
+        for (idx, c) in changes.iter().enumerate() {
+            let (account_id, op) = match c {
+                Change::Add {
+                    to,
+                    from,
+                    remote_id,
+                    ..
+                } => (
+                    to.account_id.clone(),
+                    ProviderOp::Copy {
+                        from: from.remote_id.clone(),
+                        to: to.remote_id.clone(),
+                        remote_id: remote_id.clone(),
+                    },
+                ),
+                Change::Remove {
+                    mailbox, remote_id, ..
+                } => {
+                    if remote_id.is_empty() {
+                        continue;
+                    }
+                    (
+                        mailbox.account_id.clone(),
+                        ProviderOp::Delete {
+                            mailbox: mailbox.remote_id.clone(),
+                            remote_id: remote_id.clone(),
+                        },
+                    )
+                }
+            };
+            let account = match self.account(&account_id).await {
+                Ok(a) => a,
+                Err(f) => {
+                    failure = Some((idx, f));
+                    break;
+                }
+            };
+            let result = match s.adapter(&account).await {
+                Ok(a) => a.apply(&op).await.map(|_| ()).map_err(|e| e.to_string()),
+                Err(f) => Err(f),
+            };
+            if let Err(reason) = result {
+                failure = Some((idx, reason));
+                break;
+            }
+        }
+        if let Some((first_failed, reason)) = failure {
+            let mut tx = self.store.begin().await.map_err(db)?;
+            for c in &changes[first_failed..] {
+                match c {
+                    Change::Add { msg, to, .. } => remove_placement(&mut tx, user_id, msg, &to.id)
+                        .await
+                        .map(|_| ()),
+                    Change::Remove {
+                        msg,
+                        mailbox,
+                        remote_id,
+                    } => {
+                        add_placement(
+                            &mut tx,
+                            user_id,
+                            msg,
+                            &mailbox.id,
+                            Some(remote_id)
+                                .filter(|r| !r.is_empty())
+                                .map(String::as_str),
+                        )
+                        .await
+                    }
+                }
+                .map_err(db)?;
+            }
+            for (t, _, _) in &threads {
+                recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+            }
+            tx.commit().await.map_err(db)?;
+            self.store.announce().await;
+            return Err(reason);
+        }
+        Ok(())
+    }
+
     async fn save_draft(&self, user_id: &str, draft: &Draft) -> Result<(), Failure> {
         let mut conn = self.store.pool().acquire().await.map_err(db)?;
         let identity = get_identity(&mut conn, draft.identity_id.as_str())
@@ -709,6 +943,27 @@ impl OpsEngine {
             },
             None => (None, Vec::new()),
         };
+        let mut files: Vec<OutAttachment> = Vec::new();
+        for a in &d.attachments {
+            let up = get_upload(&mut conn, &a.id)
+                .await
+                .map_err(db)?
+                .filter(|u| u.user_id == user_id)
+                .ok_or_else(|| format!("attachment {} is no longer available", a.filename))?;
+            let data = self
+                .blobs
+                .get_bytes(&up.blob_hash)
+                .await
+                .map_err(|_| format!("attachment {} is no longer available", a.filename))?;
+            files.push(OutAttachment {
+                filename: up.filename,
+                content_type: up.mime,
+                data,
+                content_id: a.content_id.clone(),
+            });
+        }
+        let (body_html, pasted) = extract_data_images(&d.body_html);
+        files.extend(pasted);
         let sent_mailbox = list_mailboxes(&mut conn, &account.id)
             .await
             .map_err(db)?
@@ -730,11 +985,11 @@ impl OpsEngine {
             cc: &d.cc,
             bcc: &d.bcc,
             subject: &d.subject,
-            body_html: &d.body_html,
+            body_html: &body_html,
             body_text: &d.body_text,
             in_reply_to: in_reply_to.as_deref(),
             references: &references,
-            attachments: &[],
+            attachments: &files,
         })
         .map_err(|e| e.to_string())?;
 

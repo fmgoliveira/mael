@@ -96,6 +96,11 @@ pub async fn changes_since(
                     upserts.messages.push(m.to_proto());
                 }
             }
+            ("setting", false) => {
+                if let Some(st) = crate::settings::get_by_id(conn, &id).await? {
+                    upserts.settings.push(st);
+                }
+            }
             _ => {}
         }
     }
@@ -127,7 +132,9 @@ pub async fn prune_tombstones(conn: &mut SqliteConnection, older_than_modseq: u6
         .execute(&mut *conn)
         .await?;
     }
-    for table in ["message", "thread", "mailbox", "identity", "account"] {
+    for table in [
+        "message", "thread", "mailbox", "identity", "account", "setting",
+    ] {
         let sql = format!("DELETE FROM {table} WHERE deleted = 1 AND modseq <= ?1");
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(older_than_modseq as i64)

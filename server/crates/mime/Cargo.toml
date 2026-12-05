@@ -12,6 +12,7 @@ ammonia.workspace = true
 mael-proto.workspace = true
 mail-builder.workspace = true
 mail-parser.workspace = true
+base64.workspace = true
 thiserror.workspace = true
 
 [lints]

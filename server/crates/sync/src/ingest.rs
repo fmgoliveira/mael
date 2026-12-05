@@ -11,8 +11,8 @@ use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
-    find_by_remote_id, find_pending_placement, get_body_refs, get_message, remove_placement,
-    set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
+    find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
+    remove_placement, set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
 };
 use mael_store::senders::{category_override, has_written_to};
 use mael_store::sqlx::SqliteConnection;
@@ -172,6 +172,23 @@ pub async fn apply_delta(
                         .await?
                 {
                     id = pending;
+                } else {
+                    // The same message may live in another mailbox (a label, a copy): one
+                    // record, several placements. Never merge two copies in one mailbox.
+                    let mut candidates =
+                        find_by_header_id(&mut conn, &ctx.account_id, header_id).await?;
+                    candidates.sort();
+                    for other in candidates {
+                        if let Some(m) = get_message(&mut conn, &other).await? {
+                            if m.placements
+                                .iter()
+                                .all(|pl| pl.mailbox_id != ctx.mailbox_id)
+                            {
+                                id = other;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -238,6 +255,23 @@ pub async fn apply_delta(
             &p.parsed,
             p.body.is_some(),
         );
+        if let Some(e) = &existing {
+            // Keep the placements in other mailboxes; this mailbox's entry is refreshed.
+            let mut placements: Vec<Placement> = e
+                .placements
+                .iter()
+                .filter(|pl| pl.mailbox_id != ctx.mailbox_id)
+                .cloned()
+                .collect();
+            placements.extend(record.placements.clone());
+            // A message in several mailboxes has one set of flags; only its first mailbox
+            // (smallest id) is allowed to change them, so copies cannot fight over them.
+            let primary = placements.iter().map(|pl| &pl.mailbox_id).min();
+            if placements.len() > 1 && primary != Some(&ctx.mailbox_id) {
+                record.flags = e.flags;
+            }
+            record.placements = placements;
+        }
         if let (Some(e), None) = (&existing, &p.body) {
             // A header-only refresh (flags changed) must not wipe what a body fetch learned.
             record.snippet = e.snippet.clone();

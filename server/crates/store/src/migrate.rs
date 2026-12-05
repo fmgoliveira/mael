@@ -17,6 +17,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0005_img_cache",
         include_str!("../migrations/0005_img_cache.sql"),
     ),
+    (
+        "0006_settings_uploads",
+        include_str!("../migrations/0006_settings_uploads.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {

@@ -3,6 +3,7 @@ import type { Account } from "./Account";
 import type { Identity } from "./Identity";
 import type { Mailbox } from "./Mailbox";
 import type { Message } from "./Message";
+import type { Setting } from "./Setting";
 import type { ThreadSummary } from "./ThreadSummary";
 
 /**
@@ -28,4 +29,8 @@ threads: Array<ThreadSummary>,
 /**
  * Changed messages.
  */
-messages: Array<Message>, };
+messages: Array<Message>, 
+/**
+ * Changed synced settings.
+ */
+settings: Array<Setting>, };
