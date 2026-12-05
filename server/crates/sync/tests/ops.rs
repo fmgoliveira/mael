@@ -80,6 +80,9 @@ async fn env_with(extra_folders: bool) -> Env {
             name: "Me".into(),
             email: "me@example.com".into(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
         },
     )
     .await

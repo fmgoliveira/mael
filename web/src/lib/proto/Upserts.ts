@@ -4,7 +4,10 @@ import type { Identity } from "./Identity";
 import type { Mailbox } from "./Mailbox";
 import type { Message } from "./Message";
 import type { Setting } from "./Setting";
+import type { Signature } from "./Signature";
+import type { Template } from "./Template";
 import type { ThreadSummary } from "./ThreadSummary";
+import type { View } from "./View";
 
 /**
  * Rows created or changed since the client's `since` state.
@@ -33,4 +36,16 @@ messages: Array<Message>,
 /**
  * Changed synced settings.
  */
-settings: Array<Setting>, };
+settings: Array<Setting>, 
+/**
+ * Changed signatures.
+ */
+signatures: Array<Signature>, 
+/**
+ * Changed templates.
+ */
+templates: Array<Template>, 
+/**
+ * Changed custom views.
+ */
+views: Array<View>, };

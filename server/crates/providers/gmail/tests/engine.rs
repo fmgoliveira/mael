@@ -76,6 +76,9 @@ async fn env() -> Env {
             name: "Me".into(),
             email: "me@example.com".into(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
         },
     )
     .await
@@ -410,4 +413,58 @@ async fn sending_uses_gmail_and_keeps_no_extra_copy() {
     // Exactly one message in Sent: Gmail's own, not an appended duplicate.
     e.sync().await;
     assert_eq!(e.view(View::Sent).await, vec!["Hello"]);
+}
+
+#[tokio::test]
+async fn sync_imports_send_as_addresses_signatures_and_contacts() {
+    let e = env().await;
+    e.fake.set_send_as(vec![
+        serde_json::json!({"sendAsEmail": "me@example.com", "isPrimary": true, "displayName": "Me",
+                           "signature": "<div>Cheers, Me</div>"}),
+        serde_json::json!({"sendAsEmail": "hello@example.com", "displayName": "Hello",
+                           "verificationStatus": "accepted"}),
+        serde_json::json!({"sendAsEmail": "pending@example.com", "displayName": "P",
+                           "verificationStatus": "pending"}),
+    ]);
+    e.fake.set_people(vec![
+        serde_json::json!({"names": [{"displayName": "Bea Book"}], "emailAddresses": [{"value": "bea@book.test"}]}),
+    ]);
+    e.fake.add(&["INBOX"], &sample_message(1, "one"));
+    e.sync().await;
+    // A second sync inside the refresh window must not import again.
+    e.sync().await;
+
+    let rows: Vec<(String, String, Option<String>)> = mael_store::sqlx::query_as(
+        "SELECT email, kind, signature_new FROM identity WHERE deleted = 0 ORDER BY email",
+    )
+    .fetch_all(e.store.pool())
+    .await
+    .unwrap();
+    let emails: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(
+        emails,
+        ["hello@example.com", "me@example.com"],
+        "unverified aliases are skipped"
+    );
+    assert_eq!(rows[0].1, "imported");
+    let primary = rows.iter().find(|r| r.0 == "me@example.com").unwrap();
+    assert!(
+        primary.2.is_some(),
+        "Gmail's signature becomes the default for new mail"
+    );
+    let sigs: i64 =
+        mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM signature WHERE deleted = 0")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(sigs, 1);
+
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let hits = mael_store::contacts::suggest(&mut conn, USER, "bea", 5)
+        .await
+        .unwrap();
+    assert_eq!(
+        hits,
+        vec![("bea@book.test".to_owned(), Some("Bea Book".to_owned()))]
+    );
 }

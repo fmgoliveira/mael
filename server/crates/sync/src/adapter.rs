@@ -227,6 +227,28 @@ pub struct SendOutcome {
     pub saved_to_sent: bool,
 }
 
+/// An address the provider lets the account send as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteIdentity {
+    /// Address.
+    pub email: String,
+    /// Display name.
+    pub name: String,
+    /// The signature the provider holds for it (Gmail `sendAs.signature`), as HTML.
+    pub signature_html: Option<String>,
+    /// True for the account's own address.
+    pub primary: bool,
+}
+
+/// A person from the provider's address book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteContact {
+    /// Address.
+    pub email: String,
+    /// Name, if the address book has one.
+    pub name: Option<String>,
+}
+
 /// The provider interface. Implementations must be cancel-safe at `await` points: the
 /// supervisor aborts the task when an account is removed.
 #[async_trait]
@@ -268,6 +290,16 @@ pub trait ProviderAdapter: Send {
 
     /// Sends a message.
     async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome>;
+
+    /// Addresses the account can send as. Providers without that notion report none.
+    async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
+        Ok(Vec::new())
+    }
+
+    /// The provider's address book. Providers without one report none.
+    async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
+        Ok(Vec::new())
+    }
 
     /// Waits up to `timeout` for the provider to signal changes. Returns true if something may
     /// have changed. The default just sleeps, so the caller polls.

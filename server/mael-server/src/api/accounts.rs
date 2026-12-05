@@ -185,6 +185,9 @@ async fn create(
             name,
             email,
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
         },
     )
     .await?;

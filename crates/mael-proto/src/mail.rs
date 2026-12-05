@@ -65,6 +65,29 @@ pub struct Identity {
     pub email: String,
     /// True for the identity pre-selected when composing from this account.
     pub is_default: bool,
+    /// Where the identity came from.
+    #[serde(default)]
+    pub kind: IdentityKind,
+    /// Signature used for new mail (id of a `Signature`), if any.
+    #[serde(default)]
+    pub signature_new: Option<String>,
+    /// Signature used for replies and forwards, if any.
+    #[serde(default)]
+    pub signature_reply: Option<String>,
+}
+
+/// Where an identity came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum IdentityKind {
+    /// The account's own address.
+    #[default]
+    Primary,
+    /// A send-as address the provider reported (Gmail sendAs, Graph aliases).
+    Imported,
+    /// An alias the user added by hand.
+    Manual,
 }
 
 /// Role of a mailbox. Hides the Gmail label / Graph folder / IMAP folder difference from the UI.

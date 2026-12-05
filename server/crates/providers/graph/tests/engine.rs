@@ -73,6 +73,9 @@ async fn env() -> Env {
             name: "Me".into(),
             email: "me@example.com".into(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
         },
     )
     .await
@@ -209,4 +212,30 @@ async fn done_follows_graph_id_changes_and_stays_one_message() {
     assert!(e.fake.is_read(&id) && e.fake.is_flagged(&id));
     e.sync().await;
     assert_eq!(e.view(View::AllInboxes).await, vec!["one"]);
+}
+
+#[tokio::test]
+async fn sync_imports_proxy_addresses_and_contacts() {
+    let e = env().await;
+    e.fake.set_me(serde_json::json!({
+        "displayName": "Me", "mail": "me@example.com", "userPrincipalName": "me@example.com",
+        "proxyAddresses": ["SMTP:me@example.com", "smtp:team@example.com", "x500:/o=whatever"]
+    }));
+    e.fake.set_contacts(vec![serde_json::json!({
+        "displayName": "Cy Contact",
+        "emailAddresses": [{"name": "Cy", "address": "cy@contact.test"}]
+    })]);
+    e.sync().await;
+    let emails: Vec<String> = mael_store::sqlx::query_scalar(
+        "SELECT email FROM identity WHERE deleted = 0 ORDER BY email",
+    )
+    .fetch_all(e.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(emails, ["me@example.com", "team@example.com"]);
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let hits = mael_store::contacts::suggest(&mut conn, USER, "cy", 5)
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
 }

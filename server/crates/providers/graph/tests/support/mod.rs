@@ -51,6 +51,8 @@ pub struct Inner {
     pub unauthorized_once: bool,
     pub requests: Vec<String>,
     pub base: String,
+    pub me: Value,
+    pub contacts: Vec<Value>,
 }
 
 #[derive(Clone)]
@@ -195,6 +197,14 @@ impl Fake {
         self.lock().messages[id].flagged
     }
 
+    pub fn set_me(&self, v: Value) {
+        self.lock().me = v;
+    }
+
+    pub fn set_contacts(&self, v: Vec<Value>) {
+        self.lock().contacts = v;
+    }
+
     pub fn requests(&self) -> Vec<String> {
         self.lock().requests.clone()
     }
@@ -255,6 +265,8 @@ fn query(q: &Option<String>, key: &str) -> Option<String> {
 pub async fn serve(fake: Fake) -> String {
     let app = Router::new()
         .route("/token", post(token))
+        .route("/v1.0/me", get(me))
+        .route("/v1.0/me/contacts", get(contacts))
         .route("/v1.0/me/mailFolders", get(folders))
         .route("/v1.0/me/mailFolders/{id}", get(folder))
         .route("/v1.0/me/mailFolders/{id}/childFolders", get(children))
@@ -649,4 +661,18 @@ pub fn fast() -> Tuning {
         backoff: std::time::Duration::from_millis(2),
         retries: 4,
     }
+}
+
+async fn me(State(f): State<Fake>, uri: axum::http::Uri, h: HeaderMap) -> Response {
+    if let Some(r) = gate(&f, &uri.to_string(), &h) {
+        return r;
+    }
+    Json(f.lock().me.clone()).into_response()
+}
+
+async fn contacts(State(f): State<Fake>, uri: axum::http::Uri, h: HeaderMap) -> Response {
+    if let Some(r) = gate(&f, &uri.to_string(), &h) {
+        return r;
+    }
+    Json(json!({"value": f.lock().contacts.clone()})).into_response()
 }

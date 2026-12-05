@@ -549,6 +549,120 @@ impl ProviderAdapter for GraphAdapter {
         })
     }
 
+    async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
+        #[derive(Deserialize)]
+        struct Me {
+            #[serde(rename = "displayName")]
+            name: Option<String>,
+            mail: Option<String>,
+            #[serde(rename = "userPrincipalName")]
+            upn: Option<String>,
+            #[serde(rename = "proxyAddresses", default)]
+            proxies: Vec<String>,
+        }
+        let me: Me = self
+            .client
+            .get(
+                "",
+                &[(
+                    "$select",
+                    "displayName,mail,userPrincipalName,proxyAddresses".into(),
+                )],
+                &[],
+            )
+            .await?;
+        let name = me.name.unwrap_or_default();
+        let primary = me.mail.clone().or(me.upn.clone());
+        let mut out: Vec<RemoteIdentity> = Vec::new();
+        if let Some(p) = &primary {
+            out.push(RemoteIdentity {
+                email: p.clone(),
+                name: name.clone(),
+                signature_html: None,
+                primary: true,
+            });
+        }
+        // `SMTP:` is the primary address, `smtp:` an alias.
+        for a in &me.proxies {
+            let Some(addr) = a.strip_prefix("smtp:").or_else(|| a.strip_prefix("SMTP:")) else {
+                continue;
+            };
+            if addr.contains('@') && !out.iter().any(|i| i.email.eq_ignore_ascii_case(addr)) {
+                out.push(RemoteIdentity {
+                    email: addr.to_owned(),
+                    name: name.clone(),
+                    signature_html: None,
+                    primary: false,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
+        #[derive(Deserialize)]
+        struct Person {
+            #[serde(rename = "displayName")]
+            name: Option<String>,
+            #[serde(rename = "emailAddresses", default)]
+            emails: Vec<ContactEmail>,
+        }
+        #[derive(Deserialize)]
+        struct ContactEmail {
+            address: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            #[serde(default)]
+            value: Vec<Person>,
+            #[serde(rename = "@odata.nextLink")]
+            next: Option<String>,
+        }
+        let mut out = Vec::new();
+        let mut next: Option<String> = None;
+        for _ in 0..20 {
+            let page: Page = match &next {
+                Some(url) if self.client.owns(url) => self.client.get(url, &[], &[]).await,
+                Some(_) => break,
+                None => {
+                    self.client
+                        .get(
+                            "/contacts",
+                            &[
+                                ("$select", "displayName,emailAddresses".into()),
+                                ("$top", "500".into()),
+                            ],
+                            &[],
+                        )
+                        .await
+                }
+            }
+            .or_else(|e| match e {
+                // Contacts.Read was not granted: no address book, not an error.
+                ProviderError::Auth(_) | ProviderError::Rejected(_) => Ok(Page {
+                    value: vec![],
+                    next: None,
+                }),
+                e => Err(e),
+            })?;
+            for p in page.value {
+                for e in p.emails {
+                    if let Some(addr) = e.address.filter(|a| a.contains('@')) {
+                        out.push(RemoteContact {
+                            email: addr,
+                            name: p.name.clone(),
+                        });
+                    }
+                }
+            }
+            next = page.next;
+            if next.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
         tokio::time::sleep(timeout.min(POLL)).await;
         Ok(true)

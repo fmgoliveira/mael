@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::{
     Account, AccountId, AccountStatus, Identity, IdentityId, Mailbox, MailboxId, Message,
-    MessageId, Setting, State, ThreadId, ThreadSummary,
+    MessageId, Setting, Signature, State, Template, ThreadId, ThreadSummary, View,
 };
 
 /// Rows created or changed since the client's `since` state.
@@ -23,6 +23,15 @@ pub struct Upserts {
     /// Changed synced settings.
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// Changed signatures.
+    #[serde(default)]
+    pub signatures: Vec<Signature>,
+    /// Changed templates.
+    #[serde(default)]
+    pub templates: Vec<Template>,
+    /// Changed custom views.
+    #[serde(default)]
+    pub views: Vec<View>,
 }
 
 /// Identifiers deleted since the client's `since` state (tombstones).
@@ -39,6 +48,15 @@ pub struct Deletes {
     pub threads: Vec<ThreadId>,
     /// Deleted messages.
     pub messages: Vec<MessageId>,
+    /// Deleted signatures.
+    #[serde(default)]
+    pub signatures: Vec<String>,
+    /// Deleted templates.
+    #[serde(default)]
+    pub templates: Vec<String>,
+    /// Deleted views.
+    #[serde(default)]
+    pub views: Vec<String>,
 }
 
 /// Response of `GET /api/v1/changes?since=<state>`.

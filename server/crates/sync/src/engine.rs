@@ -139,6 +139,7 @@ pub async fn sync_account(
     bodies: BodyPolicy,
 ) -> Result<SyncReport, SyncError> {
     let mut report = SyncReport::default();
+    crate::profile::refresh_profile(adapter, store, &account.user_id, &account.id).await;
     let remote = adapter.list_mailboxes().await?;
     let local = reconcile_mailboxes(store, account, &remote).await?;
 
@@ -189,6 +190,9 @@ pub async fn sync_account(
         bodies.since,
     )
     .await?;
+    if report.changed > 0 || report.removed > 0 {
+        crate::profile::refresh_contacts(store, &account.user_id, false).await;
+    }
     Ok(report)
 }
 

@@ -15,6 +15,8 @@ pub struct Endpoints {
     pub api: String,
     /// Media-upload base (message send), without trailing slash.
     pub upload: String,
+    /// People API base (address book), without trailing slash.
+    pub people: String,
 }
 
 impl Endpoints {
@@ -23,6 +25,7 @@ impl Endpoints {
         Self {
             api: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
             upload: "https://gmail.googleapis.com/upload/gmail/v1/users/me".into(),
+            people: "https://people.googleapis.com/v1".into(),
         }
     }
 }
@@ -140,7 +143,10 @@ impl Client {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.ep.api)
+        match path.strip_prefix("people:") {
+            Some(rest) => format!("{}{rest}", self.ep.people),
+            None => format!("{}{path}", self.ep.api),
+        }
     }
 
     /// Sends a request built by `build`, retrying throttling and server errors.

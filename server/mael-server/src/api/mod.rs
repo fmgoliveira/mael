@@ -7,6 +7,7 @@ mod error;
 mod events;
 mod health;
 pub mod img;
+mod library;
 mod oauth;
 mod ops;
 mod threads;
@@ -52,6 +53,7 @@ pub fn router(state: AppState) -> Router {
         .merge(changes::routes())
         .merge(threads::routes())
         .merge(uploads::routes())
+        .merge(library::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

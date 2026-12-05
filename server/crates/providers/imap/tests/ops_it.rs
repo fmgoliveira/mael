@@ -73,6 +73,9 @@ async fn env(user: TestUser) -> Env {
             name: "Me".into(),
             email: user.email.clone(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
         },
     )
     .await

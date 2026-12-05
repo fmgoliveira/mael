@@ -707,6 +707,106 @@ impl ProviderAdapter for GmailAdapter {
         })
     }
 
+    async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
+        #[derive(Deserialize)]
+        struct SendAs {
+            #[serde(rename = "sendAsEmail")]
+            email: String,
+            #[serde(rename = "displayName", default)]
+            name: String,
+            #[serde(default)]
+            signature: Option<String>,
+            #[serde(rename = "isPrimary", default)]
+            primary: bool,
+            #[serde(rename = "verificationStatus")]
+            verification: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct List {
+            #[serde(rename = "sendAs", default)]
+            send_as: Vec<SendAs>,
+        }
+        let l: List = self
+            .client
+            .get("/settings/sendAs", &[], Cost::Light)
+            .await?;
+        Ok(l.send_as
+            .into_iter()
+            // An address Google has not verified cannot be sent from yet.
+            .filter(|s| s.primary || matches!(s.verification.as_deref(), None | Some("accepted")))
+            .map(|s| RemoteIdentity {
+                email: s.email,
+                name: s.name,
+                signature_html: s.signature.filter(|h| !h.trim().is_empty()),
+                primary: s.primary,
+            })
+            .collect())
+    }
+
+    async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
+        #[derive(Deserialize)]
+        struct Person {
+            #[serde(default)]
+            names: Vec<Name>,
+            #[serde(rename = "emailAddresses", default)]
+            emails: Vec<Email>,
+        }
+        #[derive(Deserialize)]
+        struct Name {
+            #[serde(rename = "displayName")]
+            display: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Email {
+            value: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            #[serde(default)]
+            connections: Vec<Person>,
+            #[serde(rename = "nextPageToken")]
+            next: Option<String>,
+        }
+        let mut out = Vec::new();
+        let mut token: Option<String> = None;
+        // Bounded: 20 pages of 1000 is far more than a personal address book.
+        for _ in 0..20 {
+            let mut q: Vec<(&str, String)> = vec![
+                ("personFields", "names,emailAddresses".into()),
+                ("pageSize", "1000".into()),
+            ];
+            if let Some(t) = &token {
+                q.push(("pageToken", t.clone()));
+            }
+            let page: Page = match self
+                .client
+                .get("people:/people/me/connections", &q, Cost::Light)
+                .await
+            {
+                Ok(p) => p,
+                // The contacts scope was not granted: no address book, not an error.
+                Err(ProviderError::Auth(_)) | Err(ProviderError::Rejected(_)) => return Ok(out),
+                Err(e) => return Err(e),
+            };
+            for p in page.connections {
+                let name = p.names.into_iter().find_map(|n| n.display);
+                for e in p.emails {
+                    if let Some(email) = e.value.filter(|v| v.contains('@')) {
+                        out.push(RemoteContact {
+                            email,
+                            name: name.clone(),
+                        });
+                    }
+                }
+            }
+            token = page.next;
+            if token.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
         tokio::time::sleep(timeout.min(POLL)).await;
         Ok(true)

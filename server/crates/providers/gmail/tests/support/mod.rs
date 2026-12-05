@@ -45,6 +45,8 @@ pub struct Inner {
     pub list_calls: u32,
     pub get_calls: u32,
     pub user_labels: Vec<(String, String)>,
+    pub send_as: Vec<Value>,
+    pub people: Vec<Value>,
 }
 
 #[derive(Clone, Default)]
@@ -127,6 +129,14 @@ impl Fake {
 
     pub fn add_user_label(&self, id: &str, name: &str) {
         self.lock().user_labels.push((id.into(), name.into()));
+    }
+
+    pub fn set_send_as(&self, v: Vec<Value>) {
+        self.lock().send_as = v;
+    }
+
+    pub fn set_people(&self, v: Vec<Value>) {
+        self.lock().people = v;
     }
 
     pub fn requests(&self) -> Vec<String> {
@@ -261,6 +271,8 @@ pub async fn serve(fake: Fake) -> String {
         .route("/gmail/v1/users/me/messages/{id}/untrash", post(untrash))
         .route("/gmail/v1/users/me/history", get(history))
         .route("/gmail/v1/users/me/drafts", post(draft))
+        .route("/gmail/v1/users/me/settings/sendAs", get(send_as))
+        .route("/people/v1/people/me/connections", get(people))
         .route("/upload/gmail/v1/users/me/messages/send", post(send))
         .with_state(fake);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -578,6 +590,7 @@ pub async fn adapter_for(fake: &Fake, tuning: Tuning) -> GmailAdapter {
         Endpoints {
             api: format!("{base}/gmail/v1/users/me"),
             upload: format!("{base}/upload/gmail/v1/users/me"),
+            people: format!("{base}/people/v1"),
         },
         tuning,
     ))
@@ -590,4 +603,18 @@ pub fn fast() -> Tuning {
         backoff: std::time::Duration::from_millis(2),
         retries: 4,
     }
+}
+
+async fn send_as(State(f): State<Fake>, uri: axum::http::Uri) -> Response {
+    if let Some(r) = gate(&f, &uri.to_string()) {
+        return r;
+    }
+    Json(json!({"sendAs": f.lock().send_as.clone()})).into_response()
+}
+
+async fn people(State(f): State<Fake>, uri: axum::http::Uri) -> Response {
+    if let Some(r) = gate(&f, &uri.to_string()) {
+        return r;
+    }
+    Json(json!({"connections": f.lock().people.clone()})).into_response()
 }
