@@ -5,11 +5,17 @@
   import Accounts from './Accounts.svelte';
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
+  import Identities from './Identities.svelte';
+  import Signatures from './Signatures.svelte';
+  import Templates from './Templates.svelte';
 
   let { section }: { section: string } = $props();
 
   const sections: { id: string; label: string; icon: IconName }[] = [
     { id: 'accounts', label: 'Accounts', icon: 'mail' },
+    { id: 'addresses', label: 'Addresses', icon: 'user' },
+    { id: 'signatures', label: 'Signatures', icon: 'pencil' },
+    { id: 'templates', label: 'Templates', icon: 'file' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
   ];
@@ -45,6 +51,9 @@
         <div class="page">
           {#if current === 'accounts'}<Accounts />
           {:else if current === 'appearance'}<Appearance />
+          {:else if current === 'addresses'}<Identities />
+          {:else if current === 'signatures'}<Signatures />
+          {:else if current === 'templates'}<Templates />
           {:else}<Devices />{/if}
         </div>
       </div>
