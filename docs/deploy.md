@@ -99,7 +99,9 @@ x86-64 only.
 
 When you do build locally, the Dockerfile keeps its dependency cache between builds (BuildKit
 cache mounts), so only the first build is slow; `docker builder prune` or `--no-cache` throws that
-cache away.
+cache away. Local builds use the `fast` Cargo profile (no LTO, parallel codegen: much quicker to
+build, a few percent slower to run); `docker compose build --build-arg PROFILE=release` gives the
+full release optimisation.
 
 ## Troubleshooting
 

@@ -26,6 +26,6 @@ jobs:
         run: |
           image="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker build -f deploy/Dockerfile -t "$image:$TAG" -t "$image:latest" .
+          docker build -f deploy/Dockerfile --build-arg PROFILE=release -t "$image:$TAG" -t "$image:latest" .
           docker push "$image:$TAG"
           docker push "$image:latest"

@@ -61,6 +61,13 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# Faster to build, a little slower to run: no cross-crate LTO and parallel code generation. Used
+# by default for local Docker builds (deploy/Dockerfile); release images use the full profile.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # Optimise third-party crates even in dev/test builds: protocol parsing (imap-proto), password
 # hashing (argon2) and TLS are far too slow unoptimised and would make tests flaky.
 [profile.dev.package."*"]
