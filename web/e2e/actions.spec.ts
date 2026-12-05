@@ -1,0 +1,157 @@
+import { expect, test } from '@playwright/test';
+import { MockServer, installMock, seedSession } from './mock';
+
+test.beforeEach(async ({ context }) => {
+  await seedSession(context);
+});
+
+const rowOf = (page: import('@playwright/test').Page, text: string) =>
+  page.locator('[role=option]', { hasText: text }).first();
+
+test('Done moves the conversation out at once, Undo brings it back in the same place', async ({
+  page,
+  context,
+}) => {
+  // The server takes half a second, so anything instant on screen is optimistic.
+  const server = await installMock(context, new MockServer({ threads: 12, opsDelay: 500 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Plain' }).click();
+  await page.keyboard.press('Escape');
+  const rowById = () => page.locator('#row-t00001');
+  const target = rowById();
+  const before = (await target.boundingBox())!.y;
+  const above = await page
+    .locator('[role=option]')
+    .evaluateAll((els) => els.map((e) => e.textContent!.slice(0, 20)));
+  await target.hover();
+  // Time from the click to the row starting to leave.
+  const ms = await page.evaluate(async () => {
+    const row = [...document.querySelectorAll('[role=option]')].find((e) =>
+      e.textContent!.includes('Re: Quarterly planning'),
+    )!;
+    const btn = row.querySelector('button[aria-label="Mark as done"]') as HTMLButtonElement;
+    const t0 = performance.now();
+    const seen = new Promise<number>((resolve) => {
+      const mo = new MutationObserver(() => {
+        if (row.classList.contains('leaving') || !document.contains(row)) {
+          mo.disconnect();
+          resolve(performance.now() - t0);
+        }
+      });
+      mo.observe(row, { attributes: true });
+      mo.observe(document.body, { childList: true, subtree: true });
+    });
+    btn.click();
+    return seen;
+  });
+  expect(ms).toBeLessThan(50);
+  await expect(page.getByRole('status').filter({ hasText: 'Marked as done' })).toBeVisible();
+  await expect(rowById()).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/done-toast.png' });
+  // Undo within the 500 ms the server is still thinking: the op is withdrawn or reversed, never lost.
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  const back = rowById();
+  await expect(back).toBeVisible();
+  expect((await back.boundingBox())!.y).toBe(before);
+  const after = await page
+    .locator('[role=option]')
+    .evaluateAll((els) => els.map((e) => e.textContent!.slice(0, 20)));
+  expect(after).toEqual(above);
+  // Whatever happened on the wire, the server's final state has the thread in the inbox again.
+  await expect
+    .poll(() => server.threads.get('t00001')!.labels.some((l) => l.startsWith('inbox')), {
+      timeout: 5000,
+    })
+    .toBe(true);
+});
+
+test('Done view lists done conversations and Not done returns them', async ({ page, context }) => {
+  const server = await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Plain' }).click();
+  await page.keyboard.press('Escape');
+  await rowOf(page, 'Payment received').hover();
+  await rowOf(page, 'Payment received').getByRole('button', { name: 'Mark as done' }).click();
+  await expect.poll(() => server.opsReceived.some((o) => o.op === 'archive')).toBe(true);
+  await page.getByRole('button', { name: 'Done', exact: true }).first().click();
+  const done = rowOf(page, 'Payment received');
+  await expect(done).toBeVisible();
+  await done.hover();
+  await done.getByRole('button', { name: 'Not done' }).click();
+  await expect(rowOf(page, 'Payment received')).toHaveCount(0);
+  await expect.poll(() => server.opsReceived.some((o) => o.op === 'undone')).toBe(true);
+});
+
+test('pinning moves the row up into the Pinned group', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 14 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  const row = rowOf(page, 'Photos from the weekend');
+  const y0 = (await row.boundingBox())!.y;
+  await row.hover();
+  await row.getByRole('button', { name: 'Pin' }).click();
+  await expect
+    .poll(async () => (await rowOf(page, 'Photos from the weekend').boundingBox())!.y)
+    .toBeLessThan(y0);
+});
+
+test('actions work offline, survive a reload and sync when the network returns', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 8 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Plain' }).click();
+  await page.keyboard.press('Escape');
+  await expect(rowOf(page, 'Lunch on Thursday?')).toBeVisible();
+  server.offline = true;
+  await rowOf(page, 'Payment received').hover();
+  await rowOf(page, 'Payment received').getByRole('button', { name: 'Mark as done' }).click();
+  await expect(rowOf(page, 'Payment received')).toHaveCount(0);
+  expect(server.opsReceived).toHaveLength(0);
+  // Reload with the API unreachable: the cache and the queued op come back from IndexedDB.
+  await page.reload();
+  await expect(rowOf(page, 'Lunch on Thursday?')).toBeVisible();
+  await expect(rowOf(page, 'Payment received')).toHaveCount(0);
+  server.offline = false;
+  await expect
+    .poll(() => server.opsReceived.some((o) => o.op === 'archive'), { timeout: 15_000 })
+    .toBe(true);
+  await expect(rowOf(page, 'Payment received')).toHaveCount(0);
+});
+
+test('two tabs stay in sync through the server', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 8 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Plain' }).click();
+  await page.keyboard.press('Escape');
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1280, height: 800 });
+  await other.goto('/mail/all_inboxes');
+  await expect(rowOf(other, 'Payment received')).toBeVisible();
+  await rowOf(page, 'Payment received').hover();
+  await rowOf(page, 'Payment received').getByRole('button', { name: 'Mark as done' }).click();
+  await expect(rowOf(other, 'Payment received')).toHaveCount(0, { timeout: 5000 });
+});
+
+test('a rejected action reverts and says why', async ({ page, context }) => {
+  const server = await installMock(context, new MockServer({ threads: 8 }));
+  server.failOps.add('archive');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Plain' }).click();
+  await page.keyboard.press('Escape');
+  await rowOf(page, 'Payment received').hover();
+  await rowOf(page, 'Payment received').getByRole('button', { name: 'Mark as done' }).click();
+  await expect(page.getByText(/Couldn't mark as done: rejected by the mock/)).toBeVisible();
+  await expect(rowOf(page, 'Payment received')).toBeVisible();
+});

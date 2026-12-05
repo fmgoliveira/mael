@@ -57,6 +57,7 @@
 </script>
 
 <svelte:window
+  onkeydown={(e) => e.key === 'Escape' && menuOpen && ((menuOpen = false), e.stopPropagation())}
   onpointerdown={(e) =>
     menuOpen && !(e.target as HTMLElement).closest('.viewmenu') && (menuOpen = false)}
 />

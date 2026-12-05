@@ -63,6 +63,8 @@ export class MockServer {
   refreshToken = 'r1';
   opsDelay = 0;
   failOps = new Set<string>();
+  /** Simulates a dead network for API calls (the app shell still loads). */
+  offline = false;
 
   constructor(opts: MockOptions = {}) {
     this.opsDelay = opts.opsDelay ?? 0;
@@ -187,6 +189,7 @@ export async function installMock(
   server: MockServer,
 ): Promise<MockServer> {
   await context.route('**/api/v1/**', async (route) => {
+    if (server.offline) return route.abort('connectionrefused');
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace('/api/v1', '');

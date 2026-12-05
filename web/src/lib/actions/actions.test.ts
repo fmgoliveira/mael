@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Op } from '../proto/Op';
+import type { ThreadSummary } from '../proto/ThreadSummary';
+import { MailboxIndex } from '../store/model';
+import { mailboxes, thread } from '../testing/fixtures';
+
+// A stand-in for the reactive mail state: threads by id, the mailbox index, and a recording dispatch.
+const state = vi.hoisted(() => ({
+  threads: new Map<string, unknown>(),
+  dispatched: [] as unknown[],
+  cancelled: [] as string[],
+  cancelResult: true,
+  mb: null as unknown,
+}));
+
+vi.mock('../sync/mail.svelte', () => ({
+  mail: {
+    thread: (id: string) => state.threads.get(id),
+    get mb() {
+      return state.mb;
+    },
+    dispatch: async (op: unknown) => {
+      state.dispatched.push(op);
+      return { id: `q${state.dispatched.length}`, op };
+    },
+    cancel: async (id: string) => {
+      state.cancelled.push(id);
+      return state.cancelResult;
+    },
+  },
+}));
+
+import { toasts } from '../toast.svelte';
+import { list } from '../list.svelte';
+import * as actions from './index';
+
+const ops = () => state.dispatched as Op[];
+
+beforeEach(() => {
+  state.threads.clear();
+  state.dispatched = [];
+  state.cancelled = [];
+  state.cancelResult = true;
+  state.mb = new MailboxIndex(mailboxes('a1'));
+  toasts.items = [];
+  list.clearSelection();
+  list.setCursor(null);
+  for (const t of [
+    thread('1'),
+    thread('2', { pinned: true }),
+    thread('3', { category: 'newsletters' }),
+  ] as ThreadSummary[])
+    state.threads.set(t.id, t);
+});
+
+describe('action → op mapping', () => {
+  it('done archives the threads and offers undo', async () => {
+    await actions.done(['1', '2']);
+    expect(ops()).toEqual([{ op: 'archive', thread_ids: ['1', '2'] }]);
+    expect(toasts.items[0]!.message).toBe('2 conversations marked as done');
+    expect(toasts.items[0]!.action?.label).toBe('Undo');
+  });
+
+  it('undo withdraws a queued op instead of sending an inverse', async () => {
+    await actions.done(['1']);
+    toasts.undoLatest();
+    await vi.waitFor(() => expect(state.cancelled).toEqual(['q1']));
+    expect(ops()).toHaveLength(1);
+  });
+
+  it('undo sends the inverse when the op already left', async () => {
+    state.cancelResult = false;
+    await actions.done(['1']);
+    toasts.undoLatest();
+    await vi.waitFor(() => expect(ops()).toHaveLength(2));
+    expect(ops()[1]).toEqual({ op: 'undone', thread_ids: ['1'] });
+  });
+
+  it('not done moves threads back to the inbox', async () => {
+    await actions.notDone(['1']);
+    expect(ops()[0]).toEqual({ op: 'undone', thread_ids: ['1'] });
+  });
+
+  it('pin toggles: pins unless everything is already pinned, and has no toast', async () => {
+    await actions.pin(['1', '2']);
+    expect(ops()[0]).toEqual({ op: 'pin', thread_ids: ['1', '2'], pinned: true });
+    await actions.pin(['2']);
+    expect(ops()[1]).toEqual({ op: 'pin', thread_ids: ['2'], pinned: false });
+    expect(toasts.items).toHaveLength(0);
+  });
+
+  it('delete undo restores exact labels and pin', async () => {
+    state.cancelResult = false;
+    await actions.trash(['2']);
+    expect(ops()[0]).toEqual({ op: 'trash', thread_ids: ['2'] });
+    toasts.undoLatest();
+    await vi.waitFor(() => expect(ops()).toHaveLength(3));
+    expect(ops()[1]).toEqual({
+      op: 'label',
+      thread_ids: ['2'],
+      add: ['inbox-a1'],
+      remove: ['trash-a1'],
+    });
+    expect(ops()[2]).toEqual({ op: 'pin', thread_ids: ['2'], pinned: true });
+  });
+
+  it('moving to a category teaches the sender and undo restores each previous category', async () => {
+    state.cancelResult = false;
+    await actions.setCategory(['1', '3'], 'notifications');
+    expect(ops()[0]).toEqual({
+      op: 'set_category',
+      thread_ids: ['1', '3'],
+      category: 'notifications',
+      apply_to_sender: true,
+    });
+    toasts.undoLatest();
+    await vi.waitFor(() => expect(ops()).toHaveLength(3));
+    expect(ops().slice(1)).toEqual([
+      { op: 'set_category', thread_ids: ['1'], category: 'people', apply_to_sender: true },
+      { op: 'set_category', thread_ids: ['3'], category: 'newsletters', apply_to_sender: true },
+    ]);
+  });
+
+  it('mark read follows the first unread state when no value is given', async () => {
+    state.threads.set('9', thread('9', { unread: true }));
+    await actions.markRead(['9']);
+    expect(ops()[0]).toEqual({ op: 'mark_read', thread_ids: ['9'], read: true });
+  });
+
+  it('uses the selection, else the cursor, when no ids are passed', async () => {
+    list.setCursor('1');
+    await actions.done();
+    expect(ops()[0]).toEqual({ op: 'archive', thread_ids: ['1'] });
+    list.selected = ['2', '3'];
+    await actions.done();
+    expect(ops()[1]).toEqual({ op: 'archive', thread_ids: ['2', '3'] });
+  });
+
+  it('does nothing without targets', async () => {
+    await actions.done();
+    expect(ops()).toEqual([]);
+  });
+
+  it('move records the exact previous labels for undo', async () => {
+    state.cancelResult = false;
+    await actions.move(['1'], 'archive-a1');
+    expect(ops()[0]).toEqual({ op: 'move', thread_ids: ['1'], mailbox_id: 'archive-a1' });
+    toasts.undoLatest();
+    await vi.waitFor(() =>
+      expect(ops()[1]).toEqual({
+        op: 'label',
+        thread_ids: ['1'],
+        add: ['inbox-a1'],
+        remove: ['archive-a1'],
+      }),
+    );
+  });
+});
+
+describe('list state after removal', () => {
+  it('lands the cursor on the neighbour when its thread leaves', () => {
+    list.order = ['a', 'b', 'c'];
+    list.setCursor('b');
+    list.settleAfterRemoval(['b']);
+    expect(list.cursorId).toBe('c');
+    list.order = ['a', 'c'];
+    list.setCursor('c');
+    list.settleAfterRemoval(['c']);
+    expect(list.cursorId).toBe('a');
+  });
+});
