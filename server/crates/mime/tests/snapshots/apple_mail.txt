@@ -1,0 +1,19 @@
+fixture: apple_mail
+subject: Photos and contract
+from: José Silva <jose@icloud.example>
+to: me@example.com, Team <team@example.com>
+cc: carol@example.com
+date_ms: 1733332811000
+message_id: Some("apple-5@icloud.example")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: false  has_html: true  has_calendar: false
+has_attachments: true
+attachment: part=3 name=Some("logo.png") mime=image/png size=70 cid=Some("logo123@icloud.example") inline=true
+attachment: part=4 name=Some("Contract.pdf") mime=application/pdf size=45 cid=None inline=false
+snippet: Here is the logo: Contract attached, café tomorrow?
+sanitized_html: <div>Here is the logo:</div><img src="/api/v1/messages/msg1/inline/logo123@icloud.example" alt="logo"><div>Contract attached, café tomorrow?</div>

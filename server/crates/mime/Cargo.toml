@@ -1,0 +1,16 @@
+[package]
+name = "mael-mime"
+description = "MIME parsing, HTML sanitizing and message building for Mael"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ammonia.workspace = true
+mael-proto.workspace = true
+mail-parser.workspace = true
+
+[lints]
+workspace = true

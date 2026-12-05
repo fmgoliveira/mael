@@ -1,0 +1,17 @@
+fixture: broken_charset_latin1
+subject: Café crème
+from: André <andre@example.fr>
+to: me@example.com
+cc: 
+date_ms: 1733216400000
+message_id: Some("latin1@example.fr")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: false  has_calendar: false
+has_attachments: false
+snippet: Café crème à la française. Rendez-vous demain à 10h.
+text: Café crème à la française. Rendez-vous demain à 10h.

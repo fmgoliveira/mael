@@ -26,10 +26,13 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 argon2 = "0.6"
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth"] }
 rpassword = "7"
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+ammonia = "4"
 aes-gcm = "0.11"
 sha2 = "0.11"
 base64 = "0.22"
 rand = "0.10"
+mael-mime = { path = "server/crates/mime" }
 mael-core = { path = "server/crates/core" }
 mael-proto = { path = "crates/mael-proto" }
 mael-store = { path = "server/crates/store" }

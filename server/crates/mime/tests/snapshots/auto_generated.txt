@@ -1,0 +1,17 @@
+fixture: auto_generated
+subject: Out of office: back Monday
+from: Mail Delivery System <MAILER-DAEMON@example.net>
+to: me@example.com
+cc: 
+date_ms: 1733209200000
+message_id: Some("ooo-1@example.net")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: Some("auto-replied")
+precedence: Some("auto_reply")
+has_text: true  has_html: false  has_calendar: false
+has_attachments: false
+snippet: I am out of the office until Monday.
+text: I am out of the office until Monday.

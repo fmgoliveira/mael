@@ -1,0 +1,18 @@
+fixture: outlook_reply
+subject: RE: Q4 planning
+from: Bob Builder <bob@contoso.example>
+to: Me <me@example.com>
+cc: 
+date_ms: 1733135400000
+message_id: Some("OUTLOOK-1@contoso.example")
+in_reply_to: Some("orig-77@example.com")
+references: ["orig-77@example.com"]
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: true  has_calendar: false
+has_attachments: false
+snippet: Works for me, let's go with Thursday.
+text: Works for me, let's go with Thursday. From: Me <me@example.com> Sent: Monday, December 2, 2024 9:15 AM To: Bob Builder <bob@contoso.example> Subject: Q4 planning Can we meet Wednesday or Thursday?
+sanitized_html: <div>Works for me, let's go with Thursday.</div><div></div><hr style="display:inline-block; width:98%"><div dir="ltr"><font face="Calibri" style="font-size:11pt"><b>From:</b> Me &lt;me@example.com&gt;<br><b>Sent:</b> Monday, December 2, 2024 9:15 AM<br><b>To:</b> Bob Builder<br><b>Subject:</b> Q4 planning</font></div><div>Can we meet Wednesday or Thursday?</div>

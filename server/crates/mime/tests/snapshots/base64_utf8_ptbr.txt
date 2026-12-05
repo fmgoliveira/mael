@@ -1,0 +1,17 @@
+fixture: base64_utf8_ptbr
+subject: Re: Reserva de mesa
+from: Ana <ana@example.pt>
+to: me@example.com
+cc: 
+date_ms: 1733252400000
+message_id: Some("pt-1@example.pt")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: false  has_calendar: false
+has_attachments: false
+snippet: Combinado, às 20h então!
+text: Combinado, às 20h então! Em ter., 3 de dez. de 2024 às 18:00, Eu <me@example.com> escreveu: > Jantamos amanhã?
