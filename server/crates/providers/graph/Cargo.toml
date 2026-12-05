@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
+futures-util.workspace = true
 mael-core.workspace = true
 mael-mime.workspace = true
 mael-proto.workspace = true
@@ -24,6 +25,7 @@ tracing.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 wiremock.workspace = true
+axum.workspace = true
 tempfile = "3"
 
 [lints]

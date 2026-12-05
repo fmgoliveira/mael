@@ -90,7 +90,11 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         creds(&config.microsoft),
         mael_core::oauth::Endpoints::production(&config.ms_tenant),
     );
-    let factory: Arc<dyn AdapterFactory> = Arc::new(providers::Providers);
+    let factory: Arc<dyn AdapterFactory> = Arc::new(providers::Providers::new(
+        oauth.clone(),
+        store.clone(),
+        config.master_key.clone(),
+    ));
     let supervisor = Supervisor::new(
         store.clone(),
         blobs.clone(),

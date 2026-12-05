@@ -3,11 +3,7 @@
 mod support;
 
 use async_trait::async_trait;
-use mael_core::oauth::{
-    ClientCredentials, Endpoints as OAuthEndpoints, OAuthClient, OAuthProvider, RefreshTokenStore,
-    TokenSource,
-};
-use mael_gmail::{Client, Endpoints, GmailAdapter, Tuning};
+use mael_gmail::GmailAdapter;
 use mael_sync::conformance::{run_all, ConformanceHarness, SeedMessage};
 use support::{adapter_for, fast, Fake};
 

@@ -41,8 +41,18 @@ impl TestApp {
             .unwrap()
             .as_bytes()
             .to_vec();
+        let oauth = mael_core::oauth::OAuthClient::new(
+            mael_core::tls::test_http_client(),
+            None,
+            None,
+            mael_core::oauth::Endpoints::production("common"),
+        );
         let factory: std::sync::Arc<dyn mael_sync::supervisor::AdapterFactory> =
-            std::sync::Arc::new(mael_server::providers::Providers);
+            std::sync::Arc::new(mael_server::providers::Providers::new(
+                oauth.clone(),
+                store.clone(),
+                key.clone(),
+            ));
         let supervisor = mael_sync::supervisor::Supervisor::new(
             store.clone(),
             blobs.clone(),
@@ -58,12 +68,7 @@ impl TestApp {
             auth,
             supervisor,
             ops,
-            oauth: mael_core::oauth::OAuthClient::new(
-                mael_core::tls::test_http_client(),
-                None,
-                None,
-                mael_core::oauth::Endpoints::production("common"),
-            ),
+            oauth,
             img_allow_private: false,
             key,
             trust_proxy: true,
