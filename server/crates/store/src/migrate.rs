@@ -21,6 +21,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0006_settings_uploads",
         include_str!("../migrations/0006_settings_uploads.sql"),
     ),
+    (
+        "0007_oauth_state",
+        include_str!("../migrations/0007_oauth_state.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {

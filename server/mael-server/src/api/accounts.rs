@@ -30,7 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/accounts/{id}", get(show).patch(patch).delete(remove))
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -69,6 +69,13 @@ fn validate_imap(s: &ImapSettings) -> Result<(), ApiError> {
         return Err(ApiError::bad_request("username and password are required"));
     }
     Ok(())
+}
+
+/// The first colour no account uses yet, else cycle.
+pub(super) fn next_color(existing: &[AccountRecord]) -> u8 {
+    (1..=6u8)
+        .find(|c| existing.iter().all(|a| a.color != *c))
+        .unwrap_or((existing.len() % 6) as u8 + 1)
 }
 
 fn to_proto(a: &AccountRecord) -> Account {
@@ -140,12 +147,7 @@ async fn create(
             "this account is already connected",
         ));
     }
-    // The first colour no account uses yet, else cycle.
-    let color = req.color.unwrap_or_else(|| {
-        (1..=6u8)
-            .find(|c| existing.iter().all(|a| a.color != *c))
-            .unwrap_or((existing.len() % 6) as u8 + 1)
-    });
+    let color = req.color.unwrap_or_else(|| next_color(&existing));
     let mut config = serde_json::to_value(&imap).map_err(ApiError::internal)?;
     if let Some(o) = config.as_object_mut() {
         o.remove("password");

@@ -75,6 +75,19 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
     let store = Store::open(&config.data_dir.join(DB_FILE)).await?;
     let blobs = BlobStore::open(&config.data_dir).await?;
     let auth = Arc::new(AuthService::new(store.clone(), config.master_key.clone()));
+    let http = mael_core::tls::http_client().map_err(|e| anyhow::anyhow!("no HTTPS client: {e}"))?;
+    let creds = |p: &Option<(String, String)>| {
+        p.as_ref().map(|(id, secret)| mael_core::oauth::ClientCredentials {
+            client_id: id.clone(),
+            client_secret: secret.clone(),
+        })
+    };
+    let oauth = mael_core::oauth::OAuthClient::new(
+        http,
+        creds(&config.google),
+        creds(&config.microsoft),
+        mael_core::oauth::Endpoints::production(&config.ms_tenant),
+    );
     let factory: Arc<dyn AdapterFactory> = Arc::new(providers::Providers);
     let supervisor = Supervisor::new(
         store.clone(),
@@ -95,6 +108,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         auth,
         supervisor,
         ops,
+        oauth,
         img_allow_private: false,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,

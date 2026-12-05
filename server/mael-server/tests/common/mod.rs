@@ -58,6 +58,12 @@ impl TestApp {
             auth,
             supervisor,
             ops,
+            oauth: mael_core::oauth::OAuthClient::new(
+                mael_core::tls::test_http_client(),
+                None,
+                None,
+                mael_core::oauth::Endpoints::production("common"),
+            ),
             img_allow_private: false,
             key,
             trust_proxy: true,

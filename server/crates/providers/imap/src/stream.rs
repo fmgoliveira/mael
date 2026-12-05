@@ -1,9 +1,8 @@
 //! Transport: TCP, TLS (rustls with the system CA bundle) and STARTTLS.
 
 use std::io;
-use std::path::Path;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -13,9 +12,8 @@ use mael_sync::adapter::ProviderError;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::pki_types::pem::PemObject;
-use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
-use tokio_rustls::rustls::{ClientConfig, RootCertStore};
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::ClientConfig;
 use tokio_rustls::TlsConnector;
 
 use crate::config::ImapConfig;
@@ -75,53 +73,9 @@ fn offline(what: &str, e: impl std::fmt::Display) -> ProviderError {
     ProviderError::Offline(format!("{what}: {e}"))
 }
 
-/// Where distributions keep the CA bundle. `SSL_CERT_FILE` wins.
-const CA_BUNDLES: &[&str] = &[
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/ssl/cert.pem",
-];
-
-fn load_roots() -> Result<RootCertStore, String> {
-    let mut paths: Vec<String> = Vec::new();
-    if let Ok(p) = std::env::var("SSL_CERT_FILE") {
-        paths.push(p);
-    }
-    paths.extend(CA_BUNDLES.iter().map(|p| (*p).to_owned()));
-    for p in paths {
-        if !Path::new(&p).is_file() {
-            continue;
-        }
-        let Ok(iter) = CertificateDer::pem_file_iter(&p) else {
-            continue;
-        };
-        let mut roots = RootCertStore::empty();
-        for cert in iter.flatten() {
-            let _ = roots.add(cert);
-        }
-        if !roots.is_empty() {
-            return Ok(roots);
-        }
-    }
-    Err("no CA certificate bundle found (set SSL_CERT_FILE)".into())
-}
-
 /// The shared TLS client configuration.
 pub fn tls_config() -> Result<Arc<ClientConfig>, ProviderError> {
-    static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
-    CONFIG
-        .get_or_init(|| {
-            let roots = load_roots()?;
-            // Only the `ring` backend is compiled in (workspace feature selection), so the
-            // builder needs no explicit provider.
-            let config = ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-            Ok(Arc::new(config))
-        })
-        .clone()
-        .map_err(ProviderError::Protocol)
+    mael_core::tls::client_config().map_err(ProviderError::Protocol)
 }
 
 /// Opens a TCP connection with a timeout.

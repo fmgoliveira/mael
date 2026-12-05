@@ -45,6 +45,8 @@ tempfile = "3"
 totp-rs.workspace = true
 tower.workspace = true
 http-body-util = "0.1"
+wiremock.workspace = true
+mael-sync.workspace = true
 
 [lints]
 workspace = true

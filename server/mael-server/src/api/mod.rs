@@ -1,6 +1,7 @@
 //! HTTP API, versioned under `/api/v1`.
 
 mod accounts;
+mod oauth;
 mod auth;
 mod changes;
 mod error;
@@ -47,6 +48,7 @@ pub fn router(state: AppState) -> Router {
         .merge(auth::protected_routes())
         .merge(accounts::routes())
         .merge(ops::routes())
+        .merge(oauth::routes())
         .merge(changes::routes())
         .merge(threads::routes())
         .merge(uploads::routes())
@@ -59,6 +61,7 @@ pub fn router(state: AppState) -> Router {
         .merge(auth::public_routes())
         .merge(events::routes())
         .merge(img::routes())
+        .merge(oauth::public_routes())
         .merge(protected)
         .with_state(state);
 

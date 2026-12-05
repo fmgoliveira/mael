@@ -17,6 +17,7 @@ pub mod images;
 pub mod mailboxes;
 pub mod messages;
 mod migrate;
+pub mod oauth_state;
 pub mod oplog;
 pub mod senders;
 pub mod settings;

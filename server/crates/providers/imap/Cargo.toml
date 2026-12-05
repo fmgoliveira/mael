@@ -15,6 +15,7 @@ imap-it = []
 async-imap.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
+mael-core.workspace = true
 mael-mime.workspace = true
 mael-proto.workspace = true
 mael-store.workspace = true
@@ -29,7 +30,6 @@ tracing.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "time"] }
 tempfile = "3"
-mael-core.workspace = true
 
 [lints]
 workspace = true
