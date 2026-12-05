@@ -1,0 +1,88 @@
+<script lang="ts">
+  import type { MessageBody } from '../proto/MessageBody';
+  import { loadInline } from '../mail/bodies';
+  import { inlineImageUrls, renderHtml, renderText } from '../mail/render';
+
+  let {
+    body,
+    allowImages,
+    onblocked,
+  }: { body: MessageBody; allowImages: boolean; onblocked?: (n: number) => void } = $props();
+
+  /** Inline images fetched with the token; `null` while they load. */
+  let inline = $state.raw<Map<string, string> | null>(null);
+  let frame: HTMLIFrameElement | undefined = $state();
+  let height = $state(80);
+
+  $effect(() => {
+    const urls = body.html ? inlineImageUrls(body.html) : [];
+    if (!urls.length) {
+      inline = new Map();
+      return;
+    }
+    inline = null;
+    let cancelled = false;
+    void loadInline(urls).then((m) => {
+      if (!cancelled) inline = m;
+    });
+    return () => (cancelled = true);
+  });
+
+  const rendered = $derived.by(() => {
+    if (!inline) return null;
+    const origin = location.origin;
+    return body.html
+      ? renderHtml(body.html, { allowImages, origin, inlineImages: inline })
+      : renderText(body.text ?? '', { origin });
+  });
+
+  $effect(() => {
+    if (rendered) onblocked?.(rendered.blockedImages);
+  });
+
+  let observer: ResizeObserver | undefined;
+
+  /** The iframe is same-origin but script-free, so the page can read its height (no injected script needed). */
+  function attach() {
+    observer?.disconnect();
+    const doc = frame?.contentDocument;
+    if (!doc?.documentElement) return;
+    const measure = () => (height = Math.max(24, Math.ceil(doc.documentElement.scrollHeight)));
+    measure();
+    observer = new ResizeObserver(measure);
+    observer.observe(doc.documentElement);
+    if (doc.body) observer.observe(doc.body);
+  }
+
+  $effect(() => () => observer?.disconnect());
+</script>
+
+{#if rendered}
+  <iframe
+    bind:this={frame}
+    title="Message content"
+    sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+    referrerpolicy="no-referrer"
+    srcdoc={rendered.srcdoc}
+    style:height="{height}px"
+    onload={attach}
+  ></iframe>
+{:else}
+  <div class="loading" style:height="80px" aria-busy="true"></div>
+{/if}
+
+<style>
+  iframe {
+    display: block;
+    width: 100%;
+    border: 0;
+    background: #fff;
+    border-radius: var(--radius-sm);
+    color-scheme: light;
+  }
+  .loading {
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
+  }
+</style>

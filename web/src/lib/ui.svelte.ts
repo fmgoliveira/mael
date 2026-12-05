@@ -2,6 +2,12 @@
  * App-wide UI state that several distant components share: the composer, the command palette,
  * the shortcut cheat sheet and the narrow-layout drawer. Components call these; `App.svelte` renders the overlays.
  */
+/** What the composer should open. */
+export type ComposeRequest =
+  | { kind: 'new'; to?: string }
+  | { kind: 'reply' | 'reply_all' | 'forward'; threadId: string; messageId: string }
+  | { kind: 'draft'; draftId: string };
+
 class Ui {
   paletteOpen = $state(false);
   cheatSheetOpen = $state(false);
@@ -11,13 +17,13 @@ class Ui {
   /** Toggled by `[`; MailRoute installs the real handler. */
   sidebarToggle: () => void = () => {};
   /** Installed by the composer module (issue #30). */
-  composeHandler: (opts?: unknown) => void = () => {};
+  composeHandler: (req: ComposeRequest) => void = () => {};
 
   openPalette(): void {
     this.paletteOpen = true;
   }
-  compose(opts?: unknown): void {
-    this.composeHandler(opts);
+  compose(req: ComposeRequest = { kind: 'new' }): void {
+    this.composeHandler(req);
   }
 }
 
