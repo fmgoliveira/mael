@@ -287,6 +287,23 @@ class MailState {
     }
   }
 
+  /** Shows an account change at once (the next sync brings the same truth and persists it). */
+  applyAccount(a: Account): void {
+    this.accountMap.set(a.id, a);
+    this.dirty.meta = true;
+    this.commit();
+  }
+
+  /** Hides a removed account at once together with everything that belonged to it. */
+  dropAccount(id: string): void {
+    this.accountMap.delete(id);
+    for (const [k, v] of this.identityMap) if (v.account_id === id) this.identityMap.delete(k);
+    for (const [k, v] of this.mailboxMap) if (v.account_id === id) this.mailboxMap.delete(k);
+    for (const [k, v] of this.threadMap) if (v.account_id === id) this.threadMap.delete(k);
+    this.dirty = { threads: true, meta: true };
+    this.commit();
+  }
+
   private setAccountStatus(id: AccountId, status: AccountStatus): void {
     const a = this.accountMap.get(id);
     if (!a) return;
