@@ -6,7 +6,7 @@
   import { mail } from '../../lib/sync/mail.svelte';
   import { toasts } from '../../lib/toast.svelte';
   import AddAccount from './AddAccount.svelte';
-  import { connectOAuth } from '../../lib/accounts/oauth';
+  import { connectOAuth, oauthMessage } from '../../lib/accounts/oauth';
   import { onMount } from 'svelte';
 
   let adding = $state(false);
@@ -19,13 +19,7 @@
     const q = new URLSearchParams(location.search);
     const bad = q.get('oauth_error');
     if (q.has('connected')) toasts.show('Account connected. Its mail is syncing.');
-    if (bad)
-      error =
-        bad === 'denied'
-          ? 'Sign-in was cancelled.'
-          : bad === 'expired'
-            ? 'The sign-in took too long. Try again.'
-            : 'Sign-in failed. Try again, or check the setup guide.';
+    if (bad) error = oauthMessage(bad, q.get('detail'));
     if (q.has('connected') || bad) history.replaceState(null, '', location.pathname);
   });
 

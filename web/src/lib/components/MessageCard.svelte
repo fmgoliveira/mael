@@ -10,6 +10,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import MessageFrame from './MessageFrame.svelte';
+  import SenderPopover from './SenderPopover.svelte';
 
   let {
     message,
@@ -78,7 +79,7 @@
     <div class="who">
       <div class="name">
         <span class="t-heading">{displayName(from)}</span>
-        {#if expanded && from}<span class="email">&lt;{from.email}&gt;</span>{/if}
+        {#if expanded && from}<SenderPopover address={from} />{/if}
       </div>
       {#if expanded}
         <div class="sub">{recipients}</div>
@@ -246,7 +247,6 @@
   .unread:not(.open) .t-heading {
     font-weight: 700;
   }
-  .email,
   .sub,
   .snip,
   time,

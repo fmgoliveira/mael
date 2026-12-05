@@ -316,3 +316,43 @@ async fn start_needs_a_public_url_and_a_session() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(v["message"].as_str().unwrap().contains("MAEL_PUBLIC_URL"));
 }
+
+#[tokio::test]
+async fn a_refused_code_or_profile_says_why() {
+    // The token endpoint refuses (typically a redirect URI that differs from the console's).
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(
+            json!({"error": "redirect_uri_mismatch", "error_description": "Bad Request"}),
+        ))
+        .mount(&mock)
+        .await;
+    let (app, t) = app_with_oauth(&mock, true).await;
+    let (_, v) = start(&app, &t, None).await;
+    let st = state_of(v["url"].as_str().unwrap());
+    let (_, loc) = callback(&app, &format!("code=c&state={st}")).await;
+    assert!(loc.contains("oauth_error=exchange"), "{loc}");
+    assert!(loc.contains("detail=400"), "{loc}");
+
+    // Tokens are fine but the profile lookup is refused (a missing `email` scope or API).
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"access_token": "at", "refresh_token": "rt", "expires_in": 3600}),
+        ))
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/userinfo"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&mock)
+        .await;
+    let (app, t) = app_with_oauth(&mock, true).await;
+    let (_, v) = start(&app, &t, None).await;
+    let st = state_of(v["url"].as_str().unwrap());
+    let (_, loc) = callback(&app, &format!("code=c&state={st}")).await;
+    assert!(loc.contains("oauth_error=profile"), "{loc}");
+    assert!(loc.contains("detail=profile"), "{loc}");
+}

@@ -130,8 +130,34 @@ struct CallbackQuery {
 
 /// Sends the browser back to the accounts screen with a short, secret-free result code.
 fn back(state: &AppState, result: &str, value: &str) -> Response {
+    back_with(state, result, value, "")
+}
+
+/// Like [`back`], with a short human-readable reason from the provider (shown, never trusted).
+fn back_with(state: &AppState, result: &str, value: &str, detail: &str) -> Response {
     let base = state.public_url.clone().unwrap_or_default();
-    Redirect::to(&format!("{base}/settings/accounts?{result}={value}")).into_response()
+    let mut url = format!("{base}/settings/accounts?{result}={value}");
+    let detail: String = detail
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    if !detail.is_empty() {
+        url.push_str("&detail=");
+        url.extend(form_urlencoded_str(&detail));
+    }
+    Redirect::to(&url).into_response()
+}
+
+/// Percent-encodes everything but unreserved characters.
+fn form_urlencoded_str(v: &str) -> impl Iterator<Item = String> + '_ {
+    v.bytes().map(|b| {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            (b as char).to_string()
+        } else {
+            format!("%{b:02X}")
+        }
+    })
 }
 
 async fn callback(
@@ -151,10 +177,17 @@ async fn callback(
         };
         match take_pending(&mut conn, st, now_ms()).await {
             Ok(Some(pe)) if pe.provider == p.slug() => pe,
-            _ => return back(&state, "oauth_error", "expired"),
+            _ => {
+                tracing::warn!(
+                    provider = p.slug(),
+                    "oauth callback with an unknown or expired state (a restart or a second tab can cause this)"
+                );
+                return back(&state, "oauth_error", "expired");
+            }
         }
     };
-    if q.error.is_some() {
+    if let Some(e) = &q.error {
+        tracing::warn!(provider = p.slug(), error = %e, "the provider returned an error to the callback");
         return back(&state, "oauth_error", "denied");
     }
     let Some(code) = q.code.as_deref() else {
@@ -162,13 +195,17 @@ async fn callback(
     };
     match finish(&state, p, code, &pending).await {
         Ok(id) => back(&state, "connected", &id),
-        Err(code) => {
+        Err((code, detail)) => {
+            // The reason goes to the log and to the screen; it comes from the provider's own
+            // error text and never contains a secret.
             tracing::warn!(
                 provider = p.slug(),
                 result = code,
+                detail = %detail,
+                redirect_uri = redirect_uri(&state, p).unwrap_or_default(),
                 "oauth sign-in did not complete"
             );
-            back(&state, "oauth_error", code)
+            back_with(&state, "oauth_error", code, &detail)
         }
     }
 }
@@ -179,41 +216,53 @@ async fn finish(
     p: OAuthProvider,
     code: &str,
     pending: &PendingOAuth,
-) -> Result<String, &'static str> {
-    let redirect = redirect_uri(state, p).map_err(|_| "failed")?;
+) -> Result<String, (&'static str, String)> {
+    // `"failed"` with a reason for the log: the database and similar internal errors.
+    fn internal(e: impl std::fmt::Display) -> (&'static str, String) {
+        ("failed", e.to_string())
+    }
+    let redirect =
+        redirect_uri(state, p).map_err(|_| ("failed", "MAEL_PUBLIC_URL is not set".to_owned()))?;
     let tokens = state
         .oauth
         .exchange_code(p, code, &pending.verifier, &redirect)
         .await
         .map_err(|e| match e {
-            OAuthError::Unreachable(_) => "unreachable",
-            _ => "failed",
+            OAuthError::Unreachable(m) => ("unreachable", m),
+            OAuthError::Rejected(m) | OAuthError::Revoked(m) => ("exchange", m),
         })?;
     let Some(refresh) = tokens.refresh_token.clone() else {
         // Without a refresh token the account would stop working within the hour.
-        return Err("no_refresh_token");
+        return Err(("no_refresh_token", String::new()));
     };
     let profile = state
         .oauth
         .profile(p, &tokens.access_token)
         .await
-        .map_err(|_| "failed")?;
+        .map_err(|e| match e {
+            OAuthError::Unreachable(m) | OAuthError::Rejected(m) | OAuthError::Revoked(m) => {
+                ("profile", m)
+            }
+        })?;
     let email = profile.email.trim().to_owned();
 
-    let mut tx = state.store.begin().await.map_err(|_| "failed")?;
+    let mut tx = state.store.begin().await.map_err(internal)?;
     let existing = list_accounts(&mut tx, &pending.user_id)
         .await
-        .map_err(|_| "failed")?;
+        .map_err(internal)?;
     let target = match &pending.account_id {
         Some(id) => {
             let acc = existing
                 .iter()
                 .find(|a| &a.id == id)
-                .ok_or("failed")?
+                .ok_or((
+                    "failed",
+                    "the account to reconnect no longer exists".to_owned(),
+                ))?
                 .clone();
             if !acc.email.eq_ignore_ascii_case(&email) {
                 // Signed in with a different Google/Microsoft account than the one to repair.
-                return Err("wrong_account");
+                return Err(("wrong_account", String::new()));
             }
             Some(acc)
         }
@@ -226,7 +275,7 @@ async fn finish(
         Some(mut acc) => {
             acc.status = AccountStatus::Syncing;
             acc.status_detail = None;
-            upsert_account(&mut tx, &acc).await.map_err(|_| "failed")?;
+            upsert_account(&mut tx, &acc).await.map_err(internal)?;
             acc.id
         }
         None => {
@@ -244,7 +293,7 @@ async fn finish(
                 status_detail: None,
                 created_at: now_ms(),
             };
-            upsert_account(&mut tx, &rec).await.map_err(|_| "failed")?;
+            upsert_account(&mut tx, &rec).await.map_err(internal)?;
             upsert_identity(
                 &mut tx,
                 &pending.user_id,
@@ -260,7 +309,7 @@ async fn finish(
                 },
             )
             .await
-            .map_err(|_| "failed")?;
+            .map_err(internal)?;
             id
         }
     };
@@ -273,8 +322,8 @@ async fn finish(
         refresh.as_bytes(),
     )
     .await
-    .map_err(|_| "failed")?;
-    tx.commit().await.map_err(|_| "failed")?;
+    .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
     state.store.announce().await;
     // (Re)starting wakes a task that was waiting after an authentication failure.
     state.supervisor.start(&id);

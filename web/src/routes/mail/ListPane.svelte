@@ -308,6 +308,24 @@
   </ul>
 {/if}
 
+{#snippet providerSearch()}
+  {#if remote && filter.trim()}
+    <div class="more">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={search.remote === 'busy'}
+        onclick={() => search.searchProviders()}
+      >
+        {search.remote === 'busy'
+          ? 'Searching your mail providers…'
+          : 'Search older mail at the provider'}
+      </Button>
+      {#if search.remoteNote}<span class="note" role="status">{search.remoteNote}</span>{/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#if threads.length === 0 && !(view === 'drafts' && mail.drafts.length)}
   {#if remote}
     {#if search.loading}
@@ -321,6 +339,7 @@
           ? undefined
           : 'Try from:, to:, subject:, has:attachment, is:unread, in:, label:, before: and after:.'}
       />
+      {@render providerSearch()}
     {/if}
   {:else if mail.ready && !mail.syncing}
     <EmptyState title={emptyTitle} body={emptyBody} />
@@ -341,6 +360,7 @@
       </Button>
     </div>
   {/if}
+  {@render providerSearch()}
 {/if}
 
 <style>
@@ -483,8 +503,14 @@
     flex: none;
     width: 140px;
   }
+  .note {
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
   .more {
     display: flex;
+    align-items: center;
+    gap: var(--space-3);
     justify-content: center;
     padding: var(--space-3);
   }

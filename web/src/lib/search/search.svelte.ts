@@ -14,13 +14,14 @@ class SearchStore {
   failed = $state(false);
   more = $state(false);
   private cursor: string | null = null;
-  private query = '';
+  query = '';
   private token = 0;
 
   /** Runs `query` from the first page. A newer call makes an older answer irrelevant. */
   async run(query: string): Promise<void> {
     const q = query.trim();
     const token = ++this.token;
+    if (q !== this.query) this.remote = 'idle';
     this.query = q;
     this.cursor = null;
     if (!q) {
@@ -42,6 +43,32 @@ class SearchStore {
       if (token === this.token) this.failed = true;
     } finally {
       if (token === this.token) this.loading = false;
+    }
+  }
+
+  /** Provider search state: idle, running, or finished with a note for the person. */
+  remote = $state<'idle' | 'busy' | 'done'>('idle');
+  remoteNote = $state('');
+
+  /** Asks the mail providers for older matches, then repeats the search over what arrived. */
+  async searchProviders(): Promise<void> {
+    const q = this.query;
+    if (!q || this.remote === 'busy') return;
+    this.remote = 'busy';
+    this.remoteNote = '';
+    try {
+      const r = await api.post<{ imported: number; failed: number }>('/search/remote', { q });
+      this.remoteNote =
+        r.failed > 0 && r.imported === 0
+          ? 'The provider could not be searched. Try again later.'
+          : r.imported === 0
+            ? 'Nothing older found.'
+            : `${r.imported} older ${r.imported === 1 ? 'message' : 'messages'} added.`;
+      await this.run(q);
+    } catch {
+      this.remoteNote = 'The provider could not be searched. Try again later.';
+    } finally {
+      this.remote = 'done';
     }
   }
 
