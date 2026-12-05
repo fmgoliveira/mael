@@ -10,7 +10,7 @@ import {
 import { thread } from '../testing/fixtures';
 
 const opts = (over: Partial<SmartOptions> = {}): SmartOptions => ({
-  mode: 'groups',
+  mode: 'rows',
   collapsed: [],
   hidden: [],
   tab: 'people',
@@ -39,15 +39,13 @@ const sample = () => [
 ];
 
 describe('buildEntries', () => {
-  it('puts Pinned first, then the categories in order, each with a header', () => {
+  it('puts Pinned first, then the bundled categories with a header each, then the people mail', () => {
     const kinds = buildEntries(sample(), opts()).map((e) =>
       e.kind === 'header' ? `H:${e.group}` : e.kind === 'thread' ? e.thread.id : 'stack',
     );
     expect(kinds).toEqual([
       'H:pinned',
       'd',
-      'H:people',
-      'a',
       'H:invitations',
       'e',
       'H:notifications',
@@ -55,19 +53,24 @@ describe('buildEntries', () => {
       'f',
       'H:newsletters',
       'c',
+      'a',
     ]);
   });
 
-  it('collapses notifications and newsletters into one stacked row each', () => {
-    const entries = buildEntries(sample(), opts({ collapsed: ['notifications', 'newsletters'] }));
+  it('collapses each bundled category into one summary row, with no header', () => {
+    const entries = buildEntries(
+      sample(),
+      opts({ collapsed: ['invitations', 'notifications', 'newsletters'] }),
+    );
     const stacks = entries.filter((e) => e.kind === 'stack');
-    expect(stacks).toHaveLength(2);
-    expect(stacks[0]).toMatchObject({
+    expect(stacks).toHaveLength(3);
+    expect(entries.filter((e) => e.kind === 'header')).toHaveLength(1); // Pinned only
+    expect(stacks[1]).toMatchObject({
       group: 'notifications',
       count: 2,
       summary: 'GitHub and Revolut',
     });
-    expect(navigableIds(entries)).toEqual(['d', 'a', 'e']);
+    expect(navigableIds(entries)).toEqual(['d', 'a']);
   });
 
   it('does not collapse People even if listed', () => {
@@ -109,12 +112,12 @@ describe('stackSummary', () => {
 });
 
 describe('layout', () => {
-  it('places headers at 32 px and rows at the density height', () => {
+  it('places headers and compact rows at 30 px and rows at the density height', () => {
     const entries = buildEntries(sample(), opts());
     const { tops, total } = layout(entries, 'compact');
-    expect(tops[1]! - tops[0]!).toBe(32);
-    expect(tops[2]! - tops[1]!).toBe(32);
-    expect(total).toBe(entries.length * 32);
+    expect(tops[1]! - tops[0]!).toBe(30);
+    expect(tops[2]! - tops[1]!).toBe(30);
+    expect(total).toBe(entries.length * 30);
     const cozy = layout(entries, 'cozy');
     expect(cozy.tops[2]! - cozy.tops[1]!).toBe(52);
   });

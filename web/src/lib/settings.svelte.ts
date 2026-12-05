@@ -1,5 +1,7 @@
 export type Density = 'compact' | 'cozy' | 'comfortable';
-export type SmartInboxMode = 'groups' | 'tabs' | 'off';
+export type SmartInboxMode = 'rows' | 'tabs' | 'off';
+/** `single`: opening a conversation shows it on its own page. `split`: list and reader side by side. */
+export type LayoutMode = 'single' | 'split';
 export type MarkRead = 'immediately' | 'delay' | 'manual';
 export type KeyPreset = 'mael' | 'gmail' | 'spark';
 
@@ -7,6 +9,9 @@ export type KeyPreset = 'mael' | 'gmail' | 'spark';
 export interface Settings {
   density: Density;
   smartInbox: SmartInboxMode;
+  layout: LayoutMode;
+  /** Sidebar shows icons only. */
+  sidebarCollapsed: boolean;
   markRead: MarkRead;
   keyPreset: KeyPreset;
   /** Width of the list pane in px, 320–520. */
@@ -21,11 +26,13 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   density: 'compact',
-  smartInbox: 'groups',
+  smartInbox: 'rows',
+  layout: 'single',
+  sidebarCollapsed: false,
   markRead: 'delay',
   keyPreset: 'mael',
   listWidth: 380,
-  collapsedGroups: ['notifications', 'newsletters'],
+  collapsedGroups: ['invitations', 'notifications', 'newsletters'],
   trustedImageSenders: [],
   hiddenGroups: [],
 };
@@ -37,7 +44,12 @@ export const LIST_MAX = 520;
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const v = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+      // `groups` (sections) was replaced by `rows` (one summary row per category on top).
+      if ((v.smartInbox as string) === 'groups') v.smartInbox = 'rows';
+      return v;
+    }
   } catch {
     /* corrupt or unavailable: use defaults */
   }
@@ -61,6 +73,10 @@ class SettingsStore {
     } catch {
       /* the choice lasts for this tab */
     }
+  }
+
+  toggleSidebar(): void {
+    this.set('sidebarCollapsed', !this.value.sidebarCollapsed);
   }
 
   /** Density order used by `Ctrl+Shift+D`. */

@@ -182,7 +182,8 @@
     </div>
   {:else if e.kind === 'stack'}
     <button class="stack" onclick={() => toggleCollapsed(e.group)}>
-      <span class="gi"><Icon name={groupIcon[e.group]} size={16} /></span>
+      <span class="gi tint"><Icon name={groupIcon[e.group]} size={14} /></span>
+      <span class="gname">{GROUP_TITLES[e.group]}</span>
       <span class="summary">{e.summary}</span>
       {#if e.unread}<span class="un">{e.unread} new</span>{/if}
       <span class="more">{e.count}</span>
@@ -227,13 +228,13 @@
     align-items: center;
     gap: var(--space-2);
     height: 100%;
-    padding: 0 var(--space-3);
-    color: var(--ink-muted);
+    padding: 0 var(--space-5) 0 var(--space-5);
+    color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
-    border-bottom: 1px solid var(--line);
-    background: var(--bg);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
   }
   .header.pinned {
     color: var(--snooze);
@@ -241,8 +242,18 @@
   .gi {
     display: inline-flex;
   }
-  .gt {
-    letter-spacing: 0.01em;
+  .tint {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .gname {
+    color: var(--ink);
+    font-weight: 600;
   }
   .gc {
     color: var(--ink-subtle);
@@ -255,7 +266,6 @@
     width: 20px;
     height: 20px;
     margin-left: -4px;
-    border: 0;
     border-radius: var(--radius-xs);
     background: transparent;
     color: inherit;
@@ -273,11 +283,12 @@
     margin-left: auto;
     height: 22px;
     padding: 0 var(--space-2);
-    border: 0;
     border-radius: var(--radius-xs);
     background: transparent;
     color: var(--ink-subtle);
     font-size: 12px;
+    text-transform: none;
+    letter-spacing: 0;
     opacity: 0;
     transition: opacity var(--dur-fast) var(--ease-out);
   }
@@ -295,12 +306,15 @@
     gap: var(--space-3);
     width: 100%;
     height: 100%;
-    padding: 0 var(--space-3);
-    border: 0;
+    margin-inline: var(--space-2);
+    width: calc(100% - var(--space-4));
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border-radius: var(--radius-md);
     background: transparent;
     color: var(--ink-muted);
     text-align: left;
     font-size: 14px;
+    transition: background-color var(--dur-instant) var(--ease-out);
   }
   .stack:hover {
     background: var(--bg-hover);

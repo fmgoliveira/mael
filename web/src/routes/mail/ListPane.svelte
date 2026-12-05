@@ -6,7 +6,12 @@
   import Icon from '../../lib/components/Icon.svelte';
   import SmartInbox from '../../lib/components/SmartInbox.svelte';
   import { list } from '../../lib/list.svelte';
-  import { settings, type Density, type SmartInboxMode } from '../../lib/settings.svelte';
+  import {
+    settings,
+    type Density,
+    type LayoutMode,
+    type SmartInboxMode,
+  } from '../../lib/settings.svelte';
   import { mail } from '../../lib/sync/mail.svelte';
   import { ui } from '../../lib/ui.svelte';
 
@@ -35,9 +40,13 @@
     { id: 'comfortable', label: 'Comfortable' },
   ];
   const modes: { id: SmartInboxMode; label: string }[] = [
-    { id: 'groups', label: 'Grouped' },
+    { id: 'rows', label: 'Rows' },
     { id: 'tabs', label: 'Tabs' },
     { id: 'off', label: 'Plain' },
+  ];
+  const layouts: { id: LayoutMode; label: string }[] = [
+    { id: 'single', label: 'Single page' },
+    { id: 'split', label: 'Split view' },
   ];
   let menuOpen = $state(false);
 
@@ -97,7 +106,7 @@
 {:else}
   <header class="bar">
     {@render leading?.()}
-    <h1 class="t-heading">{title}</h1>
+    <h1>{title}</h1>
     <span class="spacer"></span>
     <div class="viewmenu">
       <Button
@@ -123,6 +132,19 @@
                 onclick={() => settings.set('density', d.id)}
               >
                 {d.label}
+              </button>
+            {/each}
+          </div>
+          <div class="cap t-caption">Conversation</div>
+          <div class="seg" role="radiogroup" aria-label="Conversation layout">
+            {#each layouts as l (l.id)}
+              <button
+                role="radio"
+                aria-checked={settings.value.layout === l.id}
+                class:on={settings.value.layout === l.id}
+                onclick={() => settings.set('layout', l.id)}
+              >
+                {l.label}
               </button>
             {/each}
           </div>
@@ -179,9 +201,8 @@
 <style>
   .drafts {
     margin: 0;
-    padding: var(--space-1);
+    padding: 0 var(--space-2) var(--space-2);
     list-style: none;
-    border-bottom: 1px solid var(--line);
   }
   .drafts button {
     display: flex;
@@ -190,7 +211,7 @@
     width: 100%;
     height: 32px;
     padding: 0 var(--space-3);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     font-size: 13px;
     text-align: left;
     color: var(--ink);
@@ -216,13 +237,16 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 44px;
-    padding: 0 var(--space-3);
-    border-bottom: 1px solid var(--line);
+    height: 60px;
+    padding: 0 var(--space-4) 0 var(--space-5);
     flex: none;
   }
   h1 {
     margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -231,6 +255,10 @@
     flex: 1;
   }
   .selection {
+    height: 44px;
+    margin: var(--space-2) var(--space-3) var(--space-2);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-lg);
     background: var(--bg-selected);
     animation: m-fade var(--dur-fast) var(--ease-out);
   }
@@ -244,7 +272,7 @@
     z-index: 30;
     width: 280px;
     padding: var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: var(--bg-raised);
     box-shadow: var(--shadow-pop);
     animation: m-pop var(--dur-fast) var(--ease-out);
@@ -262,22 +290,24 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    padding: 2px;
+    padding: 3px;
     margin-bottom: var(--space-3);
-    border-radius: var(--radius-pill);
-    background: var(--bg-inset);
+    border-radius: var(--radius-md);
+    background: var(--hover-fill);
   }
   .seg button {
     height: 26px;
-    border: 0;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink-muted);
     font-size: 12px;
     font-weight: 500;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
   }
   .seg button.on {
-    background: var(--bg-raised);
+    background: var(--active-fill);
     color: var(--ink);
     box-shadow: var(--shadow-sm);
   }
@@ -286,9 +316,9 @@
   }
   .skel {
     height: var(--size-row-compact);
-    margin: 2px var(--space-3);
-    border-radius: var(--radius-sm);
-    background: var(--bg-inset);
+    margin: 2px var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--hover-fill);
     animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
   }
 </style>

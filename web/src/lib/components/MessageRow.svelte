@@ -152,7 +152,9 @@
     align-items: center;
     gap: var(--space-2);
     height: 100%;
+    margin-inline: var(--space-2);
     padding: 0 var(--space-3) 0 var(--space-2);
+    border-radius: var(--radius-md);
     color: var(--ink-muted);
     cursor: default;
     transition: background-color var(--dur-instant) var(--ease-out);
@@ -164,7 +166,6 @@
   }
   .row.selected {
     background: var(--bg-selected);
-    box-shadow: inset 3px 0 0 var(--accent);
   }
   :global([role='listbox']:focus-visible) .row.cursor {
     outline: 2px solid var(--accent);
@@ -313,7 +314,7 @@
 
   /* Compact: one 32px line. */
   .compact .sender {
-    width: 148px;
+    width: 116px;
     flex: none;
   }
   .compact .content {
@@ -338,6 +339,7 @@
   .comfortable {
     align-items: center;
     padding-left: var(--space-3);
+    margin-block: 0;
   }
   .lead {
     display: inline-flex;

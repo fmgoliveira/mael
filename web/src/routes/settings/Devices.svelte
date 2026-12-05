@@ -52,17 +52,17 @@
 </script>
 
 <section>
-  <h2 class="t-title">Devices</h2>
-  <p class="hint">
+  <h2 class="s-title">Devices</h2>
+  <p class="s-hint">
     Every browser and app signed in to your server. Revoking a device signs it out.
   </p>
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
   {#if loading}
-    <p class="hint">Loading…</p>
+    <p class="s-hint">Loading…</p>
   {:else}
-    <ul>
+    <ul class="s-card">
       {#each devices as d (d.id)}
-        <li>
+        <li class="s-row">
           <span class="glyph"><Icon name={icon(d)} size={20} /></span>
           <div class="meta">
             <div class="name">
@@ -81,30 +81,6 @@
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 var(--space-1);
-  }
-  .hint {
-    margin: 0 0 var(--space-4);
-    color: var(--ink-muted);
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    overflow: hidden;
-  }
-  li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-  }
-  li + li {
-    border-top: 1px solid var(--line);
-  }
   .glyph {
     color: var(--ink-subtle);
   }

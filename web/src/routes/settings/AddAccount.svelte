@@ -236,16 +236,17 @@
 
 <style>
   .card {
-    padding: var(--space-5);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--bg-raised);
+    padding: var(--space-6);
+    margin-bottom: var(--space-4);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: 0 0 0 1px var(--line);
     animation: m-rise var(--dur-base) var(--ease-out);
   }
   form {
     display: grid;
     gap: var(--space-4);
-    max-width: 460px;
+    max-width: 520px;
   }
   small {
     color: var(--ink-subtle);
@@ -254,16 +255,16 @@
   }
   .chips {
     display: flex;
-    gap: var(--space-1);
-    padding: 2px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-inset);
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background: var(--hover-fill);
     width: fit-content;
   }
   .chips button {
     height: 28px;
     padding: 0 var(--space-3);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-sm);
     font-size: 13px;
     font-weight: 500;
     color: var(--ink-muted);
@@ -272,7 +273,7 @@
       color var(--dur-fast) var(--ease-out);
   }
   .chips button.on {
-    background: var(--bg-raised);
+    background: var(--active-fill);
     color: var(--ink);
     box-shadow: var(--shadow-sm);
   }

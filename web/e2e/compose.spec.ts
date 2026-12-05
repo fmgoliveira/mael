@@ -67,7 +67,7 @@ test('reply fills recipients, subject and a collapsed quote', async ({ page, con
   await installMock(context, new MockServer({ threads: 5 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  await page.locator('[role=option]').first().click();
+  await page.locator('[data-thread-id]').first().click();
   await page
     .getByRole('button', { name: /^Reply$/ })
     .first()

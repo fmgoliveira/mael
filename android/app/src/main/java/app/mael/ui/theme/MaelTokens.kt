@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.sp
 object MaelColorsLight {
     val bg = Color(0xFFFFFFFF)
     val bgSidebar = Color(0xFFF7F7F5)
+    val bgCanvas = Color(0xFFF2F3F8)
+    val bgPanel = Color(0xD1FFFFFF)
+    val glowA = Color(0x1F2F5BEA)
+    val glowB = Color(0x149B4DCA)
     val bgRaised = Color(0xFFFFFFFF)
     val bgHover = Color(0xFFF1F1EF)
     val bgSelected = Color(0xFFEBEFFD)
@@ -63,6 +67,10 @@ object MaelColorsLight {
 object MaelColorsDark {
     val bg = Color(0xFF191919)
     val bgSidebar = Color(0xFF202020)
+    val bgCanvas = Color(0xFF131315)
+    val bgPanel = Color(0xD9191919)
+    val glowA = Color(0x2E7C95FF)
+    val glowB = Color(0x24C3A4F0)
     val bgRaised = Color(0xFF252525)
     val bgHover = Color(0xFF2A2A2A)
     val bgSelected = Color(0xFF252C45)
@@ -155,7 +163,7 @@ object MaelSize {
     val sizeList = 380.dp
     val sizeRow = 68.dp
     val sizeRowCozy = 52.dp
-    val sizeRowCompact = 32.dp
+    val sizeRowCompact = 30.dp
     val sizeControl = 32.dp
     val sizeComposer = 640.dp
 }

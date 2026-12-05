@@ -14,6 +14,7 @@
 
   const title = $derived(viewTitle(view, mail.accounts, mail.mb));
   const narrow = $derived(viewport.layout === 'narrow');
+  /** Medium windows always show the icons-only sidebar. */
   const rail = $derived(viewport.layout === 'medium');
 
   $effect(() => {
@@ -49,19 +50,15 @@
     e.preventDefault();
   }
 
-  // --- rail overlay and narrow drawer ---
-  let overlayOpen = $state(false);
-  let overlayTimer: ReturnType<typeof setTimeout> | undefined;
-  const hoverRail = (on: boolean) => {
-    clearTimeout(overlayTimer);
-    overlayTimer = setTimeout(() => (overlayOpen = on), on ? 250 : 120);
-  };
+  // --- sidebar: icons-only rail, or the drawer on narrow windows ---
+  const collapsed = $derived(settings.value.sidebarCollapsed || rail);
+  const split = $derived(settings.value.layout === 'split' && !narrow);
 
   $effect(() => {
-    // `[` toggles the expanded sidebar overlay on the medium layout and the drawer on narrow ones.
+    // `[` collapses the sidebar, or opens the drawer on narrow windows.
     ui.sidebarToggle = () => {
-      overlayOpen = !overlayOpen;
-      ui.drawerOpen = !ui.drawerOpen;
+      if (narrow) ui.drawerOpen = !ui.drawerOpen;
+      else settings.toggleSidebar();
     };
     return () => (ui.sidebarToggle = () => {});
   });
@@ -73,62 +70,58 @@
   });
 </script>
 
-<div
-  class="mail"
-  class:wide={viewport.layout === 'wide'}
-  class:rail
-  class:narrow
-  style:--list-w="{listWidth}px"
->
+<div class="shell" class:narrow style:--list-w="{listWidth}px">
   {#if !narrow}
-    <aside
-      class="side"
-      onmouseenter={() => rail && hoverRail(true)}
-      onmouseleave={() => rail && hoverRail(false)}
-    >
-      <Sidebar {...sidebarProps} {rail} />
-      {#if rail && overlayOpen}
-        <div class="overlay" role="presentation">
-          <Sidebar {...sidebarProps} onnavigate={() => (overlayOpen = false)} />
-        </div>
-      {/if}
+    <aside class="side" class:collapsed>
+      <Sidebar
+        {...sidebarProps}
+        rail={collapsed}
+        ontoggle={rail ? undefined : () => settings.toggleSidebar()}
+      />
     </aside>
   {/if}
 
-  {#if !narrow || !threadId}
-    <section class="list" aria-label="Messages">
-      <ListPane {view} {threadId} {title}>
-        {#snippet leading()}
-          {#if narrow}
-            <button class="menu" aria-label="Open menu" onclick={() => (ui.drawerOpen = true)}>
-              <Icon name="menu" size={18} />
-            </button>
-          {/if}
-        {/snippet}
-      </ListPane>
-    </section>
-  {/if}
-
-  {#if !narrow}
-    <div
-      class="resizer"
-      role="slider"
-      aria-orientation="vertical"
-      aria-label="Resize message list"
-      aria-valuemin={LIST_MIN}
-      aria-valuemax={LIST_MAX}
-      aria-valuenow={listWidth}
-      tabindex="0"
-      onpointerdown={startDrag}
-      onkeydown={resizeKey}
-    ></div>
-  {/if}
-
-  {#if !narrow || threadId}
-    <section class="reader" aria-label="Reader">
-      <ReaderPane {view} {threadId} {narrow} />
-    </section>
-  {/if}
+  <main class="panel">
+    {#if split}
+      <section class="list" aria-label="Messages">
+        <ListPane {view} {threadId} {title} />
+      </section>
+      <div
+        class="resizer"
+        role="slider"
+        aria-orientation="vertical"
+        aria-label="Resize message list"
+        aria-valuemin={LIST_MIN}
+        aria-valuemax={LIST_MAX}
+        aria-valuenow={listWidth}
+        tabindex="0"
+        onpointerdown={startDrag}
+        onkeydown={resizeKey}
+      ></div>
+      <section class="reader" aria-label="Reader">
+        <ReaderPane {view} {threadId} {narrow} />
+      </section>
+    {:else if threadId}
+      <!-- Single page: the conversation replaces the list. Esc or the sidebar goes back. -->
+      <section class="page slide" aria-label="Conversation">
+        <ReaderPane {view} {threadId} {narrow} />
+      </section>
+    {:else}
+      <section class="page fade" aria-label="Messages">
+        <div class="col">
+          <ListPane {view} {threadId} {title}>
+            {#snippet leading()}
+              {#if narrow}
+                <button class="menu" aria-label="Open menu" onclick={() => (ui.drawerOpen = true)}>
+                  <Icon name="menu" size={18} />
+                </button>
+              {/if}
+            {/snippet}
+          </ListPane>
+        </div>
+      </section>
+    {/if}
+  </main>
 </div>
 
 {#if narrow && ui.drawerOpen}
@@ -139,43 +132,81 @@
 {/if}
 
 <style>
-  .mail {
-    display: grid;
-    grid-template-columns: var(--size-sidebar) var(--list-w) 1px minmax(0, 1fr);
+  .shell {
+    display: flex;
     height: 100%;
-    background: var(--bg);
     min-width: 0;
-  }
-  .mail.rail {
-    grid-template-columns: 56px var(--list-w) 1px minmax(0, 1fr);
-  }
-  .mail.narrow {
-    grid-template-columns: minmax(0, 1fr);
   }
   .side {
-    position: relative;
-    z-index: 5;
-    border-right: 1px solid var(--line);
-    min-width: 0;
-  }
-  .overlay {
-    position: absolute;
-    inset: 0 auto 0 0;
+    flex: none;
     width: var(--size-sidebar);
-    box-shadow: var(--shadow-pop);
-    animation: m-pop var(--dur-fast) var(--ease-out);
-    transform-origin: left center;
+    min-width: 0;
+    overflow: hidden;
+    transition: width var(--dur-base) var(--ease-out);
+  }
+  .side.collapsed {
+    width: 60px;
+  }
+  /* The main panel floats on the canvas gradient and lets a little of it through. */
+  .panel {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+    box-shadow:
+      0 0 0 1px var(--line),
+      var(--shadow-sm);
+    overflow: hidden;
+  }
+  .narrow .panel {
+    margin: 0;
+    border-radius: 0;
   }
   .list,
-  .reader {
+  .reader,
+  .page {
     min-width: 0;
     min-height: 0;
     overflow: hidden;
     display: flex;
     flex-direction: column;
   }
+  .list {
+    width: var(--list-w);
+    flex: none;
+  }
+  .reader,
+  .page {
+    flex: 1;
+  }
+  /* Single-page list: readable measure on very wide windows. */
+  .col {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .page.slide {
+    animation: slide-in var(--dur-base) var(--ease-out);
+  }
+  .page.fade {
+    animation: m-fade var(--dur-fast) var(--ease-out);
+  }
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      transform: translateX(28px);
+    }
+  }
   .resizer {
     position: relative;
+    width: 1px;
     background: var(--line);
     cursor: col-resize;
     touch-action: none;
@@ -196,16 +227,13 @@
     place-items: center;
     width: 32px;
     height: 32px;
-    border: 0;
     border-radius: var(--radius-sm);
-    background: transparent;
     color: var(--ink-muted);
   }
   .menu:hover {
-    background: var(--bg-hover);
+    background: var(--hover-fill);
   }
   .scrim {
-    border: 0;
     padding: 0;
     position: fixed;
     inset: 0;
@@ -218,6 +246,7 @@
     inset: 0 auto 0 0;
     width: min(300px, 85vw);
     z-index: 21;
+    background: var(--bg-canvas);
     box-shadow: var(--shadow-window);
     animation: slide var(--dur-base) var(--ease-out);
   }

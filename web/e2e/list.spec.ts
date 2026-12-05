@@ -10,18 +10,32 @@ test('Smart Inbox groups conversations and pins on top', async ({ page, context 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
   await expect(page.getByText('Pinned', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('People', { exact: true }).first()).toBeVisible();
-  // Notifications and Newsletters start stacked into one row each.
-  await expect(page.getByRole('button', { name: /GitHub|Revolut/ }).first()).toBeVisible();
+  // Each bundled category starts as one summary row on top of the people mail.
+  await expect(page.getByRole('button', { name: /Notifications.*(GitHub|Revolut)/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Newsletters/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/list-compact.png' });
+});
+
+test('Smart Inbox can show tabs instead of rows', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 14 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('radio', { name: 'Tabs' }).click();
+  await expect(page.getByRole('tab', { name: /Newsletters/ })).toBeVisible();
+  await page.getByRole('tab', { name: /Newsletters/ }).click();
+  await expect(page.getByRole('tab', { name: /Newsletters/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 });
 
 test('density switch changes row height and persists', async ({ page, context }) => {
   await installMock(context, new MockServer({ threads: 30 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  const row = () => page.locator('[role=option]').first();
-  await expect.poll(async () => (await row().boundingBox())?.height).toBe(32);
+  const row = () => page.locator('[data-thread-id]').first();
+  await expect.poll(async () => (await row().boundingBox())?.height).toBe(30);
   await page.getByRole('button', { name: 'View options' }).click();
   await page.getByRole('radio', { name: 'Cozy' }).click();
   await expect.poll(async () => (await row().boundingBox())?.height).toBe(52);
@@ -40,11 +54,11 @@ test('virtualized: 10k conversations keep the DOM small and scroll smoothly', as
   await installMock(context, new MockServer({ threads: 10_000 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  await expect(page.locator('[role=option]').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-thread-id]').first()).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'View options' }).click();
   await page.getByRole('radio', { name: 'Plain' }).click();
   await page.keyboard.press('Escape');
-  expect(await page.locator('[role=option]').count()).toBeLessThan(60);
+  expect(await page.locator('[data-thread-id]').count()).toBeLessThan(60);
   // Measure frame times while scrolling through the list.
   const stats = await page.evaluate(async () => {
     const el = document.querySelector('[role=listbox]') as HTMLElement;
@@ -72,7 +86,7 @@ test('virtualized: 10k conversations keep the DOM small and scroll smoothly', as
   });
   console.log('scroll perf (10k rows):', JSON.stringify(stats));
   expect(stats.p95).toBeLessThan(34);
-  expect(await page.locator('[role=option]').count()).toBeLessThan(60);
+  expect(await page.locator('[data-thread-id]').count()).toBeLessThan(60);
 });
 
 test('moving a conversation to another category updates the group and teaches the sender', async ({

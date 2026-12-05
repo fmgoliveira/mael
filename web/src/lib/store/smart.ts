@@ -44,11 +44,11 @@ export const GROUP_TITLES: Record<Group, string> = {
   notifications: 'Notifications',
   newsletters: 'Newsletters',
 };
-const COLLAPSIBLE: Group[] = ['notifications', 'newsletters'];
+const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
 
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
-export const ROW_HEIGHT: Record<Density, number> = { compact: 32, cozy: 52, comfortable: 68 };
-export const HEADER_HEIGHT = 32;
+export const ROW_HEIGHT: Record<Density, number> = { compact: 30, cozy: 52, comfortable: 68 };
+export const HEADER_HEIGHT = 30;
 
 export interface SmartOptions {
   mode: SmartInboxMode;
@@ -98,11 +98,14 @@ export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions)
     for (const t of byCat.get(o.tab) ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
     return out;
   }
+  // Rows (Spark style): Pinned, then one row per bundled category, then the people mail underneath.
   pushGroup(out, 'pinned', pinned, o, false);
-  for (const g of GROUP_ORDER.slice(1) as Category[]) {
+  for (const g of ['invitations', 'notifications', 'newsletters'] as Category[]) {
     if (o.hidden.includes(g)) continue;
     pushGroup(out, g, byCat.get(g) ?? [], o, true);
   }
+  if (!o.hidden.includes('people'))
+    for (const t of byCat.get('people') ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
   return out;
 }
 
@@ -117,7 +120,8 @@ function pushGroup(
   const unread = list.reduce((n, t) => n + (t.unread ? 1 : 0), 0);
   const collapsible = COLLAPSIBLE.includes(group);
   const collapsed = collapsible && o.collapsed.includes(group);
-  if (header || group === 'pinned') {
+  // A collapsed bundle is just its summary row; an open one gets a header to fold it again.
+  if ((header && !collapsed) || group === 'pinned') {
     out.push({
       kind: 'header',
       key: `h:${group}`,

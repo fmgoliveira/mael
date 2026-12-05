@@ -21,7 +21,6 @@
 </script>
 
 <div class="tabs" role="tablist" aria-label="Smart Inbox categories">
-  <span class="thumb" style:--i={index} style:--n={CATEGORIES.length} aria-hidden="true"></span>
   {#each CATEGORIES as c (c)}
     <button
       role="tab"
@@ -40,47 +39,39 @@
 
 <style>
   .tabs {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    margin: var(--space-2) var(--space-3);
-    padding: 2px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-inset);
+    display: flex;
+    gap: var(--space-1);
+    padding: 0 var(--space-4) var(--space-2);
     flex: none;
-  }
-  .thumb {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc((100% - 4px) / var(--n));
-    border-radius: var(--radius-pill);
-    background: var(--bg-raised);
-    box-shadow: var(--shadow-sm);
-    transform: translateX(calc(var(--i) * 100%));
-    transition: transform var(--dur-base) var(--ease-in-out);
+    overflow-x: auto;
   }
   button {
-    position: relative;
-    height: 26px;
-    padding: 0 var(--space-2);
-    border: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 28px;
+    padding: 0 var(--space-3);
     border-radius: var(--radius-pill);
-    background: transparent;
     color: var(--ink-muted);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
   }
-  button.on {
+  button:hover {
+    background: var(--bg-hover);
     color: var(--ink);
   }
-  .n {
-    margin-left: 4px;
+  button.on {
+    background: var(--accent-soft);
     color: var(--accent-ink);
+  }
+  .n {
+    color: var(--accent-ink);
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
+    opacity: 0.85;
   }
 </style>

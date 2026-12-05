@@ -13,102 +13,136 @@
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
   ];
-  const current = $derived(sections.find((s) => s.id === section)?.id ?? 'accounts');
+  const current = $derived(sections.find((x) => x.id === section)?.id ?? 'accounts');
 </script>
 
 <div class="settings">
   <nav aria-label="Settings">
     <button
-      class="back"
+      class="item back"
       type="button"
       onclick={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
     >
       <Icon name="chevron-left" size={16} />Back to mail
     </button>
-    {#each sections as s (s.id)}
+    <h2 class="cap">Settings</h2>
+    {#each sections as sec (sec.id)}
       <button
         type="button"
-        class:on={current === s.id}
-        aria-current={current === s.id ? 'page' : undefined}
-        onclick={() => router.go({ name: 'settings', section: s.id })}
+        class="item"
+        class:on={current === sec.id}
+        aria-current={current === sec.id ? 'page' : undefined}
+        onclick={() => router.go({ name: 'settings', section: sec.id })}
       >
-        <Icon name={s.icon} size={16} />{s.label}
+        <Icon name={sec.icon} size={16} />{sec.label}
       </button>
     {/each}
   </nav>
   <main>
-    <div class="body">
-      {#key current}
+    {#key current}
+      <div class="body">
         <div class="page">
           {#if current === 'accounts'}<Accounts />
           {:else if current === 'appearance'}<Appearance />
           {:else}<Devices />{/if}
         </div>
-      {/key}
-    </div>
+      </div>
+    {/key}
   </main>
 </div>
 
 <style>
   .settings {
-    display: grid;
-    grid-template-columns: var(--size-sidebar) 1fr;
+    display: flex;
     height: 100dvh;
   }
   nav {
+    flex: none;
+    width: var(--size-sidebar);
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding: var(--space-3);
-    background: var(--bg-sidebar);
-    border-right: 1px solid var(--line);
   }
-  nav button {
+  .item {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    height: 32px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-sm);
+    gap: 10px;
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--space-3) 0 10px;
+    border-radius: var(--radius-md);
     color: var(--ink-muted);
     font-size: 14px;
     text-align: left;
-    transition: background-color var(--dur-instant) var(--ease-out);
+    transition:
+      background-color var(--dur-instant) var(--ease-out),
+      color var(--dur-instant) var(--ease-out);
   }
-  nav button:hover {
-    background: var(--bg-hover);
+  .item:hover {
+    background: var(--hover-fill);
     color: var(--ink);
   }
-  nav button.on {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
+  .item.on {
+    background: var(--active-fill);
+    color: var(--ink);
+    font-weight: 550;
+  }
+  .item.on :global(svg) {
+    color: var(--accent);
   }
   .back {
-    margin-bottom: var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+  .cap {
+    margin: 0 var(--space-3) var(--space-2);
+    color: var(--ink-subtle);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
   main {
+    flex: 1;
+    min-width: 0;
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+    box-shadow:
+      0 0 0 1px var(--line),
+      var(--shadow-sm);
     overflow-y: auto;
   }
   .body {
-    max-width: 760px;
-    padding: var(--space-8) var(--space-8) var(--space-12);
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-12) var(--space-8) var(--space-12);
   }
   .page {
     animation: m-rise var(--dur-base) var(--ease-out);
   }
-  @media (max-width: 720px) {
+  @media (max-width: 719px) {
     .settings {
-      grid-template-columns: 1fr;
-      grid-template-rows: auto 1fr;
+      flex-direction: column;
     }
     nav {
+      width: auto;
       flex-direction: row;
       flex-wrap: wrap;
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
+    }
+    .cap {
+      display: none;
+    }
+    .item {
+      width: auto;
     }
     .back {
       margin: 0;
+    }
+    main {
+      margin: 0;
+      border-radius: 0;
     }
     .body {
       padding: var(--space-5) var(--space-4);

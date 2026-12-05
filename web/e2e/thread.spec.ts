@@ -100,11 +100,17 @@ test('opening an unread conversation marks it read after one second', async ({ p
     .toBe(true);
 });
 
-test('shows the thread view with messages, toolbar and reply box', async ({ page, context }) => {
+test('shows the thread view with messages and the action dock at the bottom', async ({
+  page,
+  context,
+}) => {
   await installMock(context, new MockServer({ threads: 8 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes/t00001');
   await expect(page.getByRole('heading', { name: 'Re: Quarterly planning' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Reply to/ })).toBeVisible();
+  const dock = page.getByRole('toolbar', { name: 'Conversation actions' });
+  await expect(dock.getByRole('button', { name: 'Reply', exact: true })).toBeVisible();
+  await expect(dock.getByRole('button', { name: 'Reply all' })).toBeVisible();
+  await expect(dock.getByRole('button', { name: 'Forward' })).toBeVisible();
   await page.screenshot({ path: 'test-results/thread-view.png' });
 });

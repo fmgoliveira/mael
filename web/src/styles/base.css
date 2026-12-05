@@ -23,12 +23,22 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 20px;
-  background: var(--bg);
+  /* The window: a quiet canvas with two faint corner glows. Panels float on top of it. */
+  background:
+    radial-gradient(900px 640px at 0% 0%, var(--glow-a), transparent 65%),
+    radial-gradient(820px 620px at 100% 100%, var(--glow-b), transparent 65%), var(--bg-canvas);
+  background-attachment: fixed;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+/* Neutral fills derived from the text colour, so they work on any surface in both themes. */
+:root {
+  --hover-fill: color-mix(in srgb, var(--ink) 6%, transparent);
+  --active-fill: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
 button,
@@ -39,7 +49,13 @@ textarea {
   color: inherit;
 }
 
+/* Buttons start unstyled; every component opts in. Without this, browsers draw their own border. */
 button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -147,23 +163,26 @@ a {
 .field select {
   height: var(--size-control);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line-strong);
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: var(--hover-fill);
   color: var(--ink);
   width: 100%;
-  transition: border-color var(--dur-instant) var(--ease-out);
+  transition:
+    background-color var(--dur-instant) var(--ease-out),
+    border-color var(--dur-instant) var(--ease-out);
 }
 .input:hover,
 .field input:hover,
 .field select:hover {
-  border-color: var(--ink-subtle);
+  background: var(--active-fill);
 }
 .input:focus-visible,
 .field input:focus-visible,
 .field select:focus-visible {
   outline: none;
   border-color: var(--accent);
+  background: var(--bg);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .field-error {
@@ -172,6 +191,87 @@ a {
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Soft segmented control: a quiet track with a raised thumb. Used by settings and forms. */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--hover-fill);
+}
+.seg button {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.seg button:hover {
+  color: var(--ink);
+}
+.seg button.on {
+  background: var(--active-fill);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Settings pages: a title, a hint, then cards made of rows (label and hint left, control right). */
+.s-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.s-hint {
+  margin: var(--space-1) 0 var(--space-6);
+  color: var(--ink-muted);
+}
+.s-label {
+  margin: var(--space-6) var(--space-1) var(--space-2);
+  color: var(--ink-subtle);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.s-card {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.s-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+.s-row + .s-row {
+  border-top: 1px solid var(--line);
+}
+.s-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.s-row .name {
+  font-weight: 550;
+}
+.s-row .sub {
+  margin-top: 2px;
+  color: var(--ink-subtle);
   font-size: 13px;
   line-height: 18px;
 }

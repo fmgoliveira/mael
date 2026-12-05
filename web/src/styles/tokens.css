@@ -28,7 +28,7 @@
   --size-list: 380px;
   --size-row: 68px;
   --size-row-cozy: 52px;
-  --size-row-compact: 32px;
+  --size-row-compact: 30px;
   --size-control: 32px;
   --size-composer: 640px;
 }
@@ -38,6 +38,10 @@
   color-scheme: light;
   --bg: #FFFFFF;
   --bg-sidebar: #F7F7F5;
+  --bg-canvas: #F2F3F8;
+  --bg-panel: #FFFFFFD1;
+  --glow-a: #2F5BEA1F;
+  --glow-b: #9B4DCA14;
   --bg-raised: #FFFFFF;
   --bg-hover: #F1F1EF;
   --bg-selected: #EBEFFD;
@@ -91,6 +95,10 @@
   color-scheme: dark;
   --bg: #191919;
   --bg-sidebar: #202020;
+  --bg-canvas: #131315;
+  --bg-panel: #191919D9;
+  --glow-a: #7C95FF2E;
+  --glow-b: #C3A4F024;
   --bg-raised: #252525;
   --bg-hover: #2A2A2A;
   --bg-selected: #252C45;
@@ -145,6 +153,10 @@
     color-scheme: dark;
     --bg: #191919;
     --bg-sidebar: #202020;
+    --bg-canvas: #131315;
+    --bg-panel: #191919D9;
+    --glow-a: #7C95FF2E;
+    --glow-b: #C3A4F024;
     --bg-raised: #252525;
     --bg-hover: #2A2A2A;
     --bg-selected: #252C45;

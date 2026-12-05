@@ -3,6 +3,7 @@
     settings,
     type Density,
     type KeyPreset,
+    type LayoutMode,
     type MarkRead,
     type SmartInboxMode,
   } from '../../lib/settings.svelte';
@@ -19,9 +20,13 @@
     ['comfortable', 'Comfortable', 'Three lines with avatar'],
   ];
   const modes: [SmartInboxMode, string, string][] = [
-    ['groups', 'Groups', 'People, Invitations, Notifications and Newsletters as sections'],
-    ['tabs', 'Tabs', 'One category at a time'],
+    ['rows', 'Rows', 'One row per category on top of your mail'],
+    ['tabs', 'Tabs', 'One category at a time, as tabs'],
     ['off', 'Off', 'A single chronological list'],
+  ];
+  const layouts: [LayoutMode, string][] = [
+    ['single', 'Single page'],
+    ['split', 'Split view'],
   ];
   const reads: [MarkRead, string][] = [
     ['immediately', 'Immediately when opened'],
@@ -35,173 +40,116 @@
   ];
 </script>
 
+{#snippet seg<T extends string>(label: string, items: [T, string][], value: T, set: (v: T) => void)}
+  <div class="seg" role="radiogroup" aria-label={label}>
+    {#each items as [id, text] (id)}
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === id}
+        class:on={value === id}
+        onclick={() => set(id)}
+      >
+        {text}
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <section>
-  <h2 class="t-title">Appearance</h2>
-  <p class="hint">These choices apply to this browser or app. Each device keeps its own.</p>
+  <h2 class="s-title">Appearance</h2>
+  <p class="s-hint">These choices apply to this browser or app. Each device keeps its own.</p>
 
-  <div class="group">
-    <h3 id="g-theme">Theme</h3>
-    <div class="seg" role="radiogroup" aria-labelledby="g-theme">
-      {#each themes as [id, label] (id)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={theme.mode === id}
-          class:on={theme.mode === id}
-          onclick={() => theme.set(id)}
-        >
-          {label}
-        </button>
-      {/each}
+  <h3 class="s-label">Layout</h3>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Conversations</div>
+        <div class="sub">Open on their own page, or next to the list</div>
+      </div>
+      {@render seg('Conversation layout', layouts, settings.value.layout, (v) =>
+        settings.set('layout', v),
+      )}
+    </div>
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Sidebar</div>
+        <div class="sub">
+          Icons only gives the list more room. Press <span class="m-kbd">[</span> to toggle.
+        </div>
+      </div>
+      {@render seg(
+        'Sidebar',
+        [
+          ['open', 'Full'],
+          ['icons', 'Icons only'],
+        ],
+        settings.value.sidebarCollapsed ? 'icons' : 'open',
+        (v) => settings.set('sidebarCollapsed', v === 'icons'),
+      )}
     </div>
   </div>
 
-  <div class="group">
-    <h3 id="g-density">List density</h3>
-    <div class="cards" role="radiogroup" aria-labelledby="g-density">
-      {#each densities as [id, label, hint] (id)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={settings.value.density === id}
-          class="card"
-          class:on={settings.value.density === id}
-          onclick={() => settings.set('density', id)}
-        >
-          <b>{label}</b><span>{hint}</span>
-        </button>
-      {/each}
+  <h3 class="s-label">Inbox</h3>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">List density</div>
+        <div class="sub">{densities.find((d) => d[0] === settings.value.density)?.[2]}</div>
+      </div>
+      {@render seg(
+        'List density',
+        densities.map(([id, label]) => [id, label]),
+        settings.value.density,
+        (v) => settings.set('density', v),
+      )}
+    </div>
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Smart Inbox</div>
+        <div class="sub">{modes.find((m) => m[0] === settings.value.smartInbox)?.[2]}</div>
+      </div>
+      {@render seg(
+        'Smart Inbox',
+        modes.map(([id, label]) => [id, label]),
+        settings.value.smartInbox,
+        (v) => settings.set('smartInbox', v),
+      )}
+    </div>
+    <div class="s-row">
+      <div class="grow"><div class="name">Mark conversations as read</div></div>
+      <select
+        id="markread"
+        class="input select"
+        aria-label="Mark conversations as read"
+        value={settings.value.markRead}
+        onchange={(e) => settings.set('markRead', e.currentTarget.value as MarkRead)}
+      >
+        {#each reads as [id, label] (id)}<option value={id}>{label}</option>{/each}
+      </select>
     </div>
   </div>
 
-  <div class="group">
-    <h3 id="g-smart">Smart Inbox</h3>
-    <div class="cards" role="radiogroup" aria-labelledby="g-smart">
-      {#each modes as [id, label, hint] (id)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={settings.value.smartInbox === id}
-          class="card"
-          class:on={settings.value.smartInbox === id}
-          onclick={() => settings.set('smartInbox', id)}
-        >
-          <b>{label}</b><span>{hint}</span>
-        </button>
-      {/each}
+  <h3 class="s-label">General</h3>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow"><div class="name">Theme</div></div>
+      {@render seg('Theme', themes, theme.mode, (v) => theme.set(v))}
     </div>
-  </div>
-
-  <div class="group">
-    <label class="field" for="markread"><span>Mark conversations as read</span></label>
-    <select
-      id="markread"
-      class="input narrow"
-      value={settings.value.markRead}
-      onchange={(e) => settings.set('markRead', e.currentTarget.value as MarkRead)}
-    >
-      {#each reads as [id, label] (id)}<option value={id}>{label}</option>{/each}
-    </select>
-  </div>
-
-  <div class="group">
-    <h3 id="g-keys">Keyboard shortcuts</h3>
-    <div class="seg" role="radiogroup" aria-labelledby="g-keys">
-      {#each presets as [id, label] (id)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={settings.value.keyPreset === id}
-          class:on={settings.value.keyPreset === id}
-          onclick={() => settings.set('keyPreset', id)}
-        >
-          {label}
-        </button>
-      {/each}
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Keyboard shortcuts</div>
+        <div class="sub">Press <span class="m-kbd">?</span> anywhere to see the active ones.</div>
+      </div>
+      {@render seg('Keyboard shortcuts', presets, settings.value.keyPreset, (v) =>
+        settings.set('keyPreset', v),
+      )}
     </div>
-    <p class="hint small">
-      Press <span class="m-kbd">?</span> anywhere to see the active shortcuts.
-    </p>
   </div>
 </section>
 
 <style>
-  h2 {
-    margin: 0 0 var(--space-1);
-  }
-  .hint {
-    margin: 0 0 var(--space-5);
-    color: var(--ink-muted);
-  }
-  .hint.small {
-    margin: var(--space-2) 0 0;
-    font-size: 12px;
-  }
-  .group {
-    margin-bottom: var(--space-6);
-  }
-  h3,
-  .field span {
-    margin: 0 0 var(--space-2);
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ink-muted);
-  }
-  .narrow {
-    max-width: 280px;
-  }
-  .seg {
-    display: inline-grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    padding: 2px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-inset);
-  }
-  .seg button {
-    height: 28px;
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-pill);
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ink-muted);
-    transition:
-      background-color var(--dur-fast) var(--ease-out),
-      color var(--dur-fast) var(--ease-out);
-  }
-  .seg button.on {
-    background: var(--bg-raised);
-    color: var(--ink);
-    box-shadow: var(--shadow-sm);
-  }
-  .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: var(--space-2);
-  }
-  .card {
-    display: grid;
-    gap: 2px;
-    padding: var(--space-3);
-    text-align: left;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    transition:
-      border-color var(--dur-fast) var(--ease-out),
-      background-color var(--dur-fast) var(--ease-out);
-  }
-  .card:hover {
-    background: var(--bg-hover);
-  }
-  .card.on {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .card b {
-    font-size: 14px;
-  }
-  .card span {
-    font-size: 12px;
-    color: var(--ink-muted);
+  .select {
+    width: 220px;
   }
 </style>

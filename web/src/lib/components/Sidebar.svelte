@@ -3,7 +3,6 @@
   import { router } from '../router.svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
-  import Button from './Button.svelte';
   import type { Mailbox } from '../proto/Mailbox';
 
   let {
@@ -12,13 +11,44 @@
     oncompose,
     onsearch,
     onnavigate,
+    ontoggle,
   }: {
     rail?: boolean;
     activeView: string;
     oncompose: () => void;
     onsearch: () => void;
     onnavigate?: () => void;
+    /** Collapse or expand the sidebar. Omitted in the drawer. */
+    ontoggle?: () => void;
   } = $props();
+
+  /** Tooltip of the icons-only rail. Positioned with `fixed`, so the scrolling sidebar cannot clip it. */
+  let tip = $state<{ text: string; keys?: string; y: number } | null>(null);
+  function tipFor(node: HTMLElement, p: { text: string; keys?: string } | null) {
+    let cur = p;
+    const show = () => {
+      if (!cur) return;
+      const r = node.getBoundingClientRect();
+      tip = { ...cur, y: r.top + r.height / 2 };
+    };
+    const hide = () => (tip = null);
+    node.addEventListener('pointerenter', show);
+    node.addEventListener('pointerleave', hide);
+    node.addEventListener('focus', show);
+    node.addEventListener('blur', hide);
+    return {
+      update(n: { text: string; keys?: string } | null) {
+        cur = n;
+      },
+      destroy() {
+        hide();
+        node.removeEventListener('pointerenter', show);
+        node.removeEventListener('pointerleave', hide);
+        node.removeEventListener('focus', show);
+        node.removeEventListener('blur', hide);
+      },
+    };
+  }
 
   type Item = { view: string; label: string; icon: IconName; count?: number };
 
@@ -70,23 +100,37 @@
 
 <nav class="sidebar" class:rail aria-label="Mailboxes">
   <div class="top">
-    {#if !rail}
-      <span class="brand">Mael</span>
+    {#if !rail}<span class="brand">Mael</span>{/if}
+    {#if ontoggle}
+      <button
+        class="tool"
+        onclick={ontoggle}
+        aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+        use:tipFor={rail ? { text: 'Expand sidebar', keys: '[' } : null}
+        title={rail ? undefined : 'Collapse sidebar ([)'}
+      >
+        <Icon name="panel-left" size={16} />
+      </button>
     {/if}
-    <Button
-      variant="primary"
-      class={rail ? 'compose-rail' : 'compose'}
-      onclick={oncompose}
-      title="Compose (C)"
-      aria-label="Compose"
-    >
-      <Icon name="pencil" />{#if !rail}Compose{/if}
-    </Button>
   </div>
 
-  <button class="search" onclick={onsearch} title="Search (/)" aria-label="Search">
+  <button
+    class="compose"
+    onclick={oncompose}
+    aria-label="Compose"
+    use:tipFor={rail ? { text: 'Compose', keys: 'C' } : null}
+  >
+    <Icon name="pencil" />{#if !rail}Compose{/if}
+  </button>
+
+  <button
+    class="item search"
+    onclick={onsearch}
+    aria-label="Search"
+    use:tipFor={rail ? { text: 'Search', keys: '/' } : null}
+  >
     <Icon name="search" />
-    {#if !rail}<span>Search</span><kbd class="m-kbd">/</kbd>{/if}
+    {#if !rail}<span class="label">Search</span><kbd class="m-kbd">/</kbd>{/if}
   </button>
 
   <ul class="group" role="list">
@@ -96,7 +140,7 @@
           class="item"
           class:active={activeView === item.view}
           onclick={() => go(item.view)}
-          title={rail ? item.label : undefined}
+          use:tipFor={rail ? { text: item.label } : null}
           aria-label={rail ? item.label : undefined}
           aria-current={activeView === item.view ? 'page' : undefined}
         >
@@ -124,7 +168,7 @@
               class="item"
               class:active={activeView === view}
               onclick={() => go(view)}
-              title={rail ? a.name : undefined}
+              use:tipFor={rail ? { text: a.name } : null}
               aria-label={rail ? a.name : undefined}
               aria-current={activeView === view ? 'page' : undefined}
             >
@@ -187,7 +231,7 @@
         router.go({ name: 'settings', section: 'accounts' });
         onnavigate?.();
       }}
-      title={rail ? 'Settings' : undefined}
+      use:tipFor={rail ? { text: 'Settings' } : null}
       aria-label={rail ? 'Settings' : undefined}
     >
       <Icon name="sliders" />
@@ -202,60 +246,89 @@
   </div>
 </nav>
 
+{#if tip}
+  <div class="tip" role="tooltip" style:top="{tip.y}px">
+    {tip.text}{#if tip.keys}<kbd class="m-kbd">{tip.keys}</kbd>{/if}
+  </div>
+{/if}
+
 <style>
   .sidebar {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 2px;
     height: 100%;
-    padding: var(--space-3) var(--space-2);
-    background: var(--bg-sidebar);
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-3);
     overflow-y: auto;
     overflow-x: hidden;
+  }
+  .rail {
+    align-items: center;
+    padding-inline: var(--space-2);
   }
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--space-1) var(--space-2) var(--space-2);
-    gap: var(--space-2);
+    width: 100%;
+    height: 36px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    margin-bottom: var(--space-2);
   }
   .rail .top {
     justify-content: center;
-    padding-inline: 0;
+    padding: 0;
   }
   .brand {
     font-weight: 650;
     font-size: 17px;
     letter-spacing: -0.02em;
   }
-  :global(.compose-rail) {
-    width: 36px;
-    padding: 0 !important;
+  .tool {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-subtle);
+    transition:
+      background-color var(--dur-instant) var(--ease-out),
+      color var(--dur-instant) var(--ease-out);
   }
-  .search {
+  .tool:hover {
+    background: var(--hover-fill);
+    color: var(--ink);
+  }
+  .compose {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    height: var(--size-control);
-    margin: 0 var(--space-1) var(--space-2);
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--bg-inset);
-    color: var(--ink-subtle);
-    text-align: left;
-    transition: background-color var(--dur-instant) var(--ease-out);
-  }
-  .search span {
-    flex: 1;
-  }
-  .search:hover {
-    background: var(--bg-hover);
-  }
-  .rail .search {
     justify-content: center;
-    margin-inline: var(--space-1);
+    gap: var(--space-2);
+    width: 100%;
+    height: 38px;
+    margin-bottom: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 14px;
+    font-weight: 550;
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 32%, transparent);
+    transition:
+      filter var(--dur-instant) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+  .compose:hover {
+    filter: brightness(1.08);
+  }
+  .compose:active {
+    transform: scale(0.98);
+  }
+  .rail .compose {
+    width: 38px;
+  }
+  .search {
+    margin-bottom: var(--space-3);
+    color: var(--ink-subtle);
   }
   .group,
   .folders {
@@ -263,10 +336,12 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 1px;
+    gap: 2px;
+    width: 100%;
   }
   .folders {
-    margin: 1px 0 var(--space-1) var(--space-5);
+    margin: 2px 0 var(--space-1) var(--space-5);
+    width: auto;
   }
   .row {
     display: flex;
@@ -279,13 +354,11 @@
   .item {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 10px;
     width: 100%;
-    height: 30px;
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
+    height: 34px;
+    padding: 0 var(--space-3) 0 10px;
+    border-radius: var(--radius-md);
     color: var(--ink-muted);
     font-size: 14px;
     text-align: left;
@@ -295,21 +368,25 @@
       color var(--dur-instant) var(--ease-out);
   }
   .item.sub {
-    height: 26px;
+    height: 28px;
     font-size: 13px;
   }
   .rail .item {
     justify-content: center;
+    width: 38px;
     padding: 0;
   }
   .item:hover {
-    background: var(--bg-hover);
+    background: var(--hover-fill);
     color: var(--ink);
   }
   .item.active {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-weight: 500;
+    background: var(--active-fill);
+    color: var(--ink);
+    font-weight: 550;
+  }
+  .item.active :global(svg) {
+    color: var(--accent);
   }
   .label {
     flex: 1;
@@ -321,29 +398,30 @@
   .count {
     color: var(--ink-subtle);
     font-size: 12px;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-  }
-  .active .count {
-    color: var(--accent-ink);
   }
   .dot-count {
     position: absolute;
-    top: 6px;
-    right: 10px;
+    top: 7px;
+    right: 7px;
     width: 7px;
     height: 7px;
     border-radius: var(--radius-pill);
     background: var(--accent);
   }
   .section {
-    margin: var(--space-4) var(--space-2) var(--space-1);
+    margin: var(--space-5) var(--space-3) var(--space-1);
     color: var(--ink-subtle);
+    font-size: 11px;
+    line-height: 16px;
     font-weight: 600;
-    text-transform: none;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
   hr {
-    width: 24px;
-    margin: var(--space-2) auto;
+    width: 20px;
+    margin: var(--space-3) auto;
     border: 0;
     border-top: 1px solid var(--line);
   }
@@ -363,9 +441,7 @@
     place-items: center;
     width: 24px;
     height: 24px;
-    border: 0;
     border-radius: var(--radius-xs);
-    background: transparent;
     color: var(--ink-subtle);
   }
   .chev :global(svg) {
@@ -375,7 +451,7 @@
     transform: rotate(90deg);
   }
   .chev:hover {
-    background: var(--bg-hover);
+    background: var(--hover-fill);
   }
   .spacer {
     flex: 1;
@@ -383,14 +459,18 @@
   .foot {
     display: grid;
     gap: var(--space-1);
-    border-top: 1px solid var(--line);
     padding-top: var(--space-2);
+    width: 100%;
+    justify-items: start;
+  }
+  .rail .foot {
+    justify-items: center;
   }
   .status {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-3);
     color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
@@ -407,5 +487,24 @@
   }
   .pulse.off {
     background: var(--snooze);
+  }
+  .tip {
+    position: fixed;
+    left: 64px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 4px var(--space-2) 4px var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--bg-raised);
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    box-shadow: var(--shadow-pop);
+    transform: translateY(-50%);
+    pointer-events: none;
+    animation: m-fade var(--dur-fast) var(--ease-out);
   }
 </style>

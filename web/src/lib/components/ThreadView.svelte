@@ -89,63 +89,13 @@
     body="It may have been moved or deleted on another device."
   />
 {:else}
-  <header class="bar">
-    {#if narrow}
+  {#if narrow}
+    <header class="bar">
       <Button variant="ghost" size="sm" icon aria-label="Back to list" onclick={back}>
         <Icon name="chevron-left" size={18} />
       </Button>
-    {/if}
-    <Button
-      variant="ghost"
-      size="sm"
-      onclick={() => (inDone ? actions.notDone([threadId]) : actions.done([threadId]))}
-      title={inDone ? 'Not done (Shift+E)' : 'Mark as done (E)'}
-    >
-      <Icon name={inDone ? 'inbox' : 'check'} />{inDone ? 'Not done' : 'Done'}
-    </Button>
-    <Button
-      variant="ghost"
-      size="sm"
-      icon
-      aria-label={thread.pinned ? 'Unpin' : 'Pin'}
-      title="Pin (P)"
-      onclick={() => actions.pin([threadId])}
-    >
-      <Icon name="pin" />
-    </Button>
-    <Button
-      variant="ghost"
-      size="sm"
-      icon
-      aria-label={thread.unread ? 'Mark as read' : 'Mark as unread'}
-      title="Mark read or unread (U)"
-      onclick={() => actions.markRead([threadId], thread.unread)}
-    >
-      <Icon name="mail" />
-    </Button>
-    <Button
-      variant="danger"
-      size="sm"
-      icon
-      aria-label="Delete"
-      title="Delete (#)"
-      onclick={() => actions.trash([threadId])}
-    >
-      <Icon name="trash" />
-    </Button>
-    <span class="spacer"></span>
-    <Button
-      variant="ghost"
-      size="sm"
-      icon
-      aria-label={starred ? 'Remove star' : 'Star'}
-      aria-pressed={starred}
-      title="Star"
-      onclick={toggleStar}
-    >
-      <span class:starred><Icon name="star" /></span>
-    </Button>
-  </header>
+    </header>
+  {/if}
 
   {#key threadId}
     <div class="scroll">
@@ -176,19 +126,65 @@
             />
           {/each}
         </div>
-
-        {#if last}
-          <button class="quick" onclick={() => reply('reply')}>
-            <Icon name="reply" size={16} />
-            <span>
-              Reply to {last.headers.from[0]?.name ?? last.headers.from[0]?.email ?? 'sender'}…
-            </span>
-            <kbd class="m-kbd">R</kbd>
-          </button>
-        {/if}
       </div>
     </div>
   {/key}
+
+  <div class="dock" role="toolbar" aria-label="Conversation actions">
+    <button class="act" onclick={() => reply('reply')} title="Reply (R)">
+      <Icon name="reply" size={16} />Reply
+    </button>
+    <button class="act" onclick={() => reply('reply_all')} title="Reply all (Shift+R)">
+      <Icon name="reply-all" size={16} />Reply all
+    </button>
+    <button class="act" onclick={() => reply('forward')} title="Forward (F)">
+      <Icon name="forward" size={16} />Forward
+    </button>
+    <span class="sep" aria-hidden="true"></span>
+    <button
+      class="act"
+      onclick={() => (inDone ? actions.notDone([threadId]) : actions.done([threadId]))}
+      title={inDone ? 'Not done (Shift+E)' : 'Mark as done (E)'}
+    >
+      <Icon name={inDone ? 'inbox' : 'check'} size={16} />{inDone ? 'Not done' : 'Done'}
+    </button>
+    <button
+      class="act ico"
+      class:on={thread.pinned}
+      aria-label={thread.pinned ? 'Unpin' : 'Pin'}
+      aria-pressed={thread.pinned}
+      title="Pin (P)"
+      onclick={() => actions.pin([threadId])}
+    >
+      <Icon name="pin" size={16} />
+    </button>
+    <button
+      class="act ico"
+      class:on={starred}
+      aria-label={starred ? 'Remove star' : 'Star'}
+      aria-pressed={starred}
+      title="Star"
+      onclick={toggleStar}
+    >
+      <span class="star"><Icon name="star" size={16} /></span>
+    </button>
+    <button
+      class="act ico"
+      aria-label={thread.unread ? 'Mark as read' : 'Mark as unread'}
+      title="Mark read or unread (U)"
+      onclick={() => actions.markRead([threadId], thread.unread)}
+    >
+      <Icon name="mail" size={16} />
+    </button>
+    <button
+      class="act ico danger"
+      aria-label="Delete"
+      title="Delete (#)"
+      onclick={() => actions.trash([threadId])}
+    >
+      <Icon name="trash" size={16} />
+    </button>
+  </div>
 {/if}
 
 <style>
@@ -198,18 +194,7 @@
     gap: var(--space-1);
     height: 44px;
     padding: 0 var(--space-3);
-    border-bottom: 1px solid var(--line);
     flex: none;
-  }
-  .spacer {
-    flex: 1;
-  }
-  .starred {
-    display: inline-flex;
-    color: var(--snooze);
-  }
-  .starred :global(svg) {
-    fill: currentColor;
   }
   .scroll {
     flex: 1;
@@ -220,7 +205,7 @@
   .column {
     max-width: 760px;
     margin: 0 auto;
-    padding: var(--space-6) var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-8) var(--space-8);
   }
   h1 {
     margin: 0 0 var(--space-2);
@@ -259,29 +244,67 @@
     background: var(--bg-inset);
     animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
   }
-  .quick {
+  .dock {
     display: flex;
     align-items: center;
+    gap: 2px;
+    flex: none;
+    margin: 0 auto var(--space-4);
+    padding: var(--space-1);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-pop);
+    animation: m-rise var(--dur-base) var(--ease-out);
+    max-width: calc(100% - var(--space-4));
+    overflow-x: auto;
+  }
+  .act {
+    display: inline-flex;
+    align-items: center;
     gap: var(--space-2);
-    width: 100%;
-    margin-top: var(--space-4);
-    height: 40px;
+    height: 34px;
     padding: 0 var(--space-3);
-    border: 1px solid var(--line-strong);
     border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--ink-subtle);
-    text-align: left;
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
     transition:
-      border-color var(--dur-instant) var(--ease-out),
-      background-color var(--dur-instant) var(--ease-out);
+      background-color var(--dur-instant) var(--ease-out),
+      color var(--dur-instant) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
   }
-  .quick span {
-    flex: 1;
+  .act.ico {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
   }
-  .quick:hover {
-    border-color: var(--ink-subtle);
-    background: var(--bg-hover);
+  .act:hover {
+    background: var(--hover-fill);
+    color: var(--ink);
+  }
+  .act:active {
+    transform: scale(0.96);
+  }
+  .act.on {
+    color: var(--snooze);
+  }
+  .act.on .star :global(svg) {
+    fill: currentColor;
+  }
+  .star {
+    display: inline-flex;
+  }
+  .act.danger:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .sep {
+    width: 1px;
+    height: 18px;
+    margin: 0 var(--space-1);
+    background: var(--line-strong);
+    flex: none;
   }
   @media (max-width: 719px) {
     .column {

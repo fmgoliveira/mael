@@ -30,8 +30,7 @@
     gap: var(--space-2);
     height: var(--size-control);
     padding: 0 var(--space-3);
-    border-radius: var(--radius-sm);
-    border: 1px solid transparent;
+    border-radius: var(--radius-md);
     font-size: 13px;
     line-height: 18px;
     font-weight: 500;
@@ -52,6 +51,7 @@
   .btn.sm {
     height: 26px;
     padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
   }
   .btn.icon {
     width: var(--size-control);
@@ -64,15 +64,17 @@
     background: var(--accent);
     color: var(--on-accent);
   }
+  .primary {
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
   .primary:hover:not(:disabled) {
     filter: brightness(1.08);
   }
   .default {
-    background: var(--bg-raised);
-    border-color: var(--line-strong);
+    background: var(--bg-hover);
   }
   .default:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--line);
   }
   .ghost {
     background: transparent;

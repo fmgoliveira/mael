@@ -23,6 +23,8 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 - **Mail HTML is untrusted.** Server sanitises; the client renders it only in an iframe with no `allow-scripts`, a CSP, remote images blocked until allowed, and inline `cid:` images fetched with the token into `data:` URLs.
 - **Editor chunk is lazy.** TipTap/ProseMirror (~126 KB gzip) loads when the first compose window opens; the shell stays under 60 KB gzip JS (settings, palette and cheat sheet are lazy too).
 - **Shortcuts.** One `commands` list feeds the key handler, the `?` cheat sheet and the palette. Typing in inputs, the editor or any compose window disables everything except `Ctrl+K` and `Ctrl+Shift+D`. Presets: `mael` (Spark-like, default), `gmail`, `spark`.
+- **Layout.** `settings.layout` is `single` (default: a conversation replaces the list, `Esc` goes back) or `split` (list and reader side by side, resizable). `settings.sidebarCollapsed` holds the icons-only sidebar; `[` toggles it. Smart Inbox modes are `rows` (summary rows above the people mail), `tabs` and `off`; the older stored `groups` value migrates to `rows`.
+- **No default button styling.** `base.css` resets `button`, so a component that forgets `border: 0` no longer shows the browser outline. Soft fills come from `--hover-fill` and `--active-fill`.
 - **Settings are per device** (localStorage). The server has no `set_setting` yet.
 - **Tokens at rest.** Access and refresh tokens live in `localStorage` so every tab and reloads share one session; the CSP and the absence of any third-party script are the mitigation. See `lib/auth/storage.ts`.
 

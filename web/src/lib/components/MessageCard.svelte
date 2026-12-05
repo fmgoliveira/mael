@@ -211,19 +211,16 @@
 
 <style>
   .card {
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: 0 0 0 1px var(--line);
     transition: background-color var(--dur-fast) var(--ease-out);
   }
-  .card:not(.open) {
-    border: 1px solid var(--line);
-  }
   .card:not(.open):hover {
-    background: var(--bg-hover);
+    background: var(--hover-fill);
   }
   .card.open {
-    padding-bottom: var(--space-4);
-    border-bottom: 1px solid var(--line);
-    border-radius: 0;
+    padding: 0 var(--space-5) var(--space-4);
   }
   .head {
     display: flex;
@@ -234,7 +231,7 @@
     border-radius: var(--radius-md);
   }
   .open .head {
-    padding: var(--space-3) 0;
+    padding: var(--space-4) 0 var(--space-3);
     cursor: default;
   }
   .who {
@@ -341,14 +338,13 @@
     max-width: 280px;
     height: 40px;
     padding: 0 var(--space-3);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg-raised);
+    border-radius: var(--radius-md);
+    background: var(--hover-fill);
     color: var(--ink-muted);
     transition: background-color var(--dur-instant) var(--ease-out);
   }
   .tile:hover {
-    background: var(--bg-hover);
+    background: var(--active-fill);
     color: var(--ink);
   }
   .fn {

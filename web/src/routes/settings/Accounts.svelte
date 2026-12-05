@@ -51,7 +51,7 @@
 <section>
   <header>
     <div>
-      <h2 class="t-title">Accounts</h2>
+      <h2 class="s-title">Accounts</h2>
       <p class="hint">
         Mail accounts synced by your Mael server. Gmail and Outlook sign-in arrive soon.
       </p>
@@ -66,10 +66,10 @@
   {/if}
 
   {#if mail.accounts.length}
-    <ul>
+    <ul class="s-card">
       {#each mail.accounts as a (a.id)}
         {@const st = statusText(a.status)}
-        <li>
+        <li class="s-row">
           <span class="dot" style:background="var(--account-{a.color})" aria-hidden="true"></span>
           <div class="meta">
             <input
@@ -133,10 +133,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-4);
-    margin-bottom: var(--space-4);
-  }
-  h2 {
-    margin: 0 0 var(--space-1);
+    margin-bottom: var(--space-2);
   }
   .hint {
     margin: 0;
@@ -146,17 +143,9 @@
     list-style: none;
     margin: var(--space-4) 0 0;
     padding: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
   }
   li {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-  }
-  li + li {
-    border-top: 1px solid var(--line);
+    gap: var(--space-4);
   }
   .dot {
     flex: none;
@@ -175,13 +164,13 @@
     padding: 0 var(--space-1);
     margin-left: calc(var(--space-1) * -1);
     border: 1px solid transparent;
-    border-radius: var(--radius-xs);
+    border-radius: var(--radius-sm);
     background: transparent;
     font-weight: 500;
     color: var(--ink);
   }
   .name:hover {
-    border-color: var(--line-strong);
+    background: var(--hover-fill);
   }
   .name:focus-visible {
     outline: none;
