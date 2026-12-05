@@ -37,7 +37,8 @@ pub struct SupervisorConfig {
     pub backoff_min: Duration,
     /// Cap of the retry delay.
     pub backoff_max: Duration,
-    /// How long to wait for provider changes between passes (IDLE or polling interval).
+    /// How long to wait for provider changes between full passes. IDLE wakes the pass earlier
+    /// for INBOX changes; this interval is the polling cycle for every other mailbox (2-5 min).
     pub idle_wait: Duration,
     /// How long to wait after an authentication failure before trying again.
     pub auth_retry: Duration,
@@ -52,7 +53,7 @@ impl Default for SupervisorConfig {
         Self {
             backoff_min: Duration::from_secs(2),
             backoff_max: Duration::from_secs(300),
-            idle_wait: Duration::from_secs(25 * 60),
+            idle_wait: Duration::from_secs(3 * 60),
             auth_retry: Duration::from_secs(3600),
             body_window_days: 365,
             body_batch: 100,

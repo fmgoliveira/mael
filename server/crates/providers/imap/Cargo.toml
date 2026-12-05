@@ -27,6 +27,7 @@ tracing.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros", "net", "io-util", "time"] }
 tempfile = "3"
+mael-core.workspace = true
 
 [lints]
 workspace = true
