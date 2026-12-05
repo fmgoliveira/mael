@@ -1,0 +1,65 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::{
+    Account, AccountId, Identity, IdentityId, Mailbox, MailboxId, Message, MessageId, State,
+    ThreadId, ThreadSummary,
+};
+
+/// Rows created or changed since the client's `since` state.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Upserts {
+    /// Changed accounts.
+    pub accounts: Vec<Account>,
+    /// Changed identities.
+    pub identities: Vec<Identity>,
+    /// Changed mailboxes.
+    pub mailboxes: Vec<Mailbox>,
+    /// Changed thread summaries.
+    pub threads: Vec<ThreadSummary>,
+    /// Changed messages.
+    pub messages: Vec<Message>,
+}
+
+/// Identifiers deleted since the client's `since` state (tombstones).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Deletes {
+    /// Deleted accounts.
+    pub accounts: Vec<AccountId>,
+    /// Deleted identities.
+    pub identities: Vec<IdentityId>,
+    /// Deleted mailboxes.
+    pub mailboxes: Vec<MailboxId>,
+    /// Deleted threads.
+    pub threads: Vec<ThreadId>,
+    /// Deleted messages.
+    pub messages: Vec<MessageId>,
+}
+
+/// Response of `GET /api/v1/changes?since=<state>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangesResponse {
+    /// State the client holds after applying this page. Pass it as `since` next time.
+    pub state: State,
+    /// True when more pages follow; the client keeps asking with the new `state`.
+    pub has_more: bool,
+    /// Created or changed rows.
+    pub upserts: Upserts,
+    /// Deleted rows.
+    pub deletes: Deletes,
+}
+
+/// Message pushed on `WS /api/v1/events`. It never carries mail data, only "go fetch".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "t", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ServerEvent {
+    /// The server reached a new state; call `/changes`.
+    State {
+        /// New state.
+        state: State,
+    },
+}

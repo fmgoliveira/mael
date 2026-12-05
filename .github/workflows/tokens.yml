@@ -1,0 +1,40 @@
+name: Tokens
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "design/**"
+      - "web/src/styles/tokens.css"
+      - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
+      - ".github/workflows/tokens.yml"
+  pull_request:
+    paths:
+      - "design/**"
+      - "web/src/styles/tokens.css"
+      - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
+      - ".github/workflows/tokens.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Detect generator
+        id: detect
+        run: |
+          if [ -f design/generate.mjs ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; echo "design/generate.mjs not found yet, skipping."; fi
+      - if: steps.detect.outputs.present == 'true'
+        run: node design/generate.mjs --check
+      - if: steps.detect.outputs.present == 'true'
+        run: node --test design/generate.test.mjs

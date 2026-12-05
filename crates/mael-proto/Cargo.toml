@@ -1,0 +1,16 @@
+[package]
+name = "mael-proto"
+description = "Shared API types for the Mael server and clients"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ts-rs = "12"
+
+[lints]
+workspace = true
