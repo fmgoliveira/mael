@@ -1,0 +1,236 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::{AccountId, DraftId, IdentityId, MailboxId, MessageId, ThreadId, Timestamp};
+
+/// Which kind of provider an account talks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Provider {
+    /// Gmail / Google Workspace through the Gmail API.
+    Gmail,
+    /// Microsoft 365 / Outlook.com through Microsoft Graph.
+    Graph,
+    /// Generic IMAP + SMTP.
+    Imap,
+}
+
+/// A connected mail account. Credentials never leave the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Account {
+    /// Account identifier.
+    pub id: AccountId,
+    /// Display name chosen by the user.
+    pub name: String,
+    /// Primary email address.
+    pub email: String,
+    /// Provider family.
+    pub provider: Provider,
+    /// Index 1..=6 into the `account-N` colour tokens.
+    pub color: u8,
+}
+
+/// An address an account can send from (the account address or a send-as alias).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Identity {
+    /// Identity identifier.
+    pub id: IdentityId,
+    /// Owning account.
+    pub account_id: AccountId,
+    /// Name shown in the From header.
+    pub name: String,
+    /// Email address.
+    pub email: String,
+    /// True for the identity pre-selected when composing from this account.
+    pub is_default: bool,
+}
+
+/// Role of a mailbox. Hides the Gmail label / Graph folder / IMAP folder difference from the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MailboxRole {
+    /// Incoming mail.
+    Inbox,
+    /// Sent mail.
+    Sent,
+    /// Drafts.
+    Drafts,
+    /// Archive; conversations here are "Done".
+    Archive,
+    /// Deleted mail.
+    Trash,
+    /// Junk mail.
+    Spam,
+    /// Snoozed conversations, hidden from the inbox until they wake.
+    Snoozed,
+    /// Any other user folder or label.
+    Custom,
+}
+
+/// A folder or label of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Mailbox {
+    /// Mailbox identifier.
+    pub id: MailboxId,
+    /// Owning account.
+    pub account_id: AccountId,
+    /// Display name.
+    pub name: String,
+    /// Role, or `custom`.
+    pub role: MailboxRole,
+    /// Parent mailbox for nested folders.
+    pub parent_id: Option<MailboxId>,
+    /// Number of unread threads.
+    pub unread_count: u32,
+    /// Total number of threads.
+    pub total_count: u32,
+}
+
+/// Smart Inbox category assigned by the server to every new conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Category {
+    /// Mail from real people.
+    People,
+    /// Calendar invitations.
+    Invitations,
+    /// Automated notifications.
+    Notifications,
+    /// Newsletters and bulk mail.
+    Newsletters,
+}
+
+/// A name and email address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Address {
+    /// Display name, when the header had one.
+    pub name: Option<String>,
+    /// Email address.
+    pub email: String,
+}
+
+/// One row of a message list: a conversation with its latest state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ThreadSummary {
+    /// Thread identifier.
+    pub id: ThreadId,
+    /// Owning account.
+    pub account_id: AccountId,
+    /// Subject of the conversation.
+    pub subject: String,
+    /// People in the conversation, most recent first.
+    pub participants: Vec<Address>,
+    /// Short plain-text preview of the latest message.
+    pub snippet: String,
+    /// Date of the latest message.
+    pub last_date: Timestamp,
+    /// True when at least one message is unread.
+    pub unread: bool,
+    /// True when pinned by the user; pinned threads sort to the top.
+    pub pinned: bool,
+    /// Smart Inbox category.
+    pub category: Category,
+    /// Mailboxes (labels or folders) the thread is in.
+    pub labels: Vec<MailboxId>,
+    /// True when any message has an attachment.
+    pub has_attachments: bool,
+    /// Number of messages in the thread.
+    pub message_count: u32,
+}
+
+/// Parsed headers of a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageHeaders {
+    /// Value of the `Message-ID` header, without angle brackets.
+    pub message_id: Option<String>,
+    /// Subject line.
+    pub subject: String,
+    /// Sender.
+    pub from: Vec<Address>,
+    /// Primary recipients.
+    pub to: Vec<Address>,
+    /// Carbon-copy recipients.
+    pub cc: Vec<Address>,
+    /// Blind-copy recipients (only present on sent mail and drafts).
+    pub bcc: Vec<Address>,
+    /// Reply-To addresses.
+    pub reply_to: Vec<Address>,
+    /// Sent date.
+    pub date: Timestamp,
+    /// `In-Reply-To` header, without angle brackets.
+    pub in_reply_to: Option<String>,
+    /// `References` header, oldest first, without angle brackets.
+    pub references: Vec<String>,
+}
+
+/// Per-message flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageFlags {
+    /// Message has been read.
+    pub seen: bool,
+    /// Starred / flagged.
+    pub flagged: bool,
+    /// Message is a draft.
+    pub draft: bool,
+    /// Message has been replied to.
+    pub answered: bool,
+}
+
+/// A message. Bodies are fetched lazily from `GET /api/v1/messages/:id/body`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Message {
+    /// Message identifier.
+    pub id: MessageId,
+    /// Thread it belongs to.
+    pub thread_id: ThreadId,
+    /// Owning account.
+    pub account_id: AccountId,
+    /// Mailboxes the message is in.
+    pub mailbox_ids: Vec<MailboxId>,
+    /// Parsed headers.
+    pub headers: MessageHeaders,
+    /// Flags.
+    pub flags: MessageFlags,
+    /// Short plain-text preview.
+    pub snippet: String,
+    /// True when the message has attachments.
+    pub has_attachments: bool,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+}
+
+/// A draft being composed. Saved with the `save_draft` op and synced to every device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Draft {
+    /// Draft identifier, generated by the client.
+    pub id: DraftId,
+    /// Identity the draft will be sent from.
+    pub identity_id: IdentityId,
+    /// Message this is a reply to or forward of.
+    pub in_reply_to: Option<MessageId>,
+    /// Primary recipients.
+    pub to: Vec<Address>,
+    /// Carbon-copy recipients.
+    pub cc: Vec<Address>,
+    /// Blind-copy recipients.
+    pub bcc: Vec<Address>,
+    /// Subject line.
+    pub subject: String,
+    /// Body as email-safe HTML.
+    pub body_html: String,
+    /// Plain-text alternative.
+    pub body_text: String,
+}

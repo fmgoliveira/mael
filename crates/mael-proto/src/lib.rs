@@ -1,1 +1,18 @@
-//! Shared API types for Mael (serde). Types are added in the `mael-proto` issue.
+//! Shared API types for Mael.
+//!
+//! Every shape that crosses the wire between the server and a client is defined here, once.
+//! JSON uses `snake_case` field names. TypeScript definitions are generated into
+//! `web/src/lib/proto/` by `cargo test -p mael-proto`; CI fails if they are stale.
+//! Doc comments on types and fields are copied into the generated TypeScript.
+//!
+//! See `docs/PLAN.md` §4.2 (data model) and §4.3 (sync protocol).
+
+mod ids;
+mod mail;
+mod ops;
+mod sync;
+
+pub use ids::*;
+pub use mail::*;
+pub use ops::*;
+pub use sync::*;
