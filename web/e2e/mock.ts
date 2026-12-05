@@ -1,0 +1,356 @@
+import type { BrowserContext, Page, Route } from '@playwright/test';
+import type { Account } from '../src/lib/proto/Account';
+import type { Mailbox } from '../src/lib/proto/Mailbox';
+import type { Message } from '../src/lib/proto/Message';
+import type { MessageBody } from '../src/lib/proto/MessageBody';
+import type { Op } from '../src/lib/proto/Op';
+import type { OpEnvelope } from '../src/lib/proto/OpEnvelope';
+import type { ThreadSummary } from '../src/lib/proto/ThreadSummary';
+import { MailboxIndex, applyOp } from '../src/lib/store/model';
+
+/** An in-memory stand-in for mael-server, installed on a browser context with request interception. */
+export interface MockOptions {
+  threads?: number;
+  /** Milliseconds each /ops call takes (to test optimistic behaviour). */
+  opsDelay?: number;
+  bodies?: Record<string, MessageBody>;
+  /** Extra threads to append. */
+  extra?: ThreadSummary[];
+}
+
+const NOW = Math.floor(Date.now() / 1000);
+const senders = [
+  ['Ada Lovelace', 'ada@analytical.example'],
+  ['Grace Hopper', 'grace@navy.example'],
+  ['Linus T', 'linus@kernel.example'],
+  ['GitHub', 'notifications@github.com'],
+  ['Revolut', 'no-reply@revolut.com'],
+  ['The Pragmatic Engineer', 'news@pragmaticengineer.com'],
+  ['Calendar', 'calendar-invites@google.com'],
+  ['Margaret H', 'margaret@apollo.example'],
+] as const;
+const subjects = [
+  'Lunch on Thursday?',
+  'Re: Quarterly planning',
+  'Your weekly digest',
+  'Invitation: Design review',
+  'Payment received',
+  'New sign-in to your account',
+  'Draft of the proposal',
+  'Photos from the weekend',
+];
+
+export class MockServer {
+  state = 10;
+  accounts: Account[] = [
+    {
+      id: 'a1',
+      name: 'Personal',
+      email: 'me@example.com',
+      provider: 'imap',
+      color: 1,
+      status: 'ok',
+    },
+    { id: 'a2', name: 'Work', email: 'me@work.example', provider: 'imap', color: 2, status: 'ok' },
+  ];
+  mailboxes: Mailbox[] = [];
+  threads = new Map<string, ThreadSummary>();
+  messages = new Map<string, Message>();
+  bodies = new Map<string, MessageBody>();
+  opsReceived: OpEnvelope[] = [];
+  seenOpIds = new Set<string>();
+  sockets: { send: (m: string) => void }[] = [];
+  refreshToken = 'r1';
+  opsDelay = 0;
+  failOps = new Set<string>();
+  /** Simulates a dead network for API calls (the app shell still loads). */
+  offline = false;
+
+  constructor(opts: MockOptions = {}) {
+    this.opsDelay = opts.opsDelay ?? 0;
+    for (const a of this.accounts) {
+      for (const role of ['inbox', 'archive', 'trash', 'spam', 'sent', 'drafts'] as const) {
+        this.mailboxes.push({
+          id: `${role}-${a.id}`,
+          account_id: a.id,
+          name: role[0]!.toUpperCase() + role.slice(1),
+          role,
+          parent_id: null,
+          unread_count: 0,
+          total_count: 0,
+        });
+      }
+    }
+    const n = opts.threads ?? 60;
+    for (let i = 0; i < n; i++) {
+      const [name, email] = senders[i % senders.length]!;
+      const cat =
+        i % 8 === 3 || i % 8 === 4
+          ? 'notifications'
+          : i % 8 === 5
+            ? 'newsletters'
+            : i % 8 === 6
+              ? 'invitations'
+              : 'people';
+      const acct = i % 3 === 0 ? 'a2' : 'a1';
+      const id = `t${String(i).padStart(5, '0')}`;
+      const t: ThreadSummary = {
+        id,
+        account_id: acct,
+        subject: `${subjects[i % subjects.length]!}${i >= subjects.length ? ` (${i})` : ''}`,
+        participants: [{ name, email }],
+        snippet:
+          'Hi, just a quick note about the thing we discussed earlier this week and what comes next.',
+        last_date: NOW - i * 1800,
+        unread: i % 4 === 0,
+        pinned: i === 5,
+        category: cat,
+        labels: [`inbox-${acct}`],
+        has_attachments: i % 7 === 0,
+        message_count: 1 + (i % 3),
+      };
+      this.threads.set(id, t);
+      this.messages.set(`m-${id}`, {
+        id: `m-${id}`,
+        thread_id: id,
+        account_id: acct,
+        mailbox_ids: [`inbox-${acct}`],
+        headers: {
+          message_id: `<${id}@x>`,
+          subject: t.subject,
+          from: [{ name, email }],
+          to: [{ name: null, email: 'me@example.com' }],
+          cc: [],
+          bcc: [],
+          reply_to: [],
+          date: t.last_date,
+          in_reply_to: null,
+          references: [],
+        },
+        flags: { seen: !t.unread, flagged: false, draft: false, answered: false },
+        snippet: t.snippet,
+        has_attachments: t.has_attachments,
+        size: 1200,
+      });
+    }
+    for (const t of opts.extra ?? []) this.threads.set(t.id, t);
+    for (const [k, v] of Object.entries(opts.bodies ?? {})) this.bodies.set(k, v);
+  }
+
+  get index(): MailboxIndex {
+    return new MailboxIndex(this.mailboxes);
+  }
+
+  /** Applies ops the way the real server would, then tells connected sockets. */
+  applyOps(ops: OpEnvelope[]): { id: string; status: string; reason?: string }[] {
+    const results = [];
+    for (const env of ops) {
+      const { id, ...op } = env;
+      if (this.seenOpIds.has(id)) {
+        results.push({ id, status: 'applied' });
+        continue;
+      }
+      this.seenOpIds.add(id);
+      this.opsReceived.push(env);
+      if (this.failOps.has(op.op)) {
+        results.push({ id, status: 'failed', reason: 'rejected by the mock' });
+        continue;
+      }
+      const ids = 'thread_ids' in op ? op.thread_ids : [];
+      for (const tid of ids) {
+        const t = this.threads.get(tid);
+        if (t) this.threads.set(tid, applyOp(t, op as Op, this.index));
+      }
+      results.push({ id, status: 'applied' });
+    }
+    this.state++;
+    this.broadcast();
+    return results;
+  }
+
+  broadcast(): void {
+    for (const s of this.sockets) s.send(JSON.stringify({ t: 'state', state: this.state }));
+  }
+
+  /** A change made "elsewhere" (new mail, another device). */
+  upsertThread(t: ThreadSummary): void {
+    this.threads.set(t.id, t);
+    this.state++;
+    this.broadcast();
+  }
+}
+
+const json = (route: Route, body: unknown, status = 200) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+/** Wires `server` to every page of `context`. Returns the server for assertions. */
+export async function installMock(
+  context: BrowserContext,
+  server: MockServer,
+): Promise<MockServer> {
+  await context.route('**/api/v1/**', async (route) => {
+    if (server.offline) return route.abort('connectionrefused');
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace('/api/v1', '');
+    const method = req.method();
+    if (path === '/auth/login') {
+      return json(route, {
+        access_token: 'a1',
+        access_expires_in: 900,
+        refresh_token: server.refreshToken,
+        device_id: 'dev1',
+      });
+    }
+    if (path === '/auth/refresh') {
+      return json(route, {
+        access_token: 'a2',
+        access_expires_in: 900,
+        refresh_token: server.refreshToken,
+        device_id: 'dev1',
+      });
+    }
+    if (path === '/auth/devices') {
+      return json(route, [
+        {
+          id: 'dev1',
+          name: 'Chrome on Linux',
+          platform: 'web',
+          created_at: NOW - 86400,
+          last_seen_at: NOW,
+          current: true,
+        },
+        {
+          id: 'dev2',
+          name: 'Pixel 9',
+          platform: 'android',
+          created_at: NOW - 86400 * 9,
+          last_seen_at: NOW - 3600,
+          current: false,
+        },
+      ]);
+    }
+    if (path === '/changes') {
+      const since = Number(url.searchParams.get('since') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 500);
+      const all = [...server.threads.values()];
+      const first = since === 0;
+      // Paging by position keeps the mock simple: the state of an unfinished first sync is `-offset`.
+      const offset = first ? 0 : since < 0 ? -since : 0;
+      if (since > 0) {
+        return json(route, {
+          state: server.state,
+          has_more: false,
+          upserts: { accounts: [], identities: [], mailboxes: [], threads: all, messages: [] },
+          deletes: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [] },
+        });
+      }
+      const slice = all.slice(offset, offset + limit);
+      const more = offset + limit < all.length;
+      return json(route, {
+        state: more ? -(offset + limit) : server.state,
+        has_more: more,
+        upserts: {
+          accounts: first ? server.accounts : [],
+          identities: first
+            ? server.accounts.map((a) => ({
+                id: `i-${a.id}`,
+                account_id: a.id,
+                name: 'Me',
+                email: a.email,
+                is_default: true,
+              }))
+            : [],
+          mailboxes: first ? server.mailboxes : [],
+          threads: slice,
+          messages: slice.flatMap((t) =>
+            [...server.messages.values()].filter((m) => m.thread_id === t.id),
+          ),
+        },
+        deletes: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [] },
+      });
+    }
+    if (path === '/ops' && method === 'POST') {
+      const body = req.postDataJSON() as { ops: OpEnvelope[] };
+      if (server.opsDelay) await new Promise((r) => setTimeout(r, server.opsDelay));
+      return json(route, { results: server.applyOps(body.ops) });
+    }
+    const acc = /^\/accounts\/([^/]+)$/.exec(path);
+    if (acc && method === 'PATCH') {
+      const a = server.accounts.find((x) => x.id === acc[1]);
+      if (!a) return json(route, { code: 'not_found', message: 'nope', retry_after: null }, 404);
+      Object.assign(a, req.postDataJSON());
+      server.state++;
+      server.broadcast();
+      return json(route, a);
+    }
+    if (path === '/drafts') return json(route, { drafts: [] });
+    const body = /^\/messages\/([^/]+)\/body$/.exec(path);
+    if (body) {
+      const b = server.bodies.get(body[1]!);
+      return json(
+        route,
+        b ?? {
+          message_id: body[1],
+          html: '<p>Hello, this is the message body.</p>',
+          text: 'Hello',
+          attachments: [],
+        },
+      );
+    }
+    const th = /^\/threads\/([^/]+)$/.exec(path);
+    if (th) {
+      const t = server.threads.get(th[1]!);
+      if (!t) return json(route, { code: 'not_found', message: 'nope', retry_after: null }, 404);
+      return json(route, {
+        thread: t,
+        messages: [...server.messages.values()].filter((m) => m.thread_id === t.id),
+      });
+    }
+    if (path === '/health') return json(route, { status: 'ok' });
+    return json(
+      route,
+      { code: 'not_found', message: `mock: ${method} ${path}`, retry_after: null },
+      404,
+    );
+  });
+
+  await context.routeWebSocket('**/api/v1/events', (ws) => {
+    const handle = { send: (m: string) => ws.send(m) };
+    ws.onMessage(() => {
+      server.sockets.push(handle);
+      ws.send(JSON.stringify({ t: 'state', state: server.state }));
+    });
+    ws.onClose(() => {
+      server.sockets = server.sockets.filter((s) => s !== handle);
+    });
+  });
+  return server;
+}
+
+/** Signs in through the real login form. */
+export async function signIn(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Email').fill('me@example.com');
+  await page.getByLabel('Password').fill('correct horse');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Authenticator code').fill('123456');
+  await page.waitForURL('**/mail/**');
+}
+
+/** Pretends a session exists, skipping the login form (faster for most tests). */
+export async function seedSession(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('mael.session')) {
+      localStorage.setItem(
+        'mael.session',
+        JSON.stringify({
+          accessToken: 'a1',
+          accessExpiresAt: Date.now() + 3_600_000,
+          refreshToken: 'r1',
+          deviceId: 'dev1',
+        }),
+      );
+    }
+  });
+}

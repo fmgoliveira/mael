@@ -1,0 +1,170 @@
+<script lang="ts">
+  import { router } from '../../lib/router.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import type { IconName } from '../../lib/components/icons';
+  import Accounts from './Accounts.svelte';
+  import Appearance from './Appearance.svelte';
+  import Devices from './Devices.svelte';
+
+  let { section }: { section: string } = $props();
+
+  const sections: { id: string; label: string; icon: IconName }[] = [
+    { id: 'accounts', label: 'Accounts', icon: 'mail' },
+    { id: 'appearance', label: 'Appearance', icon: 'sliders' },
+    { id: 'devices', label: 'Devices', icon: 'monitor' },
+  ];
+  const current = $derived(sections.find((x) => x.id === section)?.id ?? 'accounts');
+</script>
+
+<div class="settings">
+  <nav aria-label="Settings">
+    <button
+      class="item back"
+      type="button"
+      aria-label="Back to mail"
+      onclick={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
+    >
+      <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
+    </button>
+    <h2 class="cap">Settings</h2>
+    {#each sections as sec (sec.id)}
+      <button
+        type="button"
+        class="item"
+        class:on={current === sec.id}
+        aria-current={current === sec.id ? 'page' : undefined}
+        onclick={() => router.go({ name: 'settings', section: sec.id })}
+      >
+        <Icon name={sec.icon} size={16} />{sec.label}
+      </button>
+    {/each}
+  </nav>
+  <main>
+    {#key current}
+      <div class="body">
+        <div class="page">
+          {#if current === 'accounts'}<Accounts />
+          {:else if current === 'appearance'}<Appearance />
+          {:else}<Devices />{/if}
+        </div>
+      </div>
+    {/key}
+  </main>
+</div>
+
+<style>
+  .settings {
+    display: flex;
+    height: 100dvh;
+  }
+  nav {
+    flex: none;
+    width: var(--size-sidebar);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-3);
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--space-3) 0 10px;
+    border-radius: var(--radius-md);
+    color: var(--ink-muted);
+    font-size: 14px;
+    text-align: left;
+    transition:
+      background-color var(--dur-instant) var(--ease-out),
+      color var(--dur-instant) var(--ease-out);
+  }
+  .item:hover {
+    background: var(--hover-fill);
+    color: var(--ink);
+  }
+  .item.on {
+    background: var(--active-fill);
+    color: var(--ink);
+    font-weight: 550;
+  }
+  .item.on :global(svg) {
+    color: var(--accent);
+  }
+  .back {
+    margin-bottom: var(--space-4);
+  }
+  .cap {
+    margin: 0 var(--space-3) var(--space-2);
+    color: var(--ink-subtle);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  main {
+    flex: 1;
+    min-width: 0;
+    margin: var(--space-3) var(--space-3) var(--space-3) 0;
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+    box-shadow:
+      0 0 0 1px var(--line),
+      var(--shadow-sm);
+    overflow-y: auto;
+  }
+  .body {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-12) var(--space-8) var(--space-12);
+  }
+  .page {
+    animation: m-rise var(--dur-base) var(--ease-out);
+  }
+  @media (max-width: 719px) {
+    .settings {
+      flex-direction: column;
+      height: auto;
+      min-height: 100dvh;
+    }
+    nav {
+      width: auto;
+      flex-direction: row;
+      align-items: center;
+      gap: var(--space-1);
+      padding: var(--space-2) var(--space-2);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    nav::-webkit-scrollbar {
+      display: none;
+    }
+    .cap,
+    .lbl {
+      display: none;
+    }
+    .item {
+      width: auto;
+      flex: none;
+      height: 36px;
+      gap: 6px;
+      padding: 0 10px;
+      font-size: 13px;
+      border-radius: var(--radius-pill);
+      white-space: nowrap;
+    }
+    .back {
+      margin: 0 var(--space-1) 0 0;
+      padding: 0 10px;
+    }
+    main {
+      margin: 0;
+      border-radius: 0;
+    }
+    .body {
+      padding: var(--space-5) var(--space-4);
+    }
+  }
+</style>

@@ -1,0 +1,365 @@
+<script lang="ts">
+  import type { Message } from '../proto/Message';
+  import type { MessageBody } from '../proto/MessageBody';
+  import { displayName, formatBytes, fullTime, listTime } from '../format';
+  import { downloadAttachment, loadBody } from '../mail/bodies';
+  import { settings } from '../settings.svelte';
+  import { mail } from '../sync/mail.svelte';
+  import { ApiException } from '../api';
+  import Avatar from './Avatar.svelte';
+  import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
+  import MessageFrame from './MessageFrame.svelte';
+
+  let {
+    message,
+    expanded,
+    ontoggle,
+    onreply,
+  }: {
+    message: Message;
+    expanded: boolean;
+    ontoggle: () => void;
+    onreply: (kind: 'reply' | 'reply_all' | 'forward') => void;
+  } = $props();
+
+  const from = $derived(message.headers.from[0]);
+  const trusted = $derived(
+    !!from && settings.value.trustedImageSenders.includes(from.email.toLowerCase()),
+  );
+  let showImages = $state(false);
+  let blocked = $state(0);
+  let body = $state.raw<MessageBody | null>(null);
+  let error = $state('');
+  let showDetails = $state(false);
+
+  $effect(() => {
+    if (!expanded || body) return;
+    let cancelled = false;
+    error = '';
+    loadBody(message.id)
+      .then((b) => {
+        if (!cancelled) body = b;
+      })
+      .catch((e) => {
+        if (!cancelled)
+          error = e instanceof ApiException ? e.message : 'Could not load this message.';
+      });
+    return () => (cancelled = true);
+  });
+
+  const recipients = $derived.by(() => {
+    const own = mail.own;
+    const all = [...message.headers.to, ...message.headers.cc];
+    const names = all.map((a) => (own.has(a.email.toLowerCase()) ? 'me' : displayName(a)));
+    const shown = names.slice(0, 3).join(', ');
+    return names.length ? `to ${shown}${names.length > 3 ? ` +${names.length - 3}` : ''}` : '';
+  });
+
+  const files = $derived((body?.attachments ?? []).filter((a) => !a.inline));
+
+  function alwaysShow() {
+    if (!from) return;
+    const email = from.email.toLowerCase();
+    settings.set('trustedImageSenders', [...settings.value.trustedImageSenders, email]);
+  }
+</script>
+
+<article class="card" class:open={expanded} class:unread={!message.flags.seen}>
+  <div
+    class="head"
+    role="button"
+    tabindex="0"
+    aria-expanded={expanded}
+    onclick={ontoggle}
+    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
+  >
+    <Avatar address={from} size={expanded ? 40 : 24} />
+    <div class="who">
+      <div class="name">
+        <span class="t-heading">{displayName(from)}</span>
+        {#if expanded && from}<span class="email">&lt;{from.email}&gt;</span>{/if}
+      </div>
+      {#if expanded}
+        <div class="sub">{recipients}</div>
+      {:else}
+        <div class="snip">{message.snippet}</div>
+      {/if}
+    </div>
+    {#if message.has_attachments && !expanded}<span class="clip">
+        <Icon name="paperclip" size={14} />
+      </span>{/if}
+    <time title={fullTime(message.headers.date)}>
+      {expanded ? fullTime(message.headers.date) : listTime(message.headers.date)}
+    </time>
+    {#if expanded}
+      <span
+        class="acts"
+        role="presentation"
+        onclick={(e) => e.stopPropagation()}
+        onkeydown={(e) => e.stopPropagation()}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Reply"
+          title="Reply (R)"
+          onclick={() => onreply('reply')}
+        >
+          <Icon name="reply" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Reply all"
+          title="Reply all (A)"
+          onclick={() => onreply('reply_all')}
+        >
+          <Icon name="reply-all" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Forward"
+          title="Forward (F)"
+          onclick={() => onreply('forward')}
+        >
+          <Icon name="forward" />
+        </Button>
+      </span>
+    {/if}
+  </div>
+
+  {#if expanded}
+    <div class="content">
+      <button
+        class="details"
+        onclick={() => (showDetails = !showDetails)}
+        aria-expanded={showDetails}
+      >
+        {showDetails ? 'Hide details' : 'Details'}
+      </button>
+      {#if showDetails}
+        <dl>
+          <dt>From</dt>
+          <dd>{message.headers.from.map((a) => `${displayName(a)} <${a.email}>`).join(', ')}</dd>
+          <dt>To</dt>
+          <dd>
+            {message.headers.to.map((a) => `${displayName(a)} <${a.email}>`).join(', ') || '—'}
+          </dd>
+          {#if message.headers.cc.length}<dt>Cc</dt>
+            <dd>
+              {message.headers.cc.map((a) => `${displayName(a)} <${a.email}>`).join(', ')}
+            </dd>{/if}
+          <dt>Date</dt>
+          <dd>{fullTime(message.headers.date)}</dd>
+        </dl>
+      {/if}
+
+      {#if blocked > 0 && !showImages && !trusted}
+        <div class="banner" role="status">
+          <Icon name="image" size={16} />
+          <span>Images are hidden to protect your privacy.</span>
+          <Button size="sm" onclick={() => (showImages = true)}>Show images</Button>
+          {#if from}<Button
+              variant="ghost"
+              size="sm"
+              onclick={() => {
+                showImages = true;
+                alwaysShow();
+              }}
+            >
+              Always show from {from.email}
+            </Button>{/if}
+        </div>
+      {/if}
+
+      {#if body}
+        <MessageFrame {body} allowImages={showImages || trusted} onblocked={(n) => (blocked = n)} />
+      {:else if error}
+        <p class="field-error" role="alert">{error}</p>
+      {:else}
+        <div class="skeleton" aria-busy="true">
+          <i></i><i></i><i style="width: 60%"></i>
+        </div>
+      {/if}
+
+      {#if files.length}
+        <ul class="files" aria-label="Attachments">
+          {#each files as f (f.id)}
+            <li>
+              <button
+                class="tile"
+                onclick={() => downloadAttachment(message.id, f.id, f.filename ?? 'attachment')}
+                title="Download"
+              >
+                <span class="fi"><Icon name="file" size={18} /></span>
+                <span class="fn">{f.filename ?? 'attachment'}</span>
+                <span class="fs">{formatBytes(f.size)}</span>
+                <Icon name="download" size={14} />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
+</article>
+
+<style>
+  .card {
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: 0 0 0 1px var(--line);
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+  .card:not(.open):hover {
+    background: var(--hover-fill);
+  }
+  .card.open {
+    padding: 0 var(--space-5) var(--space-4);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+    border-radius: var(--radius-md);
+  }
+  .open .head {
+    padding: var(--space-4) 0 var(--space-3);
+    cursor: default;
+  }
+  .who {
+    flex: 1;
+    min-width: 0;
+  }
+  .name {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+  }
+  .unread:not(.open) .t-heading {
+    font-weight: 700;
+  }
+  .email,
+  .sub,
+  .snip,
+  time,
+  .clip {
+    color: var(--ink-subtle);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .snip {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  time {
+    white-space: nowrap;
+  }
+  .acts {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .content {
+    display: grid;
+    gap: var(--space-3);
+    animation: m-rise var(--dur-fast) var(--ease-out);
+  }
+  .details {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
+  .details:hover {
+    color: var(--ink);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px var(--space-3);
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  dt {
+    color: var(--ink-subtle);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 13px;
+  }
+  .banner span {
+    flex: 1;
+    min-width: 12ch;
+  }
+  .skeleton {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .skeleton i {
+    height: 14px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-inset);
+    animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
+  }
+  .files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .tile {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 280px;
+    height: 40px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--hover-fill);
+    color: var(--ink-muted);
+    transition: background-color var(--dur-instant) var(--ease-out);
+  }
+  .tile:hover {
+    background: var(--active-fill);
+    color: var(--ink);
+  }
+  .fn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .fs {
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
+  .fi {
+    display: inline-flex;
+    color: var(--ink-subtle);
+  }
+</style>

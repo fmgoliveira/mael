@@ -3,6 +3,7 @@
 :root {
   --font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-display: "Bricolage Grotesque", Inter, "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -28,7 +29,7 @@
   --size-list: 380px;
   --size-row: 68px;
   --size-row-cozy: 52px;
-  --size-row-compact: 32px;
+  --size-row-compact: 36px;
   --size-control: 32px;
   --size-composer: 640px;
 }
@@ -38,19 +39,23 @@
   color-scheme: light;
   --bg: #FFFFFF;
   --bg-sidebar: #F7F7F5;
+  --bg-canvas: #F2F3F8;
+  --bg-panel: #FFFFFFA3;
+  --glow-a: #5163C438;
+  --glow-b: #9B4DCA2B;
   --bg-raised: #FFFFFF;
   --bg-hover: #F1F1EF;
-  --bg-selected: #EBEFFD;
+  --bg-selected: #EDEFF8;
   --bg-inset: #F3F3F1;
   --line: #ECECEA;
   --line-strong: #D6D6D3;
   --ink: #1F1F1D;
   --ink-muted: #6B6A66;
   --ink-subtle: #72716D;
-  --accent: #2F5BEA;
+  --accent: #5163C4;
   --on-accent: #FFFFFF;
-  --accent-soft: #EBEFFD;
-  --accent-ink: #2448C9;
+  --accent-soft: #EDEFF9;
+  --accent-ink: #3E4FA8;
   --snooze: #9A5B00;
   --snooze-soft: #FDF1DC;
   --done: #1C7048;
@@ -58,7 +63,7 @@
   --danger: #BE3127;
   --danger-soft: #FCE8E6;
   --scrim: #0F0F0E66;
-  --account-1: #2F5BEA;
+  --account-1: #2A8DA0;
   --account-2: #D9622B;
   --account-3: #1F9D6B;
   --account-4: #9B4DCA;
@@ -91,6 +96,10 @@
   color-scheme: dark;
   --bg: #191919;
   --bg-sidebar: #202020;
+  --bg-canvas: #131315;
+  --bg-panel: #1919199E;
+  --glow-a: #7C95FF52;
+  --glow-b: #C3A4F040;
   --bg-raised: #252525;
   --bg-hover: #2A2A2A;
   --bg-selected: #252C45;
@@ -111,7 +120,7 @@
   --danger: #FF8A7F;
   --danger-soft: #3A1C1A;
   --scrim: #00000099;
-  --account-1: #7C95FF;
+  --account-1: #5CC3D6;
   --account-2: #F4A672;
   --account-3: #5BC98F;
   --account-4: #C3A4F0;
@@ -145,6 +154,10 @@
     color-scheme: dark;
     --bg: #191919;
     --bg-sidebar: #202020;
+    --bg-canvas: #131315;
+    --bg-panel: #1919199E;
+    --glow-a: #7C95FF52;
+    --glow-b: #C3A4F040;
     --bg-raised: #252525;
     --bg-hover: #2A2A2A;
     --bg-selected: #252C45;
@@ -165,7 +178,7 @@
     --danger: #FF8A7F;
     --danger-soft: #3A1C1A;
     --scrim: #00000099;
-    --account-1: #7C95FF;
+    --account-1: #5CC3D6;
     --account-2: #F4A672;
     --account-3: #5BC98F;
     --account-4: #C3A4F0;
@@ -196,7 +209,7 @@
 }
 
 .t-display {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: 28px;
   line-height: 34px;
   font-weight: 650;
@@ -204,7 +217,7 @@
 }
 
 .t-title {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: 20px;
   line-height: 28px;
   font-weight: 600;

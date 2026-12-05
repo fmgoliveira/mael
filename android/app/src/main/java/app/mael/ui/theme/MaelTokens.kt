@@ -13,19 +13,23 @@ import androidx.compose.ui.unit.sp
 object MaelColorsLight {
     val bg = Color(0xFFFFFFFF)
     val bgSidebar = Color(0xFFF7F7F5)
+    val bgCanvas = Color(0xFFF2F3F8)
+    val bgPanel = Color(0xA3FFFFFF)
+    val glowA = Color(0x385163C4)
+    val glowB = Color(0x2B9B4DCA)
     val bgRaised = Color(0xFFFFFFFF)
     val bgHover = Color(0xFFF1F1EF)
-    val bgSelected = Color(0xFFEBEFFD)
+    val bgSelected = Color(0xFFEDEFF8)
     val bgInset = Color(0xFFF3F3F1)
     val line = Color(0xFFECECEA)
     val lineStrong = Color(0xFFD6D6D3)
     val ink = Color(0xFF1F1F1D)
     val inkMuted = Color(0xFF6B6A66)
     val inkSubtle = Color(0xFF72716D)
-    val accent = Color(0xFF2F5BEA)
+    val accent = Color(0xFF5163C4)
     val onAccent = Color(0xFFFFFFFF)
-    val accentSoft = Color(0xFFEBEFFD)
-    val accentInk = Color(0xFF2448C9)
+    val accentSoft = Color(0xFFEDEFF9)
+    val accentInk = Color(0xFF3E4FA8)
     val snooze = Color(0xFF9A5B00)
     val snoozeSoft = Color(0xFFFDF1DC)
     val done = Color(0xFF1C7048)
@@ -33,7 +37,7 @@ object MaelColorsLight {
     val danger = Color(0xFFBE3127)
     val dangerSoft = Color(0xFFFCE8E6)
     val scrim = Color(0x660F0F0E)
-    val account1 = Color(0xFF2F5BEA)
+    val account1 = Color(0xFF2A8DA0)
     val account2 = Color(0xFFD9622B)
     val account3 = Color(0xFF1F9D6B)
     val account4 = Color(0xFF9B4DCA)
@@ -63,6 +67,10 @@ object MaelColorsLight {
 object MaelColorsDark {
     val bg = Color(0xFF191919)
     val bgSidebar = Color(0xFF202020)
+    val bgCanvas = Color(0xFF131315)
+    val bgPanel = Color(0x9E191919)
+    val glowA = Color(0x527C95FF)
+    val glowB = Color(0x40C3A4F0)
     val bgRaised = Color(0xFF252525)
     val bgHover = Color(0xFF2A2A2A)
     val bgSelected = Color(0xFF252C45)
@@ -83,7 +91,7 @@ object MaelColorsDark {
     val danger = Color(0xFFFF8A7F)
     val dangerSoft = Color(0xFF3A1C1A)
     val scrim = Color(0x99000000)
-    val account1 = Color(0xFF7C95FF)
+    val account1 = Color(0xFF5CC3D6)
     val account2 = Color(0xFFF4A672)
     val account3 = Color(0xFF5BC98F)
     val account4 = Color(0xFFC3A4F0)
@@ -126,6 +134,7 @@ object MaelShadowsDark {
 object MaelFontFamilies {
     const val sans = "Inter, \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, system-ui, sans-serif"
     const val mono = "\"JetBrains Mono\", ui-monospace, Consolas, monospace"
+    const val display = "\"Bricolage Grotesque\", Inter, \"Segoe UI Variable Display\", \"Segoe UI\", Roboto, system-ui, sans-serif"
 }
 
 /** Spacing tokens in dp. */
@@ -155,7 +164,7 @@ object MaelSize {
     val sizeList = 380.dp
     val sizeRow = 68.dp
     val sizeRowCozy = 52.dp
-    val sizeRowCompact = 32.dp
+    val sizeRowCompact = 36.dp
     val sizeControl = 32.dp
     val sizeComposer = 640.dp
 }

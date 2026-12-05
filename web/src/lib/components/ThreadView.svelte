@@ -1,0 +1,314 @@
+<script lang="ts">
+  import * as actions from '../actions';
+  import type { Message } from '../proto/Message';
+  import { router } from '../router.svelte';
+  import { settings } from '../settings.svelte';
+  import { mail } from '../sync/mail.svelte';
+  import { ui } from '../ui.svelte';
+  import Button from './Button.svelte';
+  import EmptyState from './EmptyState.svelte';
+  import Icon from './Icon.svelte';
+  import LabelChip from './LabelChip.svelte';
+  import MessageCard from './MessageCard.svelte';
+
+  let { threadId, view, narrow }: { threadId: string; view: string; narrow: boolean } = $props();
+
+  const thread = $derived(mail.thread(threadId));
+  let messages = $state.raw<Message[]>([]);
+  let loaded = $state(false);
+  /** Per-message override of the default expanded state. */
+  let toggled = $state<Record<string, boolean>>({});
+  let starOverride = $state<boolean | null>(null);
+
+  // Load (and reload when the thread gains messages).
+  $effect(() => {
+    const id = threadId;
+    void thread?.message_count;
+    let cancelled = false;
+    void mail.messagesOf(id).then((m) => {
+      if (cancelled) return;
+      messages = m;
+      loaded = true;
+    });
+    return () => (cancelled = true);
+  });
+
+  $effect(() => {
+    void threadId;
+    toggled = {};
+    starOverride = null;
+    loaded = false;
+  });
+
+  const isOpen = (m: Message, i: number) =>
+    toggled[m.id] ?? (i === messages.length - 1 || !m.flags.seen);
+
+  const starred = $derived(starOverride ?? messages.some((m) => m.flags.flagged));
+
+  async function toggleStar() {
+    const value = !starred;
+    starOverride = value;
+    await mail.dispatch({ op: 'star', thread_ids: [threadId], starred: value });
+  }
+
+  // Mark as read when opened, following the setting.
+  $effect(() => {
+    const t = thread;
+    const mode = settings.value.markRead;
+    if (!t?.unread || mode === 'manual') return;
+    const id = t.id;
+    const timer = setTimeout(
+      () => void actions.markRead([id], true),
+      mode === 'immediately' ? 0 : 1000,
+    );
+    return () => clearTimeout(timer);
+  });
+
+  const chips = $derived(
+    (thread?.labels ?? [])
+      .map((id) => mail.mb.get(id))
+      .filter((m) => m?.role === 'custom')
+      .map((m) => m!.name),
+  );
+  const account = $derived(thread ? mail.account(thread.account_id) : undefined);
+  const inDone = $derived(thread ? mail.mb.hasRole(thread, 'archive') : false);
+  const last = $derived(messages.at(-1));
+
+  function reply(kind: 'reply' | 'reply_all' | 'forward', m: Message | undefined = last) {
+    if (m) ui.compose({ kind, threadId, messageId: m.id });
+  }
+
+  function back() {
+    router.go({ name: 'mail', view, threadId: null });
+  }
+</script>
+
+{#if !thread}
+  <EmptyState
+    title="This conversation is gone"
+    body="It may have been moved or deleted on another device."
+  />
+{:else}
+  {#if narrow}
+    <header class="bar">
+      <Button variant="ghost" size="sm" icon aria-label="Back to list" onclick={back}>
+        <Icon name="chevron-left" size={18} />
+      </Button>
+    </header>
+  {/if}
+
+  {#key threadId}
+    <div class="scroll">
+      <div class="column">
+        <h1 class="t-title">{thread.subject || '(no subject)'}</h1>
+        <div class="meta">
+          {#if account}<span class="acct">
+              <i style:background="var(--account-{account.color})"></i>{account.name}
+            </span>{/if}
+          {#if thread.pinned}<LabelChip text="Pinned" tone="snooze" />{/if}
+          {#each chips as c (c)}<LabelChip text={c} />{/each}
+          <span class="count">
+            {thread.message_count}
+            {thread.message_count === 1 ? 'message' : 'messages'}
+          </span>
+        </div>
+
+        <div class="messages">
+          {#if !loaded}
+            <div class="skeleton" aria-busy="true"><i></i><i></i><i></i></div>
+          {/if}
+          {#each messages as m, i (m.id)}
+            <MessageCard
+              message={m}
+              expanded={isOpen(m, i)}
+              ontoggle={() => (toggled = { ...toggled, [m.id]: !isOpen(m, i) })}
+              onreply={(k) => reply(k, m)}
+            />
+          {/each}
+        </div>
+      </div>
+    </div>
+  {/key}
+
+  <div class="dock" role="toolbar" aria-label="Conversation actions">
+    <button class="act" onclick={() => reply('reply')} title="Reply (R)">
+      <Icon name="reply" size={16} />Reply
+    </button>
+    <button class="act" onclick={() => reply('reply_all')} title="Reply all (Shift+R)">
+      <Icon name="reply-all" size={16} />Reply all
+    </button>
+    <button class="act" onclick={() => reply('forward')} title="Forward (F)">
+      <Icon name="forward" size={16} />Forward
+    </button>
+    <span class="sep" aria-hidden="true"></span>
+    <button
+      class="act"
+      onclick={() => (inDone ? actions.notDone([threadId]) : actions.done([threadId]))}
+      title={inDone ? 'Not done (Shift+E)' : 'Mark as done (E)'}
+    >
+      <Icon name={inDone ? 'inbox' : 'check'} size={16} />{inDone ? 'Not done' : 'Done'}
+    </button>
+    <button
+      class="act ico"
+      class:on={thread.pinned}
+      aria-label={thread.pinned ? 'Unpin' : 'Pin'}
+      aria-pressed={thread.pinned}
+      title="Pin (P)"
+      onclick={() => actions.pin([threadId])}
+    >
+      <Icon name="pin" size={16} />
+    </button>
+    <button
+      class="act ico"
+      class:on={starred}
+      aria-label={starred ? 'Remove star' : 'Star'}
+      aria-pressed={starred}
+      title="Star"
+      onclick={toggleStar}
+    >
+      <span class="star"><Icon name="star" size={16} /></span>
+    </button>
+    <button
+      class="act ico"
+      aria-label={thread.unread ? 'Mark as read' : 'Mark as unread'}
+      title="Mark read or unread (U)"
+      onclick={() => actions.markRead([threadId], thread.unread)}
+    >
+      <Icon name="mail" size={16} />
+    </button>
+    <button
+      class="act ico danger"
+      aria-label="Delete"
+      title="Delete (#)"
+      onclick={() => actions.trash([threadId])}
+    >
+      <Icon name="trash" size={16} />
+    </button>
+  </div>
+{/if}
+
+<style>
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 44px;
+    padding: 0 var(--space-3);
+    flex: none;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    animation: m-rise var(--dur-fast) var(--ease-out);
+  }
+  .column {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: var(--space-8) var(--space-8) var(--space-8);
+  }
+  h1 {
+    margin: 0 0 var(--space-2);
+    overflow-wrap: anywhere;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
+  .acct {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .acct i {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+  }
+  .messages {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .skeleton {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .skeleton i {
+    height: 40px;
+    border-radius: var(--radius-md);
+    background: var(--bg-inset);
+    animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
+  }
+  .dock {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    margin: 0 auto var(--space-4);
+    padding: var(--space-1);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-pop);
+    animation: m-rise var(--dur-base) var(--ease-out);
+    max-width: calc(100% - var(--space-4));
+    overflow-x: auto;
+  }
+  .act {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 34px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-md);
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-instant) var(--ease-out),
+      color var(--dur-instant) var(--ease-out),
+      transform var(--dur-instant) var(--ease-out);
+  }
+  .act.ico {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .act:hover {
+    background: var(--hover-fill);
+    color: var(--ink);
+  }
+  .act:active {
+    transform: scale(0.96);
+  }
+  .act.on {
+    color: var(--snooze);
+  }
+  .act.on .star :global(svg) {
+    fill: currentColor;
+  }
+  .star {
+    display: inline-flex;
+  }
+  .act.danger:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .sep {
+    width: 1px;
+    height: 18px;
+    margin: 0 var(--space-1);
+    background: var(--line-strong);
+    flex: none;
+  }
+  @media (max-width: 719px) {
+    .column {
+      padding-inline: var(--space-4);
+    }
+  }
+</style>

@@ -1,0 +1,184 @@
+import type { Category } from '../proto/Category';
+import type { ThreadSummary } from '../proto/ThreadSummary';
+import type { Density, SmartInboxMode } from '../settings.svelte';
+
+/** Everything the list renders, flattened so a virtualizer can place it by index. */
+export type Entry =
+  | {
+      kind: 'header';
+      key: string;
+      group: Group;
+      title: string;
+      count: number;
+      unread: number;
+      /** Notifications and Newsletters can be stacked into one row. */
+      collapsible: boolean;
+      collapsed: boolean;
+      /** Show "Mark all done". */
+      bulk: boolean;
+    }
+  | {
+      kind: 'stack';
+      key: string;
+      group: Group;
+      summary: string;
+      count: number;
+      unread: number;
+      ids: string[];
+    }
+  | { kind: 'thread'; key: string; thread: ThreadSummary };
+
+export type Group = 'pinned' | Category;
+
+export const GROUP_ORDER: Group[] = [
+  'pinned',
+  'people',
+  'invitations',
+  'notifications',
+  'newsletters',
+];
+export const GROUP_TITLES: Record<Group, string> = {
+  pinned: 'Pinned',
+  people: 'People',
+  invitations: 'Invitations',
+  notifications: 'Notifications',
+  newsletters: 'Newsletters',
+};
+const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
+
+/** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
+export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
+export const HEADER_HEIGHT = 36;
+
+export interface SmartOptions {
+  mode: SmartInboxMode;
+  collapsed: readonly string[];
+  hidden: readonly string[];
+  /** Tab shown in tabs mode. */
+  tab: Category;
+}
+
+/** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */
+export function stackSummary(threads: readonly ThreadSummary[]): string {
+  const names: string[] = [];
+  for (const t of threads) {
+    const p = t.participants[0];
+    const name = (p?.name || p?.email || 'Unknown').trim();
+    if (!names.includes(name)) names.push(name);
+    if (names.length === 3) break;
+  }
+  const rest = threads.length - Math.min(threads.length, names.length);
+  const total = new Set(threads.map((t) => t.participants[0]?.email ?? t.id)).size;
+  if (total <= names.length)
+    return names.length > 1
+      ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+      : (names[0] ?? '');
+  void rest;
+  const shown = names.slice(0, 2);
+  return `${shown.join(', ')} and ${total - shown.length} more`;
+}
+
+/** The flat list for a Smart Inbox view. `threads` must already be sorted newest first. */
+export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions): Entry[] {
+  if (o.mode === 'off') return threads.map((t) => ({ kind: 'thread', key: t.id, thread: t }));
+  const pinned: ThreadSummary[] = [];
+  const byCat = new Map<Category, ThreadSummary[]>();
+  for (const t of threads) {
+    if (t.pinned) {
+      pinned.push(t);
+      continue;
+    }
+    let l = byCat.get(t.category);
+    if (!l) byCat.set(t.category, (l = []));
+    l.push(t);
+  }
+  const out: Entry[] = [];
+  if (o.mode === 'tabs') {
+    pushGroup(out, 'pinned', pinned, o, false);
+    for (const t of byCat.get(o.tab) ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
+    return out;
+  }
+  // Rows (Spark style): Pinned, then one row per bundled category, then the people mail underneath.
+  pushGroup(out, 'pinned', pinned, o, false);
+  for (const g of ['invitations', 'notifications', 'newsletters'] as Category[]) {
+    if (o.hidden.includes(g)) continue;
+    pushGroup(out, g, byCat.get(g) ?? [], o, true);
+  }
+  if (!o.hidden.includes('people'))
+    for (const t of byCat.get('people') ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
+  return out;
+}
+
+function pushGroup(
+  out: Entry[],
+  group: Group,
+  list: ThreadSummary[],
+  o: SmartOptions,
+  header: boolean,
+): void {
+  if (!list.length) return;
+  const unread = list.reduce((n, t) => n + (t.unread ? 1 : 0), 0);
+  const collapsible = COLLAPSIBLE.includes(group);
+  const collapsed = collapsible && o.collapsed.includes(group);
+  // A collapsed bundle is just its summary row; an open one gets a header to fold it again.
+  if ((header && !collapsed) || group === 'pinned') {
+    out.push({
+      kind: 'header',
+      key: `h:${group}`,
+      group,
+      title: GROUP_TITLES[group],
+      count: list.length,
+      unread,
+      collapsible,
+      collapsed,
+      bulk: collapsible,
+    });
+  }
+  if (collapsed) {
+    out.push({
+      kind: 'stack',
+      key: `s:${group}`,
+      group,
+      summary: stackSummary(list),
+      count: list.length,
+      unread,
+      ids: list.map((t) => t.id),
+    });
+    return;
+  }
+  for (const t of list) out.push({ kind: 'thread', key: t.id, thread: t });
+}
+
+/** Vertical offsets of each entry plus the total height. */
+export function layout(
+  entries: readonly Entry[],
+  density: Density,
+): { tops: Float64Array; total: number } {
+  const tops = new Float64Array(entries.length);
+  const row = ROW_HEIGHT[density];
+  let y = 0;
+  for (let i = 0; i < entries.length; i++) {
+    tops[i] = y;
+    y += entries[i]!.kind === 'header' ? HEADER_HEIGHT : row;
+  }
+  return { tops, total: y };
+}
+
+/** Index of the entry covering vertical position `y` (binary search over `tops`). */
+export function indexAt(tops: Float64Array, y: number): number {
+  let lo = 0;
+  let hi = tops.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (tops[mid]! <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** The thread ids a user can step through with J/K, in display order (stacked rows are skipped). */
+export function navigableIds(entries: readonly Entry[]): string[] {
+  const ids: string[] = [];
+  for (const e of entries) if (e.kind === 'thread') ids.push(e.thread.id);
+  return ids;
+}
