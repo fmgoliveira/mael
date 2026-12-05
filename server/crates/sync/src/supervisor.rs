@@ -194,22 +194,22 @@ async fn set_status(inner: &Inner, id: &str, status: AccountStatus, detail: Opti
     }
 }
 
-async fn load_secrets(inner: &Inner, id: &str) -> Result<HashMap<String, Vec<u8>>, String> {
+/// Loads and opens every secret stored for an account, by kind.
+pub async fn load_account_secrets(
+    store: &Store,
+    key: &MasterKey,
+    id: &str,
+) -> Result<HashMap<String, Vec<u8>>, String> {
     let kinds: Vec<String> =
         mael_store::sqlx::query_scalar("SELECT kind FROM account_secret WHERE account_id = ?1")
             .bind(id)
-            .fetch_all(inner.store.pool())
+            .fetch_all(store.pool())
             .await
             .map_err(|e| e.to_string())?;
     let mut out = HashMap::new();
     for kind in kinds {
-        let mut conn = inner
-            .store
-            .pool()
-            .acquire()
-            .await
-            .map_err(|e| e.to_string())?;
-        if let Some(v) = mael_core::secrets::get_secret(&mut conn, &inner.key, id, &kind)
+        let mut conn = store.pool().acquire().await.map_err(|e| e.to_string())?;
+        if let Some(v) = mael_core::secrets::get_secret(&mut conn, key, id, &kind)
             .await
             .map_err(|e| e.to_string())?
         {
@@ -217,6 +217,10 @@ async fn load_secrets(inner: &Inner, id: &str) -> Result<HashMap<String, Vec<u8>
         }
     }
     Ok(out)
+}
+
+async fn load_secrets(inner: &Inner, id: &str) -> Result<HashMap<String, Vec<u8>>, String> {
+    load_account_secrets(&inner.store, &inner.key, id).await
 }
 
 fn now_ms() -> i64 {

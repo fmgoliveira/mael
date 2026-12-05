@@ -13,8 +13,18 @@ pub enum Op {
         /// Target threads.
         thread_ids: Vec<ThreadId>,
     },
+    /// Undo Done: move threads from the archive back to the inbox.
+    Undone {
+        /// Target threads.
+        thread_ids: Vec<ThreadId>,
+    },
     /// Move threads to the trash.
     Trash {
+        /// Target threads.
+        thread_ids: Vec<ThreadId>,
+    },
+    /// Move threads to the spam mailbox.
+    Spam {
         /// Target threads.
         thread_ids: Vec<ThreadId>,
     },
@@ -71,6 +81,11 @@ pub enum Op {
     SaveDraft {
         /// The full draft.
         draft: Draft,
+    },
+    /// Delete a draft.
+    DeleteDraft {
+        /// Draft to delete.
+        draft_id: DraftId,
     },
     /// Send a draft now, or at `send_at`.
     Send {

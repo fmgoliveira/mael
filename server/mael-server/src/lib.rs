@@ -17,7 +17,8 @@ use config::{Config, LogFormat};
 use mael_core::auth::AuthService;
 use mael_store::blobs::BlobStore;
 use mael_store::Store;
-use mael_sync::supervisor::{Supervisor, SupervisorConfig};
+use mael_sync::ops::OpsEngine;
+use mael_sync::supervisor::{AdapterFactory, Supervisor, SupervisorConfig};
 use state::AppState;
 use tracing_subscriber::EnvFilter;
 
@@ -73,18 +74,26 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
     let store = Store::open(&config.data_dir.join(DB_FILE)).await?;
     let blobs = BlobStore::open(&config.data_dir).await?;
     let auth = Arc::new(AuthService::new(store.clone(), config.master_key.clone()));
+    let factory: Arc<dyn AdapterFactory> = Arc::new(providers::Providers);
     let supervisor = Supervisor::new(
         store.clone(),
         blobs.clone(),
         config.master_key.clone(),
-        Arc::new(providers::Providers),
+        factory.clone(),
         SupervisorConfig::default(),
+    );
+    let ops = OpsEngine::new(
+        store.clone(),
+        blobs.clone(),
+        config.master_key.clone(),
+        factory,
     );
     Ok(AppState {
         store,
         blobs,
         auth,
         supervisor,
+        ops,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,
         public_url: config.public_url.clone(),

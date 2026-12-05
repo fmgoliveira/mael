@@ -1,0 +1,709 @@
+//! Client operations: apply locally first, then at the provider, revert if the provider refuses.
+//!
+//! Every op carries a client-generated id. The outcome is stored for seven days, so replaying an
+//! id returns the first outcome and changes nothing. Local changes are visible to clients at once
+//! (through the changes feed); a provider failure reverts them and reports `failed(reason)`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use mael_core::crypto::MasterKey;
+use mael_mime::{build, OutgoingMessage};
+use mael_proto::{Address, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult};
+use mael_store::accounts::{get_account, get_identity, AccountRecord};
+use mael_store::blobs::BlobStore;
+use mael_store::drafts::{delete_draft, get_draft, upsert_draft, DraftRecord};
+use mael_store::mailboxes::{list_mailboxes, MailboxRecord};
+use mael_store::messages::{
+    get_message, list_thread_messages, move_placement, restore_placement, set_message_flags,
+    MessageRecord,
+};
+use mael_store::oplog::{get_outcome, prune, record_outcome};
+use mael_store::threads::{get_thread, set_pinned};
+use mael_store::{new_id, Store};
+
+use crate::adapter::{IdentityInfo, ProviderAdapter, ProviderOp, SyncPolicy};
+use crate::engine::sync_mailbox;
+use crate::supervisor::{load_account_secrets, AdapterFactory};
+use crate::threading::recompute_thread;
+
+/// Executes batches of client operations.
+#[derive(Clone)]
+pub struct OpsEngine {
+    store: Store,
+    blobs: BlobStore,
+    key: MasterKey,
+    factory: Arc<dyn AdapterFactory>,
+}
+
+/// A failed op: the reason shown to the user.
+type Failure = String;
+
+fn db(e: impl std::fmt::Display) -> Failure {
+    tracing::error!(error = %e, "operation failed on the database");
+    "internal error".to_owned()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Connections opened during one batch, one per account.
+struct Session<'a> {
+    engine: &'a OpsEngine,
+    adapters: HashMap<String, Box<dyn ProviderAdapter>>,
+}
+
+impl Session<'_> {
+    async fn adapter(
+        &mut self,
+        account: &AccountRecord,
+    ) -> Result<&mut dyn ProviderAdapter, Failure> {
+        if !self.adapters.contains_key(&account.id) {
+            let secrets = load_account_secrets(&self.engine.store, &self.engine.key, &account.id)
+                .await
+                .map_err(db)?;
+            let mut a = self
+                .engine
+                .factory
+                .create(account, &secrets)
+                .await
+                .map_err(|e| format!("cannot reach the mail server: {e}"))?;
+            a.connect()
+                .await
+                .map_err(|e| format!("cannot reach the mail server: {e}"))?;
+            self.adapters.insert(account.id.clone(), a);
+        }
+        Ok(self
+            .adapters
+            .get_mut(&account.id)
+            .expect("inserted above")
+            .as_mut())
+    }
+}
+
+/// Where a mailbox-moving op sends threads, and which current placements it moves.
+#[derive(Clone)]
+enum Kind {
+    Done,
+    Undone,
+    Trash,
+    Spam,
+    To(String),
+}
+
+struct Step {
+    message_id: String,
+    from: MailboxRecord,
+    from_remote_id: Option<String>,
+    to: MailboxRecord,
+}
+
+impl OpsEngine {
+    /// Creates the engine. `factory` opens provider connections for operations.
+    pub fn new(
+        store: Store,
+        blobs: BlobStore,
+        key: MasterKey,
+        factory: Arc<dyn AdapterFactory>,
+    ) -> Self {
+        Self {
+            store,
+            blobs,
+            key,
+            factory,
+        }
+    }
+
+    /// Runs `ops` in order for `user_id` and returns one result per op.
+    pub async fn execute(&self, user_id: &str, ops: Vec<OpEnvelope>) -> Vec<OpResult> {
+        let mut session = Session {
+            engine: self,
+            adapters: HashMap::new(),
+        };
+        let mut results = Vec::with_capacity(ops.len());
+        for env in ops {
+            let outcome = self.execute_one(&mut session, user_id, &env).await;
+            results.push(OpResult {
+                id: env.id,
+                outcome,
+            });
+        }
+        // Opportunistic housekeeping of the idempotency log.
+        if let Ok(mut conn) = self.store.pool().acquire().await {
+            let _ = prune(&mut conn, now_ms()).await;
+        }
+        results
+    }
+
+    async fn execute_one(
+        &self,
+        session: &mut Session<'_>,
+        user_id: &str,
+        env: &OpEnvelope,
+    ) -> OpOutcome {
+        let id = env.id.as_str();
+        match self.stored_outcome(user_id, id).await {
+            Ok(Some(o)) => return o,
+            Ok(None) => {}
+            Err(f) => return OpOutcome::Failed { reason: f },
+        }
+        let outcome = match self.run(session, user_id, &env.op).await {
+            Ok(()) => OpOutcome::Applied,
+            Err(reason) => OpOutcome::Failed { reason },
+        };
+        if let Ok(mut conn) = self.store.pool().acquire().await {
+            if let Ok(json) = serde_json::to_string(&outcome) {
+                let _ = record_outcome(&mut conn, user_id, id, &json, now_ms()).await;
+            }
+        }
+        outcome
+    }
+
+    async fn stored_outcome(&self, user_id: &str, id: &str) -> Result<Option<OpOutcome>, Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        let json = get_outcome(&mut conn, user_id, id).await.map_err(db)?;
+        Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    async fn run(&self, s: &mut Session<'_>, user_id: &str, op: &Op) -> Result<(), Failure> {
+        match op {
+            Op::Archive { thread_ids } => {
+                self.move_threads(s, user_id, thread_ids, Kind::Done).await
+            }
+            Op::Undone { thread_ids } => {
+                self.move_threads(s, user_id, thread_ids, Kind::Undone)
+                    .await
+            }
+            Op::Trash { thread_ids } => {
+                self.move_threads(s, user_id, thread_ids, Kind::Trash).await
+            }
+            Op::Spam { thread_ids } => self.move_threads(s, user_id, thread_ids, Kind::Spam).await,
+            Op::Move {
+                thread_ids,
+                mailbox_id,
+            } => {
+                self.move_threads(
+                    s,
+                    user_id,
+                    thread_ids,
+                    Kind::To(mailbox_id.as_str().to_owned()),
+                )
+                .await
+            }
+            Op::MarkRead { thread_ids, read } => {
+                let read = *read;
+                self.set_flags(s, user_id, thread_ids, move |f| f.seen = read)
+                    .await
+            }
+            Op::Star {
+                thread_ids,
+                starred,
+            } => {
+                let starred = *starred;
+                self.set_flags(s, user_id, thread_ids, move |f| f.flagged = starred)
+                    .await
+            }
+            Op::Pin { thread_ids, pinned } => self.pin(user_id, thread_ids, *pinned).await,
+            Op::SaveDraft { draft } => self.save_draft(user_id, draft).await,
+            Op::DeleteDraft { draft_id } => {
+                let mut tx = self.store.begin().await.map_err(db)?;
+                delete_draft(&mut tx, user_id, draft_id.as_str())
+                    .await
+                    .map_err(db)?;
+                tx.commit().await.map_err(db)?;
+                self.store.announce().await;
+                Ok(())
+            }
+            Op::Send { draft_id, send_at } => {
+                if send_at.is_some() {
+                    return Err("scheduled sending is not available yet".into());
+                }
+                self.send(s, user_id, draft_id.as_str()).await
+            }
+            Op::Label { .. } => Err("labels are not supported for IMAP accounts".into()),
+            Op::Snooze { .. }
+            | Op::Unsnooze { .. }
+            | Op::CancelSend { .. }
+            | Op::BlockSender { .. }
+            | Op::AllowSender { .. }
+            | Op::Unsubscribe { .. }
+            | Op::SetSetting { .. } => Err("this operation is not available yet".into()),
+        }
+    }
+
+    /// Loads the user's threads with their messages, rejecting unknown or foreign ids.
+    async fn load_threads(
+        &self,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+    ) -> Result<Vec<(String, String, Vec<MessageRecord>)>, Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        let mut out = Vec::new();
+        for t in thread_ids {
+            match get_thread(&mut conn, t.as_str()).await.map_err(db)? {
+                Some(rec) if rec.user_id == user_id => {
+                    let msgs = list_thread_messages(&mut conn, t.as_str())
+                        .await
+                        .map_err(db)?;
+                    out.push((t.as_str().to_owned(), rec.account_id, msgs));
+                }
+                _ => return Err(format!("thread {} not found", t.as_str())),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Messages that were moved optimistically have no provider id yet. Sync the mailboxes that
+    /// hold them first so the provider call can address them, then reload the threads.
+    async fn refresh_pending(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        threads: Vec<(String, String, Vec<MessageRecord>)>,
+    ) -> Result<Vec<(String, String, Vec<MessageRecord>)>, Failure> {
+        let mailboxes = self.mailbox_map(&threads).await?;
+        let mut pending: HashMap<String, MailboxRecord> = HashMap::new();
+        for (_, _, msgs) in &threads {
+            for m in msgs {
+                for p in m.placements.iter().filter(|p| p.remote_id.is_none()) {
+                    if let Some(mb) = mailboxes.get(&p.mailbox_id) {
+                        pending.insert(mb.id.clone(), mb.clone());
+                    }
+                }
+            }
+        }
+        if pending.is_empty() {
+            return Ok(threads);
+        }
+        for lm in pending.values() {
+            let account = self.account(&lm.account_id).await?;
+            let adapter = s.adapter(&account).await?;
+            let remote = adapter.list_mailboxes().await.map_err(|e| e.to_string())?;
+            let Some(rm) = remote.iter().find(|r| r.remote_id == lm.remote_id) else {
+                continue;
+            };
+            sync_mailbox(
+                adapter,
+                &self.store,
+                &self.blobs,
+                &account,
+                &SyncPolicy::default(),
+                rm,
+                lm,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        self.load_threads(user_id, thread_ids).await
+    }
+
+    async fn pin(
+        &self,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        pinned: bool,
+    ) -> Result<(), Failure> {
+        self.load_threads(user_id, thread_ids).await?;
+        let mut tx = self.store.begin().await.map_err(db)?;
+        for t in thread_ids {
+            set_pinned(&mut tx, user_id, t.as_str(), pinned, now_ms())
+                .await
+                .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    async fn account(&self, id: &str) -> Result<AccountRecord, Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        get_account(&mut conn, id)
+            .await
+            .map_err(db)?
+            .ok_or_else(|| "account not found".to_owned())
+    }
+
+    async fn set_flags(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        change: impl Fn(&mut MessageFlags),
+    ) -> Result<(), Failure> {
+        let threads = self.load_threads(user_id, thread_ids).await?;
+        let threads = self
+            .refresh_pending(s, user_id, thread_ids, threads)
+            .await?;
+        // (message, old flags, new flags, placements with provider ids)
+        struct Item {
+            message: MessageRecord,
+            new: MessageFlags,
+        }
+        let mut items: Vec<Item> = Vec::new();
+        for (_, _, msgs) in &threads {
+            for m in msgs.iter().filter(|m| !m.flags.draft) {
+                let mut new = m.flags;
+                change(&mut new);
+                if new != m.flags {
+                    items.push(Item {
+                        message: m.clone(),
+                        new,
+                    });
+                }
+            }
+        }
+        if items.is_empty() {
+            return Ok(());
+        }
+        // Local first.
+        let mut tx = self.store.begin().await.map_err(db)?;
+        for i in &items {
+            set_message_flags(&mut tx, user_id, &i.message.id, i.new)
+                .await
+                .map_err(db)?;
+        }
+        for (t, _, _) in &threads {
+            recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+
+        // Then the provider.
+        let mailboxes = self.mailbox_map(&threads).await?;
+        let mut failure: Option<Failure> = None;
+        let mut reverted: Vec<&Item> = Vec::new();
+        for i in &items {
+            if failure.is_some() {
+                reverted.push(i);
+                continue;
+            }
+            let account = self.account(&i.message.account_id).await?;
+            for p in &i.message.placements {
+                let (Some(rid), Some(mb)) = (&p.remote_id, mailboxes.get(&p.mailbox_id)) else {
+                    continue;
+                };
+                let old = i.message.flags;
+                let diff = |a: bool, b: bool| (a != b).then_some(b);
+                let op = ProviderOp::SetFlags {
+                    mailbox: mb.remote_id.clone(),
+                    remote_id: rid.clone(),
+                    seen: diff(old.seen, i.new.seen),
+                    flagged: diff(old.flagged, i.new.flagged),
+                    answered: diff(old.answered, i.new.answered),
+                };
+                let result = match s.adapter(&account).await {
+                    Ok(a) => a.apply(&op).await.map_err(|e| e.to_string()),
+                    Err(f) => Err(f),
+                };
+                if let Err(reason) = result {
+                    failure = Some(reason);
+                    reverted.push(i);
+                    break;
+                }
+            }
+        }
+        if let Some(reason) = failure {
+            let mut tx = self.store.begin().await.map_err(db)?;
+            for i in reverted {
+                set_message_flags(&mut tx, user_id, &i.message.id, i.message.flags)
+                    .await
+                    .map_err(db)?;
+            }
+            for (t, _, _) in &threads {
+                recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+            }
+            tx.commit().await.map_err(db)?;
+            self.store.announce().await;
+            return Err(reason);
+        }
+        Ok(())
+    }
+
+    async fn mailbox_map(
+        &self,
+        threads: &[(String, String, Vec<MessageRecord>)],
+    ) -> Result<HashMap<String, MailboxRecord>, Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        let accounts: HashSet<&String> = threads.iter().map(|(_, a, _)| a).collect();
+        let mut map = HashMap::new();
+        for a in accounts {
+            for m in list_mailboxes(&mut conn, a).await.map_err(db)? {
+                map.insert(m.id.clone(), m);
+            }
+        }
+        Ok(map)
+    }
+
+    async fn move_threads(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        kind: Kind,
+    ) -> Result<(), Failure> {
+        let threads = self.load_threads(user_id, thread_ids).await?;
+        let threads = self
+            .refresh_pending(s, user_id, thread_ids, threads)
+            .await?;
+        let mailboxes = self.mailbox_map(&threads).await?;
+
+        let mut steps: Vec<Step> = Vec::new();
+        for (_, account_id, msgs) in &threads {
+            let target = {
+                let of_account = mailboxes.values().filter(|m| &m.account_id == account_id);
+                let found = match &kind {
+                    Kind::Done => of_account.clone().find(|m| m.role == MailboxRole::Archive),
+                    Kind::Undone => of_account.clone().find(|m| m.role == MailboxRole::Inbox),
+                    Kind::Trash => of_account.clone().find(|m| m.role == MailboxRole::Trash),
+                    Kind::Spam => of_account.clone().find(|m| m.role == MailboxRole::Spam),
+                    Kind::To(id) => of_account.clone().find(|m| &m.id == id),
+                };
+                found.cloned().ok_or_else(|| match &kind {
+                    Kind::Done => "this account has no Archive folder".to_owned(),
+                    Kind::Undone => "this account has no Inbox".to_owned(),
+                    Kind::Trash => "this account has no Trash folder".to_owned(),
+                    Kind::Spam => "this account has no Spam folder".to_owned(),
+                    Kind::To(_) => "destination folder not found".to_owned(),
+                })?
+            };
+            for m in msgs {
+                for p in &m.placements {
+                    let Some(from) = mailboxes.get(&p.mailbox_id) else {
+                        continue;
+                    };
+                    if from.id == target.id {
+                        continue;
+                    }
+                    let take = match &kind {
+                        Kind::Done => from.role == MailboxRole::Inbox,
+                        Kind::Undone => from.role == MailboxRole::Archive,
+                        Kind::Trash => !matches!(
+                            from.role,
+                            MailboxRole::Trash | MailboxRole::Sent | MailboxRole::Drafts
+                        ),
+                        Kind::Spam => !matches!(
+                            from.role,
+                            MailboxRole::Spam | MailboxRole::Sent | MailboxRole::Drafts
+                        ),
+                        Kind::To(_) => true,
+                    };
+                    if take {
+                        steps.push(Step {
+                            message_id: m.id.clone(),
+                            from: from.clone(),
+                            from_remote_id: p.remote_id.clone(),
+                            to: target.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        if steps.is_empty() {
+            return Ok(());
+        }
+
+        // Local first: the thread leaves its old view immediately.
+        let touched: Vec<String> = threads.iter().map(|(t, _, _)| t.clone()).collect();
+        {
+            let mut tx = self.store.begin().await.map_err(db)?;
+            for st in &steps {
+                move_placement(&mut tx, user_id, &st.message_id, &st.from.id, &st.to.id)
+                    .await
+                    .map_err(db)?;
+            }
+            for t in &touched {
+                recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+            }
+            tx.commit().await.map_err(db)?;
+            self.store.announce().await;
+        }
+
+        // Then the provider. Steps without a remote id were never synced; nothing to tell it.
+        let mut failure: Option<(usize, Failure)> = None;
+        for (idx, st) in steps.iter().enumerate() {
+            let Some(rid) = &st.from_remote_id else {
+                continue;
+            };
+            let account = match self.account(&st.from.account_id).await {
+                Ok(a) => a,
+                Err(f) => {
+                    failure = Some((idx, f));
+                    break;
+                }
+            };
+            let op = ProviderOp::Move {
+                from: st.from.remote_id.clone(),
+                to: st.to.remote_id.clone(),
+                remote_id: rid.clone(),
+            };
+            let result = match s.adapter(&account).await {
+                Ok(a) => a.apply(&op).await.map(|_| ()).map_err(|e| e.to_string()),
+                Err(f) => Err(f),
+            };
+            if let Err(reason) = result {
+                failure = Some((idx, reason));
+                break;
+            }
+        }
+        if let Some((first_failed, reason)) = failure {
+            let mut tx = self.store.begin().await.map_err(db)?;
+            for st in &steps[first_failed..] {
+                restore_placement(
+                    &mut tx,
+                    user_id,
+                    &st.message_id,
+                    &st.from.id,
+                    st.from_remote_id.as_deref(),
+                    &st.to.id,
+                )
+                .await
+                .map_err(db)?;
+            }
+            for t in &touched {
+                recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
+            }
+            tx.commit().await.map_err(db)?;
+            self.store.announce().await;
+            let moved = first_failed;
+            return Err(if moved > 0 {
+                format!("{reason} ({moved} of {} messages were moved)", steps.len())
+            } else {
+                reason
+            });
+        }
+        Ok(())
+    }
+
+    async fn save_draft(&self, user_id: &str, draft: &Draft) -> Result<(), Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        let identity = get_identity(&mut conn, draft.identity_id.as_str())
+            .await
+            .map_err(db)?
+            .ok_or_else(|| "unknown sender identity".to_owned())?;
+        let account = get_account(&mut conn, identity.account_id.as_str())
+            .await
+            .map_err(db)?
+            .filter(|a| a.user_id == user_id)
+            .ok_or_else(|| "unknown sender identity".to_owned())?;
+        drop(conn);
+        let mut tx = self.store.begin().await.map_err(db)?;
+        upsert_draft(
+            &mut tx,
+            &DraftRecord {
+                user_id: user_id.to_owned(),
+                account_id: account.id,
+                draft: draft.clone(),
+                updated_at: now_ms(),
+            },
+        )
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    async fn send(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        draft_id: &str,
+    ) -> Result<(), Failure> {
+        let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        let rec = get_draft(&mut conn, draft_id)
+            .await
+            .map_err(db)?
+            .filter(|d| d.user_id == user_id)
+            .ok_or_else(|| "draft not found".to_owned())?;
+        let d = &rec.draft;
+        let identity = get_identity(&mut conn, d.identity_id.as_str())
+            .await
+            .map_err(db)?
+            .ok_or_else(|| "unknown sender identity".to_owned())?;
+        let account = get_account(&mut conn, &rec.account_id)
+            .await
+            .map_err(db)?
+            .ok_or_else(|| "account not found".to_owned())?;
+        // Threading headers of the message being answered.
+        let (in_reply_to, references): (Option<String>, Vec<String>) = match &d.in_reply_to {
+            Some(mid) => match get_message(&mut conn, mid.as_str()).await.map_err(db)? {
+                Some(m) => {
+                    let mut refs = m.headers.references.clone();
+                    if let Some(id) = &m.headers.message_id {
+                        if !refs.contains(id) {
+                            refs.push(id.clone());
+                        }
+                    }
+                    (m.headers.message_id.clone(), refs)
+                }
+                None => (None, Vec::new()),
+            },
+            None => (None, Vec::new()),
+        };
+        let sent_mailbox = list_mailboxes(&mut conn, &account.id)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .find(|m| m.role == MailboxRole::Sent);
+        drop(conn);
+
+        let from = Address {
+            name: Some(identity.name.clone()).filter(|n| !n.trim().is_empty()),
+            email: identity.email.clone(),
+        };
+        let domain = identity.email.rsplit('@').next().unwrap_or("localhost");
+        let message_id = format!("{}@{domain}", new_id());
+        let raw = build(&OutgoingMessage {
+            message_id: &message_id,
+            date: now_ms() / 1000,
+            from: &from,
+            to: &d.to,
+            cc: &d.cc,
+            bcc: &d.bcc,
+            subject: &d.subject,
+            body_html: &d.body_html,
+            body_text: &d.body_text,
+            in_reply_to: in_reply_to.as_deref(),
+            references: &references,
+            attachments: &[],
+        })
+        .map_err(|e| e.to_string())?;
+
+        let adapter = s.adapter(&account).await?;
+        let outcome = adapter
+            .send(
+                &raw,
+                &IdentityInfo {
+                    email: identity.email.clone(),
+                    name: identity.name.clone(),
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if !outcome.saved_to_sent {
+            if let Some(sent) = sent_mailbox {
+                // Best effort: the mail is out; a missing copy in Sent must not fail the send.
+                if let Err(e) = adapter
+                    .apply(&ProviderOp::Append {
+                        mailbox: sent.remote_id,
+                        raw: raw.clone(),
+                        seen: true,
+                        draft: false,
+                    })
+                    .await
+                {
+                    tracing::warn!(account = %account.id, error = %e, "could not store a copy in Sent");
+                }
+            }
+        }
+        let mut tx = self.store.begin().await.map_err(db)?;
+        delete_draft(&mut tx, user_id, draft_id).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+}

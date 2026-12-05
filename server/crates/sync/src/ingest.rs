@@ -10,8 +10,8 @@ use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
-    find_by_remote_id, get_body_refs, get_message, remove_placement, set_body_refs, upsert_message,
-    BodyRefs, MessageRecord, Placement,
+    find_by_remote_id, find_pending_placement, get_body_refs, get_message, remove_placement,
+    set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
 };
 use mael_store::sqlx::SqliteConnection;
 use mael_store::{new_id, Store, StoreError};
@@ -153,8 +153,24 @@ pub async fn apply_delta(
     }
     let mut prepared = Vec::with_capacity(delta.upserts.len());
     for remote in delta.upserts {
-        let id = message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id);
         let parsed = parse(remote.raw.bytes());
+        // A message the user just moved here is already stored (placed without a remote id):
+        // adopt the provider's copy instead of creating a duplicate.
+        let mut id = message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id);
+        if let Some(header_id) = &parsed.headers.message_id {
+            let mut conn = ctx.store.pool().acquire().await?;
+            if find_by_remote_id(&mut conn, &ctx.mailbox_id, &remote.remote_id)
+                .await?
+                .is_none()
+            {
+                if let Some(pending) =
+                    find_pending_placement(&mut conn, &ctx.account_id, &ctx.mailbox_id, header_id)
+                        .await?
+                {
+                    id = pending;
+                }
+            }
+        }
         let body = match &remote.raw {
             RawContent::Full(raw) => Some(
                 put_body_blobs(&ctx.blobs, &id, raw, &parsed)

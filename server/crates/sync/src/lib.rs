@@ -5,6 +5,7 @@ pub mod conformance;
 pub mod engine;
 pub mod fake;
 pub mod ingest;
+pub mod ops;
 pub mod roles;
 pub mod supervisor;
 pub mod threading;

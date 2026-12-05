@@ -590,3 +590,105 @@ pub async fn count_missing_bodies(
     .await?;
     Ok(n as u64)
 }
+
+/// Sets a message's flags. `Unchanged` when they already match.
+pub async fn set_message_flags(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    flags: MessageFlags,
+) -> Result<Upsert> {
+    let res = sqlx::query(
+        "UPDATE message SET seen = ?1, flagged = ?2, draft = ?3, answered = ?4
+         WHERE id = ?5 AND deleted = 0
+           AND (seen IS NOT ?1 OR flagged IS NOT ?2 OR draft IS NOT ?3 OR answered IS NOT ?4)",
+    )
+    .bind(flags.seen)
+    .bind(flags.flagged)
+    .bind(flags.draft)
+    .bind(flags.answered)
+    .bind(message_id)
+    .execute(&mut *conn)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Ok(Upsert::Unchanged);
+    }
+    touch(conn, "message", "message", user_id, message_id, false).await?;
+    Ok(Upsert::Updated)
+}
+
+/// Moves a message's placement from one mailbox to another, optimistically. The new placement
+/// has no remote id until the next sync of the destination adopts the provider's copy.
+pub async fn move_placement(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    from_mailbox: &str,
+    to_mailbox: &str,
+) -> Result<()> {
+    sqlx::query("DELETE FROM message_mailbox WHERE message_id = ?1 AND mailbox_id = ?2")
+        .bind(message_id)
+        .bind(from_mailbox)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO message_mailbox (message_id, mailbox_id, user_id, remote_id)
+         VALUES (?1, ?2, ?3, NULL) ON CONFLICT(message_id, mailbox_id) DO NOTHING",
+    )
+    .bind(message_id)
+    .bind(to_mailbox)
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    touch(conn, "message", "message", user_id, message_id, false).await?;
+    Ok(())
+}
+
+/// Undoes [`move_placement`] after the provider refused the move.
+pub async fn restore_placement(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    from_mailbox: &str,
+    from_remote_id: Option<&str>,
+    to_mailbox: &str,
+) -> Result<()> {
+    sqlx::query("DELETE FROM message_mailbox WHERE message_id = ?1 AND mailbox_id = ?2")
+        .bind(message_id)
+        .bind(to_mailbox)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO message_mailbox (message_id, mailbox_id, user_id, remote_id)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(message_id, mailbox_id) DO UPDATE SET remote_id = excluded.remote_id",
+    )
+    .bind(message_id)
+    .bind(from_mailbox)
+    .bind(user_id)
+    .bind(from_remote_id)
+    .execute(&mut *conn)
+    .await?;
+    touch(conn, "message", "message", user_id, message_id, false).await?;
+    Ok(())
+}
+
+/// A message placed optimistically in `mailbox_id` (no remote id yet) whose `Message-ID` header
+/// is `header_id`: the provider's copy that a sync just found.
+pub async fn find_pending_placement(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    mailbox_id: &str,
+    header_id: &str,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM message m JOIN message_mailbox mm ON mm.message_id = m.id
+         WHERE m.account_id = ?1 AND mm.mailbox_id = ?2 AND mm.remote_id IS NULL
+           AND m.msgid_header = ?3 AND m.deleted = 0 LIMIT 1",
+    )
+    .bind(account_id)
+    .bind(mailbox_id)
+    .bind(header_id)
+    .fetch_optional(conn)
+    .await?)
+}

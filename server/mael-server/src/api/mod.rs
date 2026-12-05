@@ -4,6 +4,7 @@ mod accounts;
 mod auth;
 mod error;
 mod health;
+mod ops;
 
 pub use auth::require_auth;
 pub use error::ApiError;
@@ -40,6 +41,7 @@ pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .merge(auth::protected_routes())
         .merge(accounts::routes())
+        .merge(ops::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

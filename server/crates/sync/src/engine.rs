@@ -79,6 +79,56 @@ impl KnownState for StoreKnown {
     }
 }
 
+/// Syncs one mailbox (initial or incremental, resyncing from scratch when the provider
+/// invalidates the cursor). Returns the number of messages changed and removed.
+pub async fn sync_mailbox(
+    adapter: &mut dyn ProviderAdapter,
+    store: &Store,
+    blobs: &BlobStore,
+    account: &AccountRecord,
+    policy: &SyncPolicy,
+    rm: &RemoteMailbox,
+    lm: &MailboxRecord,
+) -> Result<(usize, usize), SyncError> {
+    let ctx = IngestCtx {
+        store: store.clone(),
+        blobs: blobs.clone(),
+        user_id: account.user_id.clone(),
+        account_id: account.id.clone(),
+        mailbox_id: lm.id.clone(),
+    };
+    let known = StoreKnown {
+        store: store.clone(),
+        mailbox_id: lm.id.clone(),
+    };
+    let mut sink = IngestSink::new(ctx);
+    let mut cursor = lm.cursor.clone();
+    let new_cursor = loop {
+        let attempt = match &cursor {
+            Some(c) => adapter.incremental_sync(rm, c, &known, &mut sink).await,
+            None => adapter.initial_sync(rm, policy, &mut sink).await,
+        };
+        match attempt {
+            Err(ProviderError::CursorInvalid) if cursor.is_some() => {
+                tracing::info!(mailbox = %rm.name, "cursor invalid, resyncing mailbox from scratch");
+                clear_mailbox(store, &account.user_id, &lm.id).await?;
+                set_mailbox_cursor(&mut *store.pool().acquire().await?, &lm.id, None).await?;
+                cursor = None;
+            }
+            other => break other?,
+        }
+    };
+    // Persist the cursor only after every batch was applied, so a failed pass is retried in full.
+    set_mailbox_cursor(
+        &mut *store.pool().acquire().await?,
+        &lm.id,
+        Some(&new_cursor),
+    )
+    .await?;
+    refresh_mailbox_counts(store, &lm.id).await?;
+    Ok((sink.changed, sink.removed))
+}
+
 /// Syncs mailbox list, every mailbox, and a batch of bodies.
 pub async fn sync_account(
     adapter: &mut dyn ProviderAdapter,
@@ -96,44 +146,10 @@ pub async fn sync_account(
         let Some(lm) = local.get(&rm.remote_id) else {
             continue;
         };
-        let ctx = IngestCtx {
-            store: store.clone(),
-            blobs: blobs.clone(),
-            user_id: account.user_id.clone(),
-            account_id: account.id.clone(),
-            mailbox_id: lm.id.clone(),
-        };
-        let known = StoreKnown {
-            store: store.clone(),
-            mailbox_id: lm.id.clone(),
-        };
-        let mut sink = IngestSink::new(ctx);
-        let mut cursor = lm.cursor.clone();
-        let new_cursor = loop {
-            let attempt = match &cursor {
-                Some(c) => adapter.incremental_sync(rm, c, &known, &mut sink).await,
-                None => adapter.initial_sync(rm, policy, &mut sink).await,
-            };
-            match attempt {
-                Err(ProviderError::CursorInvalid) if cursor.is_some() => {
-                    tracing::info!(mailbox = %rm.name, "cursor invalid, resyncing mailbox from scratch");
-                    clear_mailbox(store, &account.user_id, &lm.id).await?;
-                    set_mailbox_cursor(&mut *store.pool().acquire().await?, &lm.id, None).await?;
-                    cursor = None;
-                }
-                other => break other?,
-            }
-        };
-        // Persist the cursor only after every batch was applied, so a failed pass is retried in full.
-        set_mailbox_cursor(
-            &mut *store.pool().acquire().await?,
-            &lm.id,
-            Some(&new_cursor),
-        )
-        .await?;
-        report.changed += sink.changed;
-        report.removed += sink.removed;
-        refresh_mailbox_counts(store, &lm.id).await?;
+        let (changed, removed) =
+            sync_mailbox(adapter, store, blobs, account, policy, rm, lm).await?;
+        report.changed += changed;
+        report.removed += removed;
     }
 
     // Background bodies, newest first.

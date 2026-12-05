@@ -238,6 +238,15 @@ pub async fn upsert_identity(
     })
 }
 
+/// Loads one live identity with the account it belongs to.
+pub async fn get_identity(conn: &mut SqliteConnection, id: &str) -> Result<Option<Identity>> {
+    let row = sqlx::query("SELECT * FROM identity WHERE id = ?1 AND deleted = 0")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
+    Ok(row.as_ref().map(identity_from_row))
+}
+
 /// Lists the live identities of an account.
 pub async fn list_identities(
     conn: &mut SqliteConnection,
