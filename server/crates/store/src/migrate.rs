@@ -8,6 +8,10 @@ use crate::{Result, StoreError};
 const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("../migrations/0001_init.sql")),
     ("0002_auth", include_str!("../migrations/0002_auth.sql")),
+    (
+        "0003_threading",
+        include_str!("../migrations/0003_threading.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
