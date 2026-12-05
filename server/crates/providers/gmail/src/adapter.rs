@@ -1,0 +1,803 @@
+//! [`GmailAdapter`]: the Gmail API behind the provider interface.
+//!
+//! Mapping (PLAN §4.1): every Gmail label that behaves like a folder becomes a mailbox
+//! (`INBOX`, `SENT`, `DRAFT`, `TRASH`, `SPAM`, user labels). Gmail has no archive folder, so a
+//! virtual mailbox `ALL_MAIL` stands for it: a message in All Mail but not in the Inbox is
+//! "Done". Moving mail is label arithmetic; one Gmail message keeps one id in every mailbox.
+//! The cursor of a mailbox is a Gmail `historyId`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use futures_util::stream::{self, StreamExt};
+use mael_proto::{MailboxRole, MessageFlags};
+use mael_sync::adapter::*;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::api::{Client, Cost};
+
+/// Remote id of the virtual "All Mail" mailbox (Gmail has no such label).
+pub const ALL_MAIL: &str = "ALL_MAIL";
+
+/// Headers requested for envelope sync, in the casing Mael hands to the parser.
+const HEADERS: &[&str] = &[
+    "From",
+    "To",
+    "Cc",
+    "Bcc",
+    "Reply-To",
+    "Subject",
+    "Date",
+    "Message-ID",
+    "In-Reply-To",
+    "References",
+    "List-Unsubscribe",
+    "List-Id",
+    "Precedence",
+    "Auto-Submitted",
+    "Content-Type",
+];
+
+/// Labels Gmail uses to mark its tabs; they feed the Smart Inbox categorizer.
+const BULK_LABELS: &[&str] = &[
+    "CATEGORY_UPDATES",
+    "CATEGORY_PROMOTIONS",
+    "CATEGORY_SOCIAL",
+    "CATEGORY_FORUMS",
+];
+
+/// Labels that are flags or tabs, never mailboxes.
+const NOT_MAILBOXES: &[&str] = &[
+    "UNREAD",
+    "STARRED",
+    "IMPORTANT",
+    "CHAT",
+    "SCHEDULED",
+    "CATEGORY_PERSONAL",
+    "CATEGORY_SOCIAL",
+    "CATEGORY_PROMOTIONS",
+    "CATEGORY_UPDATES",
+    "CATEGORY_FORUMS",
+];
+
+/// How often to poll for changes (the issue's 35 s budget leaves room for the sync itself).
+const POLL: Duration = Duration::from_secs(30);
+
+/// How many metadata requests run at once.
+const FETCH_PARALLEL: usize = 8;
+
+/// Messages kept for a short while so a message that sits in several labels is fetched once.
+const CACHE_TTL: Duration = Duration::from_secs(120);
+const CACHE_MAX: usize = 4000;
+
+#[derive(Deserialize)]
+struct Profile {
+    #[serde(rename = "historyId")]
+    history_id: String,
+}
+
+#[derive(Deserialize)]
+struct LabelList {
+    #[serde(default)]
+    labels: Vec<Label>,
+}
+
+#[derive(Deserialize)]
+struct Label {
+    id: String,
+    name: String,
+    #[serde(rename = "type", default)]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct IdList {
+    #[serde(default)]
+    messages: Vec<IdRef>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+struct IdRef {
+    id: String,
+    #[serde(rename = "labelIds", default)]
+    label_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    name: String,
+    value: String,
+}
+
+#[derive(Deserialize, Default)]
+struct Payload {
+    #[serde(rename = "mimeType")]
+    mime_type: Option<String>,
+    #[serde(default)]
+    headers: Vec<Header>,
+}
+
+#[derive(Deserialize)]
+struct GMessage {
+    id: String,
+    #[serde(rename = "labelIds", default)]
+    label_ids: Vec<String>,
+    #[serde(rename = "internalDate")]
+    internal_date: Option<String>,
+    #[serde(rename = "sizeEstimate", default)]
+    size: u64,
+    #[serde(default)]
+    payload: Payload,
+    raw: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct HistoryPage {
+    #[serde(default)]
+    history: Vec<HistoryRecord>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
+    #[serde(rename = "historyId")]
+    history_id: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct HistoryRecord {
+    #[serde(rename = "messagesAdded", default)]
+    added: Vec<Wrapped>,
+    #[serde(rename = "messagesDeleted", default)]
+    deleted: Vec<Wrapped>,
+    #[serde(rename = "labelsAdded", default)]
+    labels_added: Vec<LabelChange>,
+    #[serde(rename = "labelsRemoved", default)]
+    labels_removed: Vec<LabelChange>,
+}
+
+#[derive(Deserialize)]
+struct Wrapped {
+    message: IdRef,
+}
+
+#[derive(Deserialize)]
+struct LabelChange {
+    message: IdRef,
+    #[serde(rename = "labelIds", default)]
+    changed: Vec<String>,
+}
+
+/// Everything Mael keeps of a Gmail message while syncing.
+#[derive(Clone)]
+struct Meta {
+    labels: Vec<String>,
+    remote: RemoteMessage,
+}
+
+/// The Gmail adapter.
+pub struct GmailAdapter {
+    client: Client,
+    cache: HashMap<String, (Instant, Option<Meta>)>,
+}
+
+impl GmailAdapter {
+    /// Wraps an API client.
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            cache: HashMap::new(),
+        }
+    }
+
+    async fn history_id(&self) -> ProviderResult<String> {
+        let p: Profile = self.client.get("/profile", &[], Cost::Light).await?;
+        Ok(p.history_id)
+    }
+
+    fn evict(&mut self) {
+        let now = Instant::now();
+        self.cache
+            .retain(|_, (t, _)| now.duration_since(*t) < CACHE_TTL);
+        if self.cache.len() > CACHE_MAX {
+            self.cache.clear();
+        }
+    }
+
+    /// Current metadata of messages, from the cache or the API. `None` marks a message that no
+    /// longer exists.
+    async fn metas(
+        &mut self,
+        ids: &[String],
+        use_cache: bool,
+    ) -> ProviderResult<Vec<(String, Option<Meta>)>> {
+        self.evict();
+        let mut out: Vec<(String, Option<Meta>)> = Vec::with_capacity(ids.len());
+        let mut missing = Vec::new();
+        for id in ids {
+            // Only the first sync may reuse an earlier answer: after a change notice the cached
+            // copy is exactly what is out of date.
+            match self.cache.get(id).filter(|_| use_cache) {
+                Some((_, m)) => out.push((id.clone(), m.clone())),
+                None => missing.push(id.clone()),
+            }
+        }
+        let client = &self.client;
+        let fetched: Vec<(String, ProviderResult<Option<Meta>>)> = stream::iter(missing)
+            .map(|id| async move {
+                let r = fetch_meta(client, &id).await;
+                (id, r)
+            })
+            .buffered(FETCH_PARALLEL)
+            .collect()
+            .await;
+        for (id, r) in fetched {
+            let m = r?;
+            self.cache.insert(id.clone(), (Instant::now(), m.clone()));
+            out.push((id, m));
+        }
+        Ok(out)
+    }
+}
+
+async fn fetch_meta(client: &Client, id: &str) -> ProviderResult<Option<Meta>> {
+    let mut query: Vec<(&str, String)> = vec![("format", "metadata".into())];
+    query.extend(HEADERS.iter().map(|h| ("metadataHeaders", (*h).to_owned())));
+    match client
+        .get::<GMessage>(&format!("/messages/{id}"), &query, Cost::Normal)
+        .await
+    {
+        Ok(m) => Ok(Some(to_meta(m))),
+        Err(ProviderError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn canonical(name: &str) -> Option<&'static str> {
+    HEADERS
+        .iter()
+        .find(|h| h.eq_ignore_ascii_case(name))
+        .copied()
+}
+
+fn to_meta(m: GMessage) -> Meta {
+    let mut block = String::new();
+    let mut have_precedence = false;
+    let mut have_content_type = false;
+    for h in &m.payload.headers {
+        let Some(name) = canonical(&h.name) else {
+            continue;
+        };
+        have_precedence |= name == "Precedence";
+        have_content_type |= name == "Content-Type";
+        let value: String = h
+            .value
+            .chars()
+            .map(|c| if c == '\r' || c == '\n' { ' ' } else { c })
+            .collect();
+        block.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !have_content_type {
+        if let Some(ct) = &m.payload.mime_type {
+            block.push_str(&format!("Content-Type: {ct}\r\n"));
+        }
+    }
+    // Gmail's own tabs are the best bulk signal there is; the categorizer reads `Precedence`.
+    if !have_precedence
+        && m.label_ids
+            .iter()
+            .any(|l| BULK_LABELS.contains(&l.as_str()))
+    {
+        block.push_str("Precedence: bulk\r\n");
+    }
+    block.push_str("\r\n");
+    let has = |l: &str| m.label_ids.iter().any(|x| x == l);
+    let flags = MessageFlags {
+        seen: !has("UNREAD"),
+        flagged: has("STARRED"),
+        draft: has("DRAFT"),
+        answered: false,
+    };
+    Meta {
+        remote: RemoteMessage {
+            remote_id: m.id,
+            flags,
+            internal_date: m.internal_date.and_then(|d| d.parse().ok()).unwrap_or(0),
+            size: m.size,
+            raw: RawContent::Headers(block.into_bytes()),
+        },
+        labels: m.label_ids,
+    }
+}
+
+/// Whether a message belongs to a mailbox.
+fn member(labels: &[String], mailbox: &str) -> bool {
+    let has = |l: &str| labels.iter().any(|x| x == l);
+    if mailbox == ALL_MAIL {
+        // Everything that is not deleted, spam or something you wrote.
+        return !(has("TRASH") || has("SPAM") || has("SENT") || has("DRAFT"));
+    }
+    has(mailbox)
+}
+
+fn parse_cursor(c: &str) -> ProviderResult<u64> {
+    c.parse::<u64>().map_err(|_| ProviderError::CursorInvalid)
+}
+
+fn decode_raw(raw: &str) -> ProviderResult<Vec<u8>> {
+    URL_SAFE_NO_PAD
+        .decode(raw.trim_end_matches('='))
+        .map_err(|_| ProviderError::Protocol("message body is not valid base64".into()))
+}
+
+fn real_label(mailbox: &str) -> Option<&str> {
+    (mailbox != ALL_MAIL).then_some(mailbox)
+}
+
+#[async_trait]
+impl ProviderAdapter for GmailAdapter {
+    async fn connect(&mut self) -> ProviderResult<Capabilities> {
+        self.client.check_token().await?;
+        // A cheap call that proves the token carries the Gmail scope.
+        self.history_id().await?;
+        Ok(Capabilities {
+            push: false,
+            native_move: true,
+        })
+    }
+
+    async fn list_mailboxes(&mut self) -> ProviderResult<Vec<RemoteMailbox>> {
+        let list: LabelList = self.client.get("/labels", &[], Cost::Normal).await?;
+        let system = [
+            ("INBOX", "Inbox", MailboxRole::Inbox),
+            ("SENT", "Sent", MailboxRole::Sent),
+            ("DRAFT", "Drafts", MailboxRole::Drafts),
+        ];
+        let mut out = Vec::new();
+        for (id, name, role) in system {
+            if list.labels.iter().any(|l| l.id == id) {
+                out.push(RemoteMailbox {
+                    remote_id: id.into(),
+                    name: name.into(),
+                    role_hint: Some(role),
+                    parent: None,
+                    selectable: true,
+                });
+            }
+        }
+        let user: Vec<&Label> = list
+            .labels
+            .iter()
+            .filter(|l| l.kind == "user" && !NOT_MAILBOXES.contains(&l.id.as_str()))
+            .collect();
+        let by_name: HashMap<&str, &str> = user
+            .iter()
+            .map(|l| (l.name.as_str(), l.id.as_str()))
+            .collect();
+        for l in &user {
+            // "Clients/Acme" is the child of the label "Clients".
+            let (parent, short) = match l.name.rsplit_once('/') {
+                Some((p, s)) => (by_name.get(p).map(|id| (*id).to_owned()), s),
+                None => (None, l.name.as_str()),
+            };
+            out.push(RemoteMailbox {
+                remote_id: l.id.clone(),
+                name: short.to_owned(),
+                role_hint: Some(MailboxRole::Custom),
+                parent,
+                selectable: true,
+            });
+        }
+        for (id, name, role) in [
+            ("TRASH", "Trash", MailboxRole::Trash),
+            ("SPAM", "Spam", MailboxRole::Spam),
+        ] {
+            if list.labels.iter().any(|l| l.id == id) {
+                out.push(RemoteMailbox {
+                    remote_id: id.into(),
+                    name: name.into(),
+                    role_hint: Some(role),
+                    parent: None,
+                    selectable: true,
+                });
+            }
+        }
+        out.push(RemoteMailbox {
+            remote_id: ALL_MAIL.into(),
+            name: "All Mail".into(),
+            role_hint: Some(MailboxRole::Archive),
+            parent: None,
+            selectable: true,
+        });
+        Ok(out)
+    }
+
+    async fn initial_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        policy: &SyncPolicy,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String> {
+        // Taken before listing: anything that changes while we list shows up in the history.
+        let cursor = self.history_id().await?;
+        let mut page_token: Option<String> = None;
+        let mut pending: Vec<String> = Vec::new();
+        loop {
+            let mut q: Vec<(&str, String)> = vec![("maxResults", "500".into())];
+            if let Some(l) = real_label(&mailbox.remote_id) {
+                q.push(("labelIds", l.to_owned()));
+                if l == "TRASH" || l == "SPAM" {
+                    q.push(("includeSpamTrash", "true".into()));
+                }
+            }
+            if let Some(t) = &page_token {
+                q.push(("pageToken", t.clone()));
+            }
+            let page: IdList = self.client.get("/messages", &q, Cost::Normal).await?;
+            pending.extend(page.messages.into_iter().map(|m| m.id));
+            page_token = page.next;
+            let last = page_token.is_none();
+            while pending.len() >= policy.batch_size || (last && !pending.is_empty()) {
+                let take = pending.len().min(policy.batch_size.max(1));
+                let ids: Vec<String> = pending.drain(..take).collect();
+                let mut upserts = Vec::new();
+                for (_, m) in self.metas(&ids, true).await? {
+                    if let Some(m) = m {
+                        if member(&m.labels, &mailbox.remote_id) {
+                            upserts.push(m.remote);
+                        }
+                    }
+                }
+                if !upserts.is_empty() {
+                    sink.deliver(MailboxDelta {
+                        upserts,
+                        removed: vec![],
+                    })
+                    .await?;
+                }
+            }
+            if last {
+                break;
+            }
+        }
+        Ok(cursor)
+    }
+
+    async fn incremental_sync(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        cursor: &str,
+        _known: &dyn KnownState,
+        sink: &mut dyn DeltaSink,
+    ) -> ProviderResult<String> {
+        parse_cursor(cursor)?;
+        let mut candidates: BTreeSet<String> = BTreeSet::new();
+        let mut deleted: BTreeSet<String> = BTreeSet::new();
+        let mut newest = cursor.to_owned();
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut q: Vec<(&str, String)> = vec![
+                ("startHistoryId", cursor.to_owned()),
+                ("maxResults", "500".into()),
+                ("historyTypes", "messageAdded".into()),
+                ("historyTypes", "messageDeleted".into()),
+                ("historyTypes", "labelAdded".into()),
+                ("historyTypes", "labelRemoved".into()),
+            ];
+            if let Some(t) = &page_token {
+                q.push(("pageToken", t.clone()));
+            }
+            let page: HistoryPage = match self.client.get("/history", &q, Cost::Light).await {
+                Ok(p) => p,
+                // Gmail answers 404 once the start id is older than its history window.
+                Err(ProviderError::NotFound(_)) => return Err(ProviderError::CursorInvalid),
+                Err(e) => return Err(e),
+            };
+            let relevant = |labels: &[String], changed: &[String]| {
+                mailbox.remote_id == ALL_MAIL
+                    || labels
+                        .iter()
+                        .chain(changed)
+                        .any(|l| *l == mailbox.remote_id)
+            };
+            for rec in &page.history {
+                for w in &rec.added {
+                    if relevant(&w.message.label_ids, &[]) {
+                        candidates.insert(w.message.id.clone());
+                    }
+                }
+                for c in rec.labels_added.iter().chain(&rec.labels_removed) {
+                    if relevant(&c.message.label_ids, &c.changed) {
+                        candidates.insert(c.message.id.clone());
+                    }
+                }
+                for w in &rec.deleted {
+                    deleted.insert(w.message.id.clone());
+                }
+            }
+            if let Some(h) = page.history_id {
+                newest = h;
+            }
+            page_token = page.next;
+            if page_token.is_none() {
+                break;
+            }
+        }
+        for d in &deleted {
+            candidates.remove(d);
+        }
+        let ids: Vec<String> = candidates.into_iter().collect();
+        let mut upserts = Vec::new();
+        let mut removed: Vec<String> = deleted.into_iter().collect();
+        for chunk in ids.chunks(100) {
+            for (id, m) in self.metas(chunk, false).await? {
+                match m {
+                    Some(m) if member(&m.labels, &mailbox.remote_id) => upserts.push(m.remote),
+                    // Left this label, or deleted since the history entry.
+                    _ => removed.push(id),
+                }
+            }
+        }
+        if !upserts.is_empty() || !removed.is_empty() {
+            sink.deliver(MailboxDelta { upserts, removed }).await?;
+        }
+        // Never move the cursor backwards.
+        Ok(match (parse_cursor(&newest), parse_cursor(cursor)) {
+            (Ok(n), Ok(c)) if n >= c => newest,
+            _ => cursor.to_owned(),
+        })
+    }
+
+    async fn fetch_body(
+        &mut self,
+        _mailbox: &RemoteMailbox,
+        remote_id: &str,
+    ) -> ProviderResult<Vec<u8>> {
+        let m: GMessage = self
+            .client
+            .get(
+                &format!("/messages/{remote_id}"),
+                &[("format", "raw".to_owned())],
+                Cost::Normal,
+            )
+            .await?;
+        decode_raw(
+            m.raw
+                .as_deref()
+                .ok_or_else(|| ProviderError::Protocol("no raw body".into()))?,
+        )
+    }
+
+    async fn apply(&mut self, op: &ProviderOp) -> ProviderResult<ApplyOutcome> {
+        match op {
+            ProviderOp::SetFlags {
+                remote_id,
+                seen,
+                flagged,
+                ..
+            } => {
+                let mut add: Vec<&str> = vec![];
+                let mut remove: Vec<&str> = vec![];
+                match seen {
+                    Some(true) => remove.push("UNREAD"),
+                    Some(false) => add.push("UNREAD"),
+                    None => {}
+                }
+                match flagged {
+                    Some(true) => add.push("STARRED"),
+                    Some(false) => remove.push("STARRED"),
+                    None => {}
+                }
+                self.modify(remote_id, &add, &remove).await?;
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Move {
+                from,
+                to,
+                remote_id,
+            } => {
+                if to == "TRASH" {
+                    self.client
+                        .post::<serde_json::Value>(
+                            &format!("/messages/{remote_id}/trash"),
+                            &json!({}),
+                            Cost::Normal,
+                        )
+                        .await?;
+                    return Ok(ApplyOutcome::default());
+                }
+                if from == "TRASH" {
+                    self.client
+                        .post::<serde_json::Value>(
+                            &format!("/messages/{remote_id}/untrash"),
+                            &json!({}),
+                            Cost::Normal,
+                        )
+                        .await?;
+                }
+                let add: Vec<&str> = real_label(to).into_iter().collect();
+                let remove: Vec<&str> = real_label(from)
+                    .filter(|f| *f != "TRASH" && Some(*f) != real_label(to))
+                    .into_iter()
+                    .collect();
+                if !add.is_empty() || !remove.is_empty() {
+                    self.modify(remote_id, &add, &remove).await?;
+                }
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Copy { to, remote_id, .. } => {
+                if let Some(l) = real_label(to) {
+                    self.modify(remote_id, &[l], &[]).await?;
+                }
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Delete { mailbox, remote_id } => {
+                match mailbox.as_str() {
+                    // Deleting from the trash is the permanent delete.
+                    "TRASH" => {
+                        self.client
+                            .delete(&format!("/messages/{remote_id}"))
+                            .await?
+                    }
+                    // "Remove from All Mail" can only mean trashing it.
+                    ALL_MAIL => {
+                        self.client
+                            .post::<serde_json::Value>(
+                                &format!("/messages/{remote_id}/trash"),
+                                &json!({}),
+                                Cost::Normal,
+                            )
+                            .await?;
+                    }
+                    label => self.modify(remote_id, &[], &[label]).await?,
+                }
+                Ok(ApplyOutcome::default())
+            }
+            ProviderOp::Append {
+                mailbox,
+                raw,
+                seen,
+                draft,
+            } => {
+                let encoded = URL_SAFE_NO_PAD.encode(raw);
+                if *draft {
+                    #[derive(Deserialize)]
+                    struct Created {
+                        message: IdRef,
+                    }
+                    let c: Created = self
+                        .client
+                        .post(
+                            "/drafts",
+                            &json!({"message": {"raw": encoded}}),
+                            Cost::Normal,
+                        )
+                        .await?;
+                    return Ok(ApplyOutcome {
+                        new_remote_id: Some(c.message.id),
+                    });
+                }
+                let mut labels: Vec<&str> = real_label(mailbox).into_iter().collect();
+                if !*seen {
+                    labels.push("UNREAD");
+                }
+                let m: IdRef = self
+                    .client
+                    .post(
+                        "/messages",
+                        &json!({"raw": encoded, "labelIds": labels}),
+                        Cost::Normal,
+                    )
+                    .await?;
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(m.id),
+                })
+            }
+        }
+    }
+
+    async fn send(&mut self, mime: &[u8], _identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
+        let _: serde_json::Value = self.client.upload_message("/messages/send", mime).await?;
+        // Gmail files the sent message under Sent itself.
+        Ok(SendOutcome {
+            saved_to_sent: true,
+        })
+    }
+
+    async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
+        tokio::time::sleep(timeout.min(POLL)).await;
+        Ok(true)
+    }
+}
+
+impl GmailAdapter {
+    async fn modify(&mut self, id: &str, add: &[&str], remove: &[&str]) -> ProviderResult<()> {
+        let _: serde_json::Value = self
+            .client
+            .post(
+                &format!("/messages/{id}/modify"),
+                &json!({"addLabelIds": add, "removeLabelIds": remove}),
+                Cost::Normal,
+            )
+            .await?;
+        // The cached copy is stale now.
+        self.cache.remove(id);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(l: &[&str]) -> Vec<String> {
+        l.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn all_mail_excludes_trash_spam_and_own_mail() {
+        assert!(member(&labels(&["INBOX", "UNREAD"]), ALL_MAIL));
+        assert!(member(&labels(&["Label_1"]), ALL_MAIL), "archived mail");
+        assert!(member(&labels(&[]), ALL_MAIL), "archived with no labels");
+        for l in ["TRASH", "SPAM", "SENT", "DRAFT"] {
+            assert!(!member(&labels(&[l]), ALL_MAIL), "{l}");
+        }
+        assert!(member(&labels(&["INBOX"]), "INBOX"));
+        assert!(!member(&labels(&["Label_1"]), "INBOX"));
+    }
+
+    #[test]
+    fn metadata_becomes_a_header_block_with_flags_and_bulk_hint() {
+        let m = to_meta(GMessage {
+            id: "m1".into(),
+            label_ids: labels(&["INBOX", "UNREAD", "STARRED", "CATEGORY_PROMOTIONS"]),
+            internal_date: Some("1733220000000".into()),
+            size: 1234,
+            payload: Payload {
+                mime_type: Some("multipart/mixed".into()),
+                headers: vec![
+                    Header {
+                        name: "message-id".into(),
+                        value: "<a@b>".into(),
+                    },
+                    Header {
+                        name: "Subject".into(),
+                        value: "Hi\r\n there".into(),
+                    },
+                    Header {
+                        name: "X-Evil".into(),
+                        value: "dropped".into(),
+                    },
+                ],
+            },
+            raw: None,
+        });
+        let RawContent::Headers(h) = &m.remote.raw else {
+            panic!()
+        };
+        let text = String::from_utf8(h.clone()).unwrap();
+        assert!(text.contains("Message-ID: <a@b>\r\n"), "{text}");
+        assert!(
+            text.contains("Subject: Hi   there\r\n"),
+            "no header injection: {text}"
+        );
+        assert!(!text.contains("X-Evil"));
+        assert!(text.contains("Content-Type: multipart/mixed\r\n"));
+        assert!(text.contains("Precedence: bulk\r\n"));
+        assert!(text.ends_with("\r\n\r\n"));
+        assert!(!m.remote.flags.seen && m.remote.flags.flagged && !m.remote.flags.draft);
+        assert_eq!(m.remote.internal_date, 1_733_220_000_000);
+    }
+
+    #[test]
+    fn cursors_must_be_numbers() {
+        assert!(parse_cursor("12345").is_ok());
+        assert!(matches!(
+            parse_cursor("not-a-cursor"),
+            Err(ProviderError::CursorInvalid)
+        ));
+    }
+}

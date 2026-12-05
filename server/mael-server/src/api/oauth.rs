@@ -163,7 +163,11 @@ async fn callback(
     match finish(&state, p, code, &pending).await {
         Ok(id) => back(&state, "connected", &id),
         Err(code) => {
-            tracing::warn!(provider = p.slug(), result = code, "oauth sign-in did not complete");
+            tracing::warn!(
+                provider = p.slug(),
+                result = code,
+                "oauth sign-in did not complete"
+            );
             back(&state, "oauth_error", code)
         }
     }
@@ -273,4 +277,3 @@ async fn finish(
     state.supervisor.start(&id);
     Ok(id)
 }
-

@@ -1,13 +1,13 @@
 //! HTTP API, versioned under `/api/v1`.
 
 mod accounts;
-mod oauth;
 mod auth;
 mod changes;
 mod error;
 mod events;
 mod health;
 pub mod img;
+mod oauth;
 mod ops;
 mod threads;
 mod uploads;

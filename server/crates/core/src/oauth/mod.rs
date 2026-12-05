@@ -96,7 +96,9 @@ impl Endpoints {
             microsoft_auth: format!(
                 "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize"
             ),
-            microsoft_token: format!("https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"),
+            microsoft_token: format!(
+                "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+            ),
             microsoft_me: "https://graph.microsoft.com/v1.0/me".into(),
         }
     }
@@ -248,9 +250,9 @@ impl OAuthClient {
         challenge: &str,
         login_hint: Option<&str>,
     ) -> Result<String, OAuthError> {
-        let creds = self
-            .creds(p)
-            .ok_or_else(|| OAuthError::Rejected(format!("{} sign-in is not configured", p.slug())))?;
+        let creds = self.creds(p).ok_or_else(|| {
+            OAuthError::Rejected(format!("{} sign-in is not configured", p.slug()))
+        })?;
         let (base, scopes) = match p {
             OAuthProvider::Google => (&self.endpoints.google_auth, GOOGLE_SCOPES),
             OAuthProvider::Microsoft => (&self.endpoints.microsoft_auth, MICROSOFT_SCOPES),
@@ -311,7 +313,11 @@ impl OAuthClient {
     }
 
     /// Gets a fresh access token from a refresh token.
-    pub async fn refresh(&self, p: OAuthProvider, refresh_token: &str) -> Result<Tokens, OAuthError> {
+    pub async fn refresh(
+        &self,
+        p: OAuthProvider,
+        refresh_token: &str,
+    ) -> Result<Tokens, OAuthError> {
         let creds = self
             .creds(p)
             .ok_or_else(|| OAuthError::Rejected("sign-in is not configured".into()))?;
@@ -374,7 +380,11 @@ impl OAuthClient {
     }
 
     /// Looks up who the access token belongs to.
-    pub async fn profile(&self, p: OAuthProvider, access_token: &str) -> Result<Profile, OAuthError> {
+    pub async fn profile(
+        &self,
+        p: OAuthProvider,
+        access_token: &str,
+    ) -> Result<Profile, OAuthError> {
         let url = match p {
             OAuthProvider::Google => &self.endpoints.google_userinfo,
             OAuthProvider::Microsoft => &self.endpoints.microsoft_me,
@@ -407,9 +417,9 @@ impl OAuthClient {
                 v["displayName"].as_str(),
             ),
         };
-        let email = email
-            .filter(|e| e.contains('@'))
-            .ok_or_else(|| OAuthError::Rejected("the provider did not return an email address".into()))?;
+        let email = email.filter(|e| e.contains('@')).ok_or_else(|| {
+            OAuthError::Rejected("the provider did not return an email address".into())
+        })?;
         Ok(Profile {
             email: email.to_owned(),
             name: name.filter(|n| !n.trim().is_empty()).map(str::to_owned),

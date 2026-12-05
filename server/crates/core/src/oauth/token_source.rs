@@ -38,7 +38,12 @@ pub struct DbTokenStore {
 #[async_trait]
 impl RefreshTokenStore for DbTokenStore {
     async fn save(&self, refresh_token: &str) -> Result<(), String> {
-        let mut conn = self.store.pool().acquire().await.map_err(|e| e.to_string())?;
+        let mut conn = self
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|e| e.to_string())?;
         put_secret(
             &mut conn,
             &self.key,

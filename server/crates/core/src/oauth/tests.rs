@@ -64,7 +64,10 @@ fn authorize_urls_carry_pkce_state_and_scopes() {
     assert_eq!(q["prompt"], "consent");
     assert_eq!(q["login_hint"], "me@gmail.com");
     assert!(q["scope"].contains("https://mail.google.com/"));
-    assert!(!url.contains("client_secret"), "the secret never goes in a URL");
+    assert!(
+        !url.contains("client_secret"),
+        "the secret never goes in a URL"
+    );
     assert!(server_less.is_configured(OAuthProvider::Google));
     assert!(!server_less.is_configured(OAuthProvider::Microsoft));
     assert!(matches!(
@@ -87,7 +90,12 @@ async fn code_exchange_sends_the_verifier_and_parses_tokens() {
         .mount(&server)
         .await;
     let t = client(&server)
-        .exchange_code(OAuthProvider::Google, "the-code", "ver1fier", "https://x/cb")
+        .exchange_code(
+            OAuthProvider::Google,
+            "the-code",
+            "ver1fier",
+            "https://x/cb",
+        )
         .await
         .unwrap();
     assert_eq!(t.access_token, "at-1");
@@ -114,8 +122,14 @@ async fn invalid_grant_means_revoked_and_other_errors_are_not() {
         .await;
     let c = client(&server);
     let e = c.refresh(OAuthProvider::Google, "old").await.unwrap_err();
-    assert!(matches!(e, OAuthError::Revoked(ref m) if m.contains("revoked")), "{e:?}");
-    let e = c.refresh(OAuthProvider::Microsoft, "old").await.unwrap_err();
+    assert!(
+        matches!(e, OAuthError::Revoked(ref m) if m.contains("revoked")),
+        "{e:?}"
+    );
+    let e = c
+        .refresh(OAuthProvider::Microsoft, "old")
+        .await
+        .unwrap_err();
     assert!(matches!(e, OAuthError::Rejected(_)), "{e:?}");
 }
 
@@ -138,9 +152,10 @@ async fn profiles_come_from_userinfo_and_graph() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/google/userinfo"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            serde_json::json!({"email": "me@gmail.com", "name": "Me Myself"}),
-        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"email": "me@gmail.com", "name": "Me Myself"})),
+        )
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -152,9 +167,15 @@ async fn profiles_come_from_userinfo_and_graph() {
         .await;
     let c = client(&server);
     let g = c.profile(OAuthProvider::Google, "at").await.unwrap();
-    assert_eq!((g.email.as_str(), g.name.as_deref()), ("me@gmail.com", Some("Me Myself")));
+    assert_eq!(
+        (g.email.as_str(), g.name.as_deref()),
+        ("me@gmail.com", Some("Me Myself"))
+    );
     let m = c.profile(OAuthProvider::Microsoft, "at").await.unwrap();
-    assert_eq!(m.email, "me@contoso.com", "falls back to the principal name");
+    assert_eq!(
+        m.email, "me@contoso.com",
+        "falls back to the principal name"
+    );
 }
 
 struct MemStore(std::sync::Mutex<Vec<String>>);
@@ -192,7 +213,11 @@ async fn token_source_caches_and_persists_rotated_refresh_tokens() {
     );
     assert_eq!(src.access_token().await.unwrap(), "at-fresh");
     assert_eq!(src.access_token().await.unwrap(), "at-fresh");
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "second call is served from memory");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "second call is served from memory"
+    );
     assert_eq!(*store.0.lock().unwrap(), vec!["rt-new".to_owned()]);
 
     // After invalidation the rotated token is used.
@@ -212,9 +237,9 @@ async fn token_source_caches_and_persists_rotated_refresh_tokens() {
 async fn token_source_reports_revocation() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(400).set_body_json(
-            serde_json::json!({"error": "invalid_grant"}),
-        ))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({"error": "invalid_grant"})),
+        )
         .mount(&server)
         .await;
     let src = TokenSource::new(

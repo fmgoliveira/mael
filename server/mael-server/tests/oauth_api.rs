@@ -90,7 +90,9 @@ async fn mock_google(mock: &MockServer, email: &str, refresh: Option<&str>) {
         .await;
     Mock::given(method("GET"))
         .and(path("/userinfo"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"email": email, "name": "Me"})))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"email": email, "name": "Me"})),
+        )
         .mount(mock)
         .await;
 }
@@ -99,7 +101,9 @@ async fn mock_google(mock: &MockServer, email: &str, refresh: Option<&str>) {
 async fn which_providers_are_configured() {
     let mock = MockServer::start().await;
     let (app, t) = app_with_oauth(&mock, true).await;
-    let (s, v) = app.json(authed("GET", "/api/v1/oauth/providers", &t, None)).await;
+    let (s, v) = app
+        .json(authed("GET", "/api/v1/oauth/providers", &t, None))
+        .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v, json!({"google": true, "microsoft": false}));
     let (s, v) = app
@@ -122,13 +126,18 @@ async fn full_sign_in_creates_a_gmail_account_with_a_sealed_refresh_token() {
     assert_eq!(s, StatusCode::OK, "{v}");
     let url = v["url"].as_str().unwrap();
     assert!(url.starts_with("https://accounts.google.com/"));
-    assert!(url.contains("redirect_uri=https%3A%2F%2Fmail.example.test%2Fapi%2Fv1%2Foauth%2Fgoogle%2Fcallback"));
+    assert!(url.contains(
+        "redirect_uri=https%3A%2F%2Fmail.example.test%2Fapi%2Fv1%2Foauth%2Fgoogle%2Fcallback"
+    ));
     let st = state_of(url);
 
     // The callback carries no bearer token: the one-time state is the credential.
     let (s, loc) = callback(&app, &format!("code=the-code&state={st}")).await;
     assert!(s.is_redirection(), "{s}");
-    assert!(loc.starts_with(&format!("{PUBLIC}/settings/accounts?connected=")), "{loc}");
+    assert!(
+        loc.starts_with(&format!("{PUBLIC}/settings/accounts?connected=")),
+        "{loc}"
+    );
 
     let (_, list) = app.json(authed("GET", "/api/v1/accounts", &t, None)).await;
     let acc = &list.as_array().unwrap()[0];
@@ -147,7 +156,11 @@ async fn full_sign_in_creates_a_gmail_account_with_a_sealed_refresh_token() {
 
     // Signing in again with the same address updates the account instead of adding one.
     let (_, v) = start(&app, &t, None).await;
-    let (_, loc) = callback(&app, &format!("code=c2&state={}", state_of(v["url"].as_str().unwrap()))).await;
+    let (_, loc) = callback(
+        &app,
+        &format!("code=c2&state={}", state_of(v["url"].as_str().unwrap())),
+    )
+    .await;
     assert!(loc.contains("connected="));
     let (_, list) = app.json(authed("GET", "/api/v1/accounts", &t, None)).await;
     assert_eq!(list.as_array().unwrap().len(), 1);
@@ -198,8 +211,15 @@ async fn denied_consent_missing_refresh_token_and_wrong_account_are_reported() {
     }
     let (s, v) = start(&app, &t, Some(json!({"account_id": id}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert!(v["url"].as_str().unwrap().contains("login_hint=me%40gmail.com"));
-    let (_, loc) = callback(&app, &format!("code=c&state={}", state_of(v["url"].as_str().unwrap()))).await;
+    assert!(v["url"]
+        .as_str()
+        .unwrap()
+        .contains("login_hint=me%40gmail.com"));
+    let (_, loc) = callback(
+        &app,
+        &format!("code=c&state={}", state_of(v["url"].as_str().unwrap())),
+    )
+    .await;
     assert!(loc.contains("oauth_error=wrong_account"), "{loc}");
 }
 
@@ -237,9 +257,15 @@ async fn reconnecting_clears_auth_error() {
         .unwrap();
     }
     let (_, v) = start(&app, &t, Some(json!({"account_id": id}))).await;
-    let (_, loc) = callback(&app, &format!("code=c&state={}", state_of(v["url"].as_str().unwrap()))).await;
+    let (_, loc) = callback(
+        &app,
+        &format!("code=c&state={}", state_of(v["url"].as_str().unwrap())),
+    )
+    .await;
     assert!(loc.contains(&format!("connected={id}")), "{loc}");
-    let (_, acc) = app.json(authed("GET", &format!("/api/v1/accounts/{id}"), &t, None)).await;
+    let (_, acc) = app
+        .json(authed("GET", &format!("/api/v1/accounts/{id}"), &t, None))
+        .await;
     assert_ne!(acc["status"], "auth_error");
     assert!(acc["status_detail"].is_null());
 }
@@ -249,7 +275,13 @@ async fn start_needs_a_public_url_and_a_session() {
     let mock = MockServer::start().await;
     let (mut app, t) = app_with_oauth(&mock, true).await;
     let (s, _) = app
-        .json(Request::builder().method("POST").uri("/api/v1/oauth/google/start").body(Body::empty()).unwrap())
+        .json(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/oauth/google/start")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let mut state = app.state.clone();

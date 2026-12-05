@@ -276,7 +276,16 @@ pub async fn list_page(
         View::Pinned => ("thread.pinned = 1".to_owned(), None),
         View::Drafts => (role_clause("drafts"), None),
         View::Sent => (role_clause("sent"), None),
-        View::Done => (role_clause("archive"), None),
+        // Done = filed away and nothing left in the inbox (Gmail keeps archived mail in All Mail
+        // together with inbox mail, so the archive alone is not enough).
+        View::Done => (
+            format!(
+                "{} AND NOT {}",
+                role_clause("archive"),
+                role_clause("inbox")
+            ),
+            None,
+        ),
         View::Category(c) => (
             format!("thread.category = ?4 AND {}", role_clause("inbox")),
             Some(enum_to_str(c)),

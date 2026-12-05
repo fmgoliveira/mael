@@ -161,12 +161,14 @@ pub async fn apply_delta(
         // A message the user just moved here is already stored (placed without a remote id):
         // adopt the provider's copy instead of creating a duplicate.
         let mut id = message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id);
-        if let Some(header_id) = &parsed.headers.message_id {
+        {
             let mut conn = ctx.store.pool().acquire().await?;
-            if find_by_remote_id(&mut conn, &ctx.mailbox_id, &remote.remote_id)
-                .await?
-                .is_none()
+            if let Some(known) =
+                find_by_remote_id(&mut conn, &ctx.mailbox_id, &remote.remote_id).await?
             {
+                // Already stored (possibly under the id of the copy in another mailbox).
+                id = known;
+            } else if let Some(header_id) = &parsed.headers.message_id {
                 if let Some(pending) =
                     find_pending_placement(&mut conn, &ctx.account_id, &ctx.mailbox_id, header_id)
                         .await?

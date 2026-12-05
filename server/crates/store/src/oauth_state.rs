@@ -58,12 +58,14 @@ pub async fn take_pending(
     .bind(state)
     .fetch_optional(conn)
     .await?;
-    Ok(row.and_then(|(user_id, provider, verifier, account_id, created_at)| {
-        (now_ms - created_at <= OAUTH_STATE_TTL_MS).then_some(PendingOAuth {
-            user_id,
-            provider,
-            verifier,
-            account_id,
-        })
-    }))
+    Ok(
+        row.and_then(|(user_id, provider, verifier, account_id, created_at)| {
+            (now_ms - created_at <= OAUTH_STATE_TTL_MS).then_some(PendingOAuth {
+                user_id,
+                provider,
+                verifier,
+                account_id,
+            })
+        }),
+    )
 }
