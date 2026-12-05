@@ -182,7 +182,7 @@ object MaelType {
     val title = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight(600), letterSpacing = (-0.01).em)
     val heading = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight(600))
     val body = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight(400))
-    val bodyStrong = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight(600))
+    val bodyStrong = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight(600))
     val reading = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, fontWeight = FontWeight(400))
     val label = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight(500))
     val caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight(400))
