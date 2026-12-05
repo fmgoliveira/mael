@@ -1,23 +1,20 @@
-//! Mael sync server entry point. Real functionality arrives in M1.
+//! Mael sync server entry point.
 
-/// Version string reported by `mael-server --version`.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+use mael_server::config::Config;
 
-/// Returns the line printed when the binary starts.
-pub fn banner() -> String {
-    format!("mael-server {VERSION}")
-}
-
-fn main() {
-    println!("{}", banner());
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn banner_contains_version() {
-        assert!(banner().ends_with(VERSION));
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("mael-server {}", mael_server::VERSION);
+        return Ok(());
     }
+    let config = match Config::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("mael-server: configuration error: {e}");
+            std::process::exit(2);
+        }
+    };
+    mael_server::init_logging(&config)?;
+    mael_server::serve(&config, mael_server::shutdown_signal()).await
 }
