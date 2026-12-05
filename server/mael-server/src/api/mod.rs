@@ -1,5 +1,6 @@
 //! HTTP API, versioned under `/api/v1`.
 
+mod accounts;
 mod auth;
 mod error;
 mod health;
@@ -36,13 +37,13 @@ impl MakeRequestId for UuidRequestId {
 /// Routes in the protected group require a bearer token (see [`require_auth`]).
 pub fn router(state: AppState) -> Router {
     let trust_proxy = state.trust_proxy;
-    let protected =
-        Router::new()
-            .merge(auth::protected_routes())
-            .route_layer(middleware::from_fn_with_state(
-                state.clone(),
-                auth::require_auth,
-            ));
+    let protected = Router::new()
+        .merge(auth::protected_routes())
+        .merge(accounts::routes())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
     let v1 = Router::new()
         .merge(health::routes())
         .merge(auth::public_routes())

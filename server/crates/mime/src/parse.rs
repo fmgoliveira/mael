@@ -46,6 +46,9 @@ pub struct ParsedMessage {
     pub attachments: Vec<ParsedAttachment>,
     /// Content of a `text/calendar` part (an invitation), if present.
     pub calendar: Option<String>,
+    /// Top-level media type (`multipart/mixed`, `text/plain`); lets header-only syncs guess
+    /// whether a message carries attachments.
+    pub content_type: Option<String>,
     /// Short preview of the visible text without quoted replies.
     pub snippet: String,
 }
@@ -124,6 +127,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
             html: None,
             attachments: vec![],
             calendar: None,
+            content_type: None,
             snippet: String::new(),
         };
     };
@@ -232,6 +236,10 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         html,
         attachments,
         calendar,
+        content_type: msg.root_part().content_type().map(|c| match c.subtype() {
+            Some(s) => format!("{}/{}", c.ctype(), s).to_ascii_lowercase(),
+            None => c.ctype().to_ascii_lowercase(),
+        }),
         snippet,
     }
 }

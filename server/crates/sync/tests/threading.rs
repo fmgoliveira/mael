@@ -221,7 +221,7 @@ fn record(t: &ThreadMsg, subject: &str, thread: &str) -> MessageRecord {
         size: 1,
         placements: vec![Placement {
             mailbox_id: "inbox".into(),
-            uid: Some(t.date),
+            remote_id: Some(t.date.to_string()),
         }],
         subject_norm: t.subject_norm.clone(),
         reply_like: t.reply_like,

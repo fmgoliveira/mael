@@ -33,6 +33,7 @@ sha2 = "0.11"
 base64 = "0.22"
 rand = "0.10"
 mael-mime = { path = "server/crates/mime" }
+async-trait = "0.1"
 mael-sync = { path = "server/crates/sync" }
 mael-core = { path = "server/crates/core" }
 mael-proto = { path = "crates/mael-proto" }

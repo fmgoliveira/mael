@@ -14,8 +14,8 @@ use crate::{touch, Result, Upsert};
 pub struct Placement {
     /// Mailbox holding the message.
     pub mailbox_id: String,
-    /// Provider id inside that mailbox (IMAP UID).
-    pub uid: Option<i64>,
+    /// Provider id inside that mailbox (IMAP UID as text, Gmail message id, ...).
+    pub remote_id: Option<String>,
 }
 
 /// Blob-store hashes of cached message content. Server-internal; never part of `changes`.
@@ -81,7 +81,7 @@ impl MessageRecord {
 
 async fn load_placements(conn: &mut SqliteConnection, message_id: &str) -> Result<Vec<Placement>> {
     let rows = sqlx::query(
-        "SELECT mailbox_id, uid FROM message_mailbox WHERE message_id = ?1 ORDER BY mailbox_id",
+        "SELECT mailbox_id, remote_id FROM message_mailbox WHERE message_id = ?1 ORDER BY mailbox_id",
     )
     .bind(message_id)
     .fetch_all(conn)
@@ -90,7 +90,7 @@ async fn load_placements(conn: &mut SqliteConnection, message_id: &str) -> Resul
         .iter()
         .map(|r| Placement {
             mailbox_id: r.get("mailbox_id"),
-            uid: r.get("uid"),
+            remote_id: r.get("remote_id"),
         })
         .collect())
 }
@@ -207,15 +207,15 @@ pub async fn upsert_message(conn: &mut SqliteConnection, m: &MessageRecord) -> R
             .execute(&mut *conn)
             .await?;
         for p in &wanted {
-            sqlx::query("INSERT INTO message_mailbox (message_id, mailbox_id, user_id, uid) VALUES (?1,?2,?3,?4)")
+            sqlx::query("INSERT INTO message_mailbox (message_id, mailbox_id, user_id, remote_id) VALUES (?1,?2,?3,?4)")
                 .bind(&m.id)
                 .bind(&p.mailbox_id)
                 .bind(&m.user_id)
-                .bind(p.uid)
+                .bind(&p.remote_id)
                 .execute(&mut *conn)
                 .await?;
         }
-        // A UID-only change is bookkeeping, not client-visible; only mailbox membership is.
+        // A remote-id-only change is bookkeeping, not client-visible; only mailbox membership is.
         let ids = |v: &[Placement]| v.iter().map(|p| p.mailbox_id.clone()).collect::<Vec<_>>();
         if ids(&current) != ids(&wanted) {
             changed = true;
@@ -279,37 +279,37 @@ pub async fn list_account_messages(
     Ok(out)
 }
 
-/// Finds the message occupying `uid` in a mailbox.
-pub async fn find_by_uid(
+/// Finds the message with provider id `remote_id` in a mailbox.
+pub async fn find_by_remote_id(
     conn: &mut SqliteConnection,
     mailbox_id: &str,
-    uid: i64,
+    remote_id: &str,
 ) -> Result<Option<String>> {
     Ok(sqlx::query_scalar(
         "SELECT mm.message_id FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
-         WHERE mm.mailbox_id = ?1 AND mm.uid = ?2 AND m.deleted = 0",
+         WHERE mm.mailbox_id = ?1 AND mm.remote_id = ?2 AND m.deleted = 0",
     )
     .bind(mailbox_id)
-    .bind(uid)
+    .bind(remote_id)
     .fetch_optional(conn)
     .await?)
 }
 
-/// All `(uid, message id)` pairs known in a mailbox.
-pub async fn list_uids(
+/// All `(remote id, message id)` pairs known in a mailbox.
+pub async fn list_remote_ids(
     conn: &mut SqliteConnection,
     mailbox_id: &str,
-) -> Result<Vec<(i64, String)>> {
+) -> Result<Vec<(String, String)>> {
     let rows = sqlx::query(
-        "SELECT mm.uid, mm.message_id FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
-         WHERE mm.mailbox_id = ?1 AND mm.uid IS NOT NULL AND m.deleted = 0 ORDER BY mm.uid",
+        "SELECT mm.remote_id, mm.message_id FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ?1 AND mm.remote_id IS NOT NULL AND m.deleted = 0",
     )
     .bind(mailbox_id)
     .fetch_all(conn)
     .await?;
     Ok(rows
         .iter()
-        .map(|r| (r.get("uid"), r.get("message_id")))
+        .map(|r| (r.get("remote_id"), r.get("message_id")))
         .collect())
 }
 
@@ -504,4 +504,59 @@ pub async fn reassign_thread(
         touch(conn, "message", "message", user_id, id, false).await?;
     }
     Ok(ids.len() as u64)
+}
+
+/// A message whose body has not been downloaded yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingBody {
+    /// Message id.
+    pub message_id: String,
+    /// Local mailbox id holding it.
+    pub mailbox_id: String,
+    /// Provider id inside that mailbox.
+    pub remote_id: String,
+}
+
+/// Newest messages of an account (dated `since` or later) whose raw body is not cached.
+pub async fn list_missing_bodies(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    since: i64,
+    limit: u32,
+) -> Result<Vec<MissingBody>> {
+    let rows = sqlx::query(
+        "SELECT m.id, mm.mailbox_id, mm.remote_id FROM message m JOIN message_mailbox mm ON mm.message_id = m.id
+         WHERE m.account_id = ?1 AND m.deleted = 0 AND m.raw_blob IS NULL AND m.date >= ?2 AND mm.remote_id IS NOT NULL
+         GROUP BY m.id ORDER BY m.date DESC LIMIT ?3",
+    )
+    .bind(account_id)
+    .bind(since)
+    .bind(i64::from(limit))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| MissingBody {
+            message_id: r.get("id"),
+            mailbox_id: r.get("mailbox_id"),
+            remote_id: r.get("remote_id"),
+        })
+        .collect())
+}
+
+/// How many messages of an account (dated `since` or later) still lack a cached body.
+pub async fn count_missing_bodies(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    since: i64,
+) -> Result<u64> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM message m WHERE m.account_id = ?1 AND m.deleted = 0 AND m.raw_blob IS NULL AND m.date >= ?2
+         AND EXISTS (SELECT 1 FROM message_mailbox mm WHERE mm.message_id = m.id AND mm.remote_id IS NOT NULL)",
+    )
+    .bind(account_id)
+    .bind(since)
+    .fetch_one(conn)
+    .await?;
+    Ok(n as u64)
 }

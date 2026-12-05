@@ -153,15 +153,15 @@ CREATE TABLE message (
 CREATE INDEX message_thread ON message (thread_id, date);
 CREATE INDEX message_msgid ON message (account_id, msgid_header);
 
--- Which mailboxes a message is in, with the provider's per-mailbox id (IMAP UID).
+-- Which mailboxes a message is in, with the provider's per-mailbox id (IMAP UID as text, Gmail id, ...).
 CREATE TABLE message_mailbox (
     message_id TEXT NOT NULL,
     mailbox_id TEXT NOT NULL,
     user_id    TEXT NOT NULL,
-    uid        INTEGER,
+    remote_id  TEXT,
     PRIMARY KEY (message_id, mailbox_id)
 );
-CREATE INDEX message_mailbox_box ON message_mailbox (mailbox_id, uid);
+CREATE INDEX message_mailbox_box ON message_mailbox (mailbox_id, remote_id);
 
 CREATE TABLE attachment (
     id         TEXT PRIMARY KEY,
