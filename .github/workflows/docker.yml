@@ -3,9 +3,9 @@ name: Docker
 on:
   push:
     branches: [main]
-    paths: ["deploy/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
+    paths: ["deploy/**", "web/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
   pull_request:
-    paths: ["deploy/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
+    paths: ["deploy/**", "web/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
 
 permissions:
   contents: read

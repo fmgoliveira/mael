@@ -1,0 +1,8 @@
+dist
+node_modules
+src/lib/proto
+src/styles/tokens.css
+package-lock.json
+test-results
+playwright-report
+static/fonts

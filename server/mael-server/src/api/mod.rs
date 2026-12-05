@@ -62,6 +62,7 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .nest("/api/v1", v1)
+        .fallback(crate::static_files::handler)
         .layer(middleware::from_fn_with_state(
             trust_proxy,
             proxy::attach_client_info,
