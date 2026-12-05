@@ -1,0 +1,18 @@
+fixture: broken_boundary
+subject: Truncated multipart
+from: sloppy@example.org
+to: me@example.com
+cc: 
+date_ms: 1733209200000
+message_id: Some("sloppy-1@example.org")
+in_reply_to: None
+references: []
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: false  has_calendar: false
+has_attachments: true
+attachment: part=2 name=None mime=text/html size=33 cid=None inline=false
+snippet: First part is fine.
+text: First part is fine.

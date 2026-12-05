@@ -1,0 +1,18 @@
+fixture: gmail_reply
+subject: Re: Lunch?
+from: Alice <alice@gmail.example>
+to: me@example.com
+cc: 
+date_ms: 1733227200000
+message_id: Some("CAGmail-9@mail.gmail.example")
+in_reply_to: Some("lunch-1@example.com")
+references: ["lunch-0@example.com", "lunch-1@example.com"]
+list_id: None
+list_unsubscribe: None
+auto_submitted: None
+precedence: None
+has_text: true  has_html: true  has_calendar: false
+has_attachments: false
+snippet: Sounds great, see you at noon!
+text: Sounds great, see you at noon! On Tue, Dec 3, 2024 at 11:00 AM Me <me@example.com> wrote: > Lunch tomorrow? > Maybe the Italian place.
+sanitized_html: <div dir="ltr">Sounds great, see you at noon!</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Tue, Dec 3, 2024 at 11:00 AM Me &lt;<a href="mailto:me@example.com" rel="noopener noreferrer nofollow">me@example.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex; border-left:1px solid rgb(204,204,204)"><div dir="ltr">Lunch tomorrow?</div></blockquote></div>

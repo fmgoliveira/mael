@@ -1,0 +1,25 @@
+fixture: newsletter
+subject: 🚀 Your weekly digest
+from: Acme Weekly <news@mail.acme.example>
+to: me@example.com
+cc: 
+date_ms: 1733212800000
+message_id: Some("digest-42@mail.acme.example")
+in_reply_to: None
+references: []
+list_id: Some("Acme Weekly <weekly.acme.example>")
+list_unsubscribe: Some("<mailto:unsub@acme.example?subject=unsub>, <https://acme.example/unsub?u=123>")
+auto_submitted: None
+precedence: Some("bulk")
+has_text: true  has_html: true  has_calendar: false
+has_attachments: false
+snippet: Your weekly digest. Read online: https://acme.example/digest/42
+text: Your weekly digest. Read online: https://acme.example/digest/42
+sanitized_html: 
+<table width="600" bgcolor="#ffffff"><tbody><tr><td style="font-family:Arial">
+<h1>Your weekly digest</h1><p>Top stories &amp; offers</p>
+<a href="https://acme.example/digest/42?utm=1" rel="noopener noreferrer nofollow">Read more</a>
+<img data-mael-src="https://track.acme.example/open.gif?id=123" width="1" height="1">
+<img data-mael-src="https://cdn.acme.example/hero.jpg" alt="hero">
+
+</td></tr></tbody></table>
