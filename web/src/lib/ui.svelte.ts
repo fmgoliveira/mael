@@ -17,7 +17,13 @@ class Ui {
   /** Toggled by `[`; MailRoute installs the real handler. */
   sidebarToggle: () => void = () => {};
   /** Installed by the composer module (issue #30). */
-  composeHandler: (req: ComposeRequest) => void = () => {};
+  composeHandler: (req: ComposeRequest) => void = (req) => {
+    // First use: load the composer chunk (it installs the real handler), then replay the request.
+    this.composeLoaded = true;
+    void import('./compose/compose.svelte').then((m) => void m.composer.open(req));
+  };
+  /** True once the composer chunk was requested; App mounts the dock from then on. */
+  composeLoaded = $state(false);
 
   /** Open move/label picker. */
   picker = $state<null | { kind: 'move' | 'label'; ids: string[] }>(null);

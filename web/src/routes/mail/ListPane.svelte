@@ -8,6 +8,7 @@
   import { list } from '../../lib/list.svelte';
   import { settings, type Density, type SmartInboxMode } from '../../lib/settings.svelte';
   import { mail } from '../../lib/sync/mail.svelte';
+  import { ui } from '../../lib/ui.svelte';
 
   let {
     view,
@@ -146,7 +147,21 @@
   </header>
 {/if}
 
-{#if threads.length === 0}
+{#if view === 'drafts' && mail.drafts.length}
+  <ul class="drafts" aria-label="Unsent drafts">
+    {#each mail.drafts as d (d.id)}
+      <li>
+        <button type="button" onclick={() => ui.compose({ kind: 'draft', draftId: d.id })}>
+          <Icon name="pencil" size={14} />
+          <span class="to">{d.to[0]?.name ?? d.to[0]?.email ?? 'No recipient'}</span>
+          <span class="sub">{d.subject || '(no subject)'}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+{#if threads.length === 0 && !(view === 'drafts' && mail.drafts.length)}
   {#if mail.ready && !mail.syncing}
     <EmptyState title={emptyTitle} body={emptyBody} />
   {:else}
@@ -162,6 +177,41 @@
 {/if}
 
 <style>
+  .drafts {
+    margin: 0;
+    padding: var(--space-1);
+    list-style: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .drafts button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 32px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    text-align: left;
+    color: var(--ink);
+  }
+  .drafts button:hover {
+    background: var(--bg-hover);
+  }
+  .drafts .to {
+    flex: none;
+    max-width: 30%;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drafts .sub {
+    color: var(--ink-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .bar {
     display: flex;
     align-items: center;

@@ -23,6 +23,8 @@ export interface Rendered {
   hasQuote: boolean;
 }
 
+import { LIGHT } from './lightTokens';
+
 const INLINE_PREFIX = '/api/v1/messages/';
 
 /** Inline (`cid:`) image URLs in a sanitized body; they need the bearer token, so the page fetches them. */
@@ -78,21 +80,21 @@ function foldQuote(doc: Document): boolean {
 
 const BASE_CSS = `
   :root { color-scheme: light; }
-  html, body { margin: 0; padding: 0; background: #fff; }
+  html, body { margin: 0; padding: 0; background: ${LIGHT.bg}; }
   html { overflow-y: hidden; }
-  body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: #1f1f1d; overflow-wrap: anywhere; word-break: break-word; }
+  body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${LIGHT.ink}; overflow-wrap: anywhere; word-break: break-word; }
   body > * { max-width: 100%; }
   img { max-width: 100%; height: auto; }
   table { max-width: 100%; }
-  a { color: #2448c9; }
+  a { color: ${LIGHT.accentInk}; }
   pre, code { white-space: pre-wrap; font-family: ui-monospace, Consolas, "JetBrains Mono", monospace; }
-  img[data-mael-src]:not([src]) { display: inline-block; min-width: 24px; min-height: 24px; background: #f3f3f1; outline: 1px dashed #d6d6d3; }
+  img[data-mael-src]:not([src]) { display: inline-block; min-width: 24px; min-height: 24px; background: ${LIGHT.bgInset}; outline: 1px dashed ${LIGHT.lineStrong}; }
   details.mael-quote { margin-top: 12px; }
-  details.mael-quote > summary { display: inline-block; cursor: pointer; padding: 0 8px; border-radius: 4px; background: #f3f3f1; color: #6b6a66; list-style: none; line-height: 18px; user-select: none; }
+  details.mael-quote > summary { display: inline-block; cursor: pointer; padding: 0 8px; border-radius: 4px; background: ${LIGHT.bgInset}; color: ${LIGHT.inkMuted}; list-style: none; line-height: 18px; user-select: none; }
   details.mael-quote > summary::-webkit-details-marker { display: none; }
-  details.mael-quote[open] > summary { background: #ebeffd; color: #2448c9; }
+  details.mael-quote[open] > summary { background: ${LIGHT.accentSoft}; color: ${LIGHT.accentInk}; }
   details.mael-quote > :not(summary) { opacity: .92; }
-  blockquote { margin: 8px 0 8px 4px; padding-left: 12px; border-left: 3px solid #d6d6d3; color: #55544f; }
+  blockquote { margin: 8px 0 8px 4px; padding-left: 12px; border-left: 3px solid ${LIGHT.lineStrong}; color: ${LIGHT.inkMuted}; }
 `;
 
 /** Builds the iframe document for an HTML body. */
