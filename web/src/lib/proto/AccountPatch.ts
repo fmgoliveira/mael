@@ -3,13 +3,12 @@
 /**
  * Request body of `PATCH /api/v1/accounts/:id`. Absent fields stay unchanged.
  */
-export type AccountPatch = {
-  /**
-   * New display name.
-   */
-  name: string | null;
-  /**
-   * New colour index 1..=6.
-   */
-  color: number | null;
-};
+export type AccountPatch = { 
+/**
+ * New display name.
+ */
+name: string | null, 
+/**
+ * New colour index 1..=6.
+ */
+color: number | null, };

@@ -3,21 +3,20 @@
 /**
  * Response of login and refresh.
  */
-export type TokenPair = {
-  /**
-   * Short-lived bearer token for API calls.
-   */
-  access_token: string;
-  /**
-   * Seconds until the access token expires.
-   */
-  access_expires_in: number;
-  /**
-   * Rotating refresh token. Each refresh returns a new one; reusing an old one revokes the device.
-   */
-  refresh_token: string;
-  /**
-   * The device this session belongs to.
-   */
-  device_id: string;
-};
+export type TokenPair = { 
+/**
+ * Short-lived bearer token for API calls.
+ */
+access_token: string, 
+/**
+ * Seconds until the access token expires.
+ */
+access_expires_in: number, 
+/**
+ * Rotating refresh token. Each refresh returns a new one; reusing an old one revokes the device.
+ */
+refresh_token: string, 
+/**
+ * The device this session belongs to.
+ */
+device_id: string, };

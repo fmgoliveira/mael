@@ -3,4 +3,4 @@
 /**
  * Which kind of provider an account talks to.
  */
-export type Provider = 'gmail' | 'graph' | 'imap';
+export type Provider = "gmail" | "graph" | "imap";

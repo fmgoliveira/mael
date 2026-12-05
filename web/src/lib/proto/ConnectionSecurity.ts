@@ -3,4 +3,4 @@
 /**
  * Transport security of an IMAP or SMTP connection.
  */
-export type ConnectionSecurity = 'tls' | 'starttls' | 'plain';
+export type ConnectionSecurity = "tls" | "starttls" | "plain";

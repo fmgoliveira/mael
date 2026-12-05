@@ -3,4 +3,4 @@
 /**
  * Sync health of an account, reported by the server's sync supervisor.
  */
-export type AccountStatus = 'ok' | 'syncing' | 'auth_error' | 'offline';
+export type AccountStatus = "ok" | "syncing" | "auth_error" | "offline";
