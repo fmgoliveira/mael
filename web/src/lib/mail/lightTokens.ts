@@ -6,8 +6,8 @@
 export const LIGHT = {
   bg: '#FFFFFF',
   bgInset: '#F3F3F1',
-  accentSoft: '#EBEFFD',
-  accentInk: '#2448C9',
+  accentSoft: '#EDEFF9',
+  accentInk: '#3E4FA8',
   ink: '#1F1F1D',
   inkMuted: '#6B6A66',
   lineStrong: '#D6D6D3',

@@ -17,7 +17,7 @@ describe('toEmailHtml', () => {
     expect(out).toMatch(/<p style="[^"]+">Hello/);
     expect(out).toMatch(/<ul style="[^"]+">/);
     expect(out).toMatch(/<blockquote style="[^"]*border-left/);
-    expect(out).toMatch(/<a href="https:\/\/example.com" style="color:#2448C9/);
+    expect(out).toMatch(/<a href="https:\/\/example.com" style="color:#3E4FA8/);
     expect(out).toMatch(/<code style="font-family/);
   });
 

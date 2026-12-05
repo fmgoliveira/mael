@@ -175,8 +175,8 @@
     color: var(--ink);
   }
   .dot {
-    width: 7px;
-    height: 7px;
+    width: 8px;
+    height: 8px;
     border-radius: var(--radius-pill);
     background: transparent;
     flex: none;
@@ -187,10 +187,11 @@
     background: var(--accent);
     transform: scale(1);
   }
+  /* The account marker is a rounded square, so it never reads as the round unread dot. */
   .acct {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--radius-pill);
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
     flex: none;
   }
   .sender {
