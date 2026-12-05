@@ -111,6 +111,9 @@
     padding: var(--space-4);
   }
   .src {
+    height: auto;
+    min-height: 180px;
+    padding: var(--space-2) var(--space-3);
     font-family: var(--font-mono);
     font-size: 12px;
     resize: vertical;

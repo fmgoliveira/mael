@@ -115,6 +115,9 @@
     font-size: 12px;
   }
   textarea {
+    height: auto;
+    min-height: 180px;
+    padding: var(--space-2) var(--space-3);
     resize: vertical;
   }
 </style>
