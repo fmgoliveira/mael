@@ -62,7 +62,17 @@ impl TestApp {
         );
         let ops =
             mael_sync::ops::OpsEngine::new(store.clone(), blobs.clone(), key.clone(), factory);
+        let index_dir = dir.path().join("index");
+        let search = mael_search::SearchIndex::in_ram().unwrap();
+        let indexer = mael_search::indexer::Indexer::new(
+            store.clone(),
+            blobs.clone(),
+            search.clone(),
+            &index_dir,
+        );
         let state = AppState {
+            search,
+            indexer,
             store,
             blobs,
             auth,

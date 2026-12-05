@@ -23,6 +23,7 @@ mael-proto.workspace = true
 mael-gmail.workspace = true
 mael-graph.workspace = true
 mael-imap.workspace = true
+mael-search.workspace = true
 mael-store.workspace = true
 mael-sync.workspace = true
 async-trait.workspace = true

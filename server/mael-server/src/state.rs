@@ -30,6 +30,10 @@ pub struct AppState {
     pub oauth: mael_core::oauth::OAuthClient,
     /// Client operations.
     pub ops: OpsEngine,
+    /// Full-text index.
+    pub search: std::sync::Arc<mael_search::SearchIndex>,
+    /// Keeps the index in step with the database.
+    pub indexer: mael_search::indexer::Indexer,
     /// Lets the image proxy contact private addresses (tests only; always false in production).
     pub img_allow_private: bool,
 }

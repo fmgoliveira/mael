@@ -173,3 +173,13 @@ pub struct ReplyIdentity {
     /// Identity to reply as.
     pub identity_id: crate::IdentityId,
 }
+
+/// Response of `GET /api/v1/search?q=&cursor=&limit=`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchResponse {
+    /// Matching conversations, newest match first.
+    pub threads: Vec<ThreadSummary>,
+    /// Pass as `cursor` to get the next page; absent on the last page.
+    pub next_cursor: Option<String>,
+}

@@ -64,6 +64,10 @@ pub async fn shutdown_signal() {
 /// Name of the database file inside the data directory.
 pub const DB_FILE: &str = "mael.db";
 
+/// Directory (inside the data directory) of the search index. It is derived data: delete it, or
+/// run `mael-server reindex`, to rebuild it.
+pub const INDEX_DIR: &str = "index";
+
 /// Opens the database and blob store under `config.data_dir` and builds the shared state.
 pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
     std::fs::create_dir_all(&config.data_dir).map_err(|e| {
@@ -108,7 +112,22 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         config.master_key.clone(),
         factory,
     );
+    let index_dir = config.data_dir.join(INDEX_DIR);
+    let search = mael_search::SearchIndex::open(&index_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "cannot open the search index in {}: {e}",
+            index_dir.display()
+        )
+    })?;
+    let indexer = mael_search::indexer::Indexer::new(
+        store.clone(),
+        blobs.clone(),
+        search.clone(),
+        &index_dir,
+    );
     Ok(AppState {
+        search,
+        indexer,
         store,
         blobs,
         auth,
@@ -131,6 +150,7 @@ pub async fn serve(
     tracing::info!(addr = %listener.local_addr()?, version = VERSION, "listening");
     let state = build_state(config).await?;
     state.supervisor.start_all().await?;
+    state.indexer.clone().spawn();
     let supervisor = state.supervisor.clone();
     let app = api::router(state);
     axum::serve(
