@@ -49,3 +49,16 @@ test('appearance choices apply immediately and survive a reload', async ({ page,
   await page.getByRole('button', { name: 'Back to mail' }).click();
   await expect(page).toHaveURL(/\/mail\/all_inboxes/);
 });
+
+test('settings tabs stay on one row at phone width', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/settings/appearance');
+  const tabs = page.getByRole('navigation', { name: 'Settings' }).getByRole('button');
+  await expect(tabs).toHaveCount(4);
+  const tops = await tabs.evaluateAll((els) =>
+    els.map((e) => Math.round(e.getBoundingClientRect().top)),
+  );
+  expect(new Set(tops).size).toBe(1);
+  await page.screenshot({ path: '/mnt/project-files/redesign/settings-mobile.png' });
+});

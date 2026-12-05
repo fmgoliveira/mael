@@ -21,9 +21,10 @@
     <button
       class="item back"
       type="button"
+      aria-label="Back to mail"
       onclick={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
     >
-      <Icon name="chevron-left" size={16} />Back to mail
+      <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
     </button>
     <h2 class="cap">Settings</h2>
     {#each sections as sec (sec.id)}
@@ -125,20 +126,38 @@
   @media (max-width: 719px) {
     .settings {
       flex-direction: column;
+      height: auto;
+      min-height: 100dvh;
     }
     nav {
       width: auto;
       flex-direction: row;
-      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1);
+      padding: var(--space-2) var(--space-2);
+      overflow-x: auto;
+      scrollbar-width: none;
     }
-    .cap {
+    nav::-webkit-scrollbar {
+      display: none;
+    }
+    .cap,
+    .lbl {
       display: none;
     }
     .item {
       width: auto;
+      flex: none;
+      height: 36px;
+      gap: 6px;
+      padding: 0 10px;
+      font-size: 13px;
+      border-radius: var(--radius-pill);
+      white-space: nowrap;
     }
     .back {
-      margin: 0;
+      margin: 0 var(--space-1) 0 0;
+      padding: 0 10px;
     }
     main {
       margin: 0;
