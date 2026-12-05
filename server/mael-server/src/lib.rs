@@ -2,6 +2,7 @@
 //! The `mael-server` binary is a thin wrapper around this crate so tests can drive the router directly.
 
 pub mod api;
+pub mod backup;
 pub mod cli;
 pub mod config;
 pub mod proxy;
