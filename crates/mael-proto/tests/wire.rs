@@ -67,6 +67,11 @@ fn all_ops() -> Vec<Op> {
             thread_ids: threads(),
             pinned: true,
         },
+        Op::SetCategory {
+            thread_ids: threads(),
+            category: Category::Newsletters,
+            apply_to_sender: true,
+        },
         Op::Snooze {
             thread_ids: threads(),
             until: Timestamp(1_800_000_000_000),
@@ -115,6 +120,7 @@ fn all_ops() -> Vec<Op> {
             | Op::MarkRead { .. }
             | Op::Star { .. }
             | Op::Pin { .. }
+            | Op::SetCategory { .. }
             | Op::Snooze { .. }
             | Op::Unsnooze { .. }
             | Op::SaveDraft { .. }

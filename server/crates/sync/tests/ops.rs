@@ -6,8 +6,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mael_core::crypto::MasterKey;
 use mael_proto::{
-    AccountId, AccountStatus, Address, Draft, DraftId, IdentityId, MailboxRole, Op, OpEnvelope,
-    OpId, OpOutcome, Provider, ThreadId,
+    AccountId, AccountStatus, Address, Category, Draft, DraftId, IdentityId, MailboxRole, Op,
+    OpEnvelope, OpId, OpOutcome, Provider, ThreadId,
 };
 use mael_store::accounts::{upsert_account, upsert_identity, AccountRecord};
 use mael_store::blobs::BlobStore;
@@ -585,4 +585,161 @@ async fn done_without_an_archive_folder_explains_itself_and_changes_nothing() {
         .await;
     assert!(failed(&out).contains("Archive"), "{out:?}");
     assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"]);
+}
+
+fn mail(from: &str, subject: &str, extra_headers: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: {subject}\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <{subject}-{from}>\r\n{extra_headers}MIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+    )
+    .into_bytes()
+}
+
+impl Env {
+    async fn category_of(&self, subject: &str) -> String {
+        mael_store::sqlx::query_scalar("SELECT category FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+
+    async fn thread_named(&self, subject: &str) -> ThreadId {
+        let id: String = mael_store::sqlx::query_scalar("SELECT id FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap();
+        ThreadId::new(id)
+    }
+}
+
+#[tokio::test]
+async fn new_conversations_get_a_category_when_they_are_synced() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@brand.example>",
+            "weekly",
+            "List-Unsubscribe: <mailto:u@brand.example>\r\n",
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("GitHub <noreply@github.com>", "ci failed", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("lunch").await, "people");
+    assert_eq!(e.category_of("weekly").await, "newsletters");
+    assert_eq!(e.category_of("ci failed").await, "notifications");
+}
+
+#[tokio::test]
+async fn a_calendar_message_is_an_invitation() {
+    let e = env().await;
+    let raw = "From: Bob <bob@company.example>\r\nTo: me@example.com\r\nSubject: Planning\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <cal@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+    e.server.add_message("INBOX", raw.as_bytes(), false);
+    e.sync().await;
+    assert_eq!(e.category_of("Planning").await, "invitations");
+}
+
+#[tokio::test]
+async fn anyone_the_user_has_written_to_stays_people() {
+    let e = env().await;
+    let sent = "From: me@example.com\r\nTo: shop@brand.example\r\nSubject: my question\r\nDate: Mon, 02 Dec 2024 10:00:00 +0000\r\nMessage-ID: <q@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhi\r\n";
+    e.server.add_message("Sent", sent.as_bytes(), true);
+    e.sync().await;
+    assert_eq!(e.category_of("my question").await, "people", "own mail");
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Shop <shop@brand.example>",
+            "answer",
+            "List-Unsubscribe: <mailto:u@brand.example>\r\n",
+        ),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("answer").await, "people");
+}
+
+#[tokio::test]
+async fn set_category_can_remember_the_sender_and_wins_over_the_rules() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "first", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "second", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Bob <bob@friend.example>", "other", ""),
+        false,
+    );
+    e.sync().await;
+
+    // Without apply_to_sender only the chosen thread moves.
+    let first = e.thread_named("first").await;
+    let out = e
+        .run(
+            "c1",
+            Op::SetCategory {
+                thread_ids: vec![first.clone()],
+                category: Category::Notifications,
+                apply_to_sender: false,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.category_of("first").await, "notifications");
+    assert_eq!(e.category_of("second").await, "people");
+
+    // With it, the sender's other threads follow and later mail from them too.
+    let out = e
+        .run(
+            "c2",
+            Op::SetCategory {
+                thread_ids: vec![first],
+                category: Category::Newsletters,
+                apply_to_sender: true,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.category_of("first").await, "newsletters");
+    assert_eq!(e.category_of("second").await, "newsletters");
+    assert_eq!(e.category_of("other").await, "people");
+
+    // The override wins even though nothing in this mail looks like a newsletter.
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "third", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.category_of("third").await, "newsletters");
+
+    let out = e
+        .run(
+            "c3",
+            Op::SetCategory {
+                thread_ids: vec![ThreadId::new("missing")],
+                category: Category::People,
+                apply_to_sender: true,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not found"), "{out:?}");
 }
