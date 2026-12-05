@@ -176,6 +176,15 @@ fn server_event_is_tagged() {
         r#"{"t":"state","state":1234}"#
     );
     round_trip(&ev);
+    let ev = ServerEvent::AccountStatus {
+        account_id: AccountId::new("a1"),
+        status: AccountStatus::Offline,
+    };
+    assert_eq!(
+        serde_json::to_string(&ev).unwrap(),
+        r#"{"t":"account_status","account_id":"a1","status":"offline"}"#
+    );
+    round_trip(&ev);
 }
 
 #[test]
@@ -242,6 +251,7 @@ fn core_types_round_trip() {
         email: "me@example.com".into(),
         provider: Provider::Graph,
         color: 2,
+        status: AccountStatus::AuthError,
     });
     round_trip(&Identity {
         id: IdentityId::new("i1"),

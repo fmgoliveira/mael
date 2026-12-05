@@ -30,6 +30,23 @@ pub struct Account {
     pub provider: Provider,
     /// Index 1..=6 into the `account-N` colour tokens.
     pub color: u8,
+    /// Current sync health of the account.
+    pub status: AccountStatus,
+}
+
+/// Sync health of an account, reported by the server's sync supervisor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AccountStatus {
+    /// Up to date.
+    Ok,
+    /// A sync is running.
+    Syncing,
+    /// The provider rejected the credentials; the user must re-authenticate.
+    AuthError,
+    /// The provider cannot be reached; the server keeps retrying.
+    Offline,
 }
 
 /// An address an account can send from (the account address or a send-as alias).
