@@ -5,6 +5,7 @@
   import Login from './routes/login/Login.svelte';
   import MailRoute from './routes/mail/MailRoute.svelte';
   import Picker from './lib/components/Picker.svelte';
+  import { ui } from './lib/ui.svelte';
   import Toast from './lib/components/Toast.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
@@ -33,5 +34,10 @@
 
 {#if auth.signedIn}
   <Picker />
+  {#if ui.composeLoaded}
+    {#await import('./lib/components/ComposeDock.svelte') then { default: ComposeDock }}
+      <ComposeDock />
+    {/await}
+  {/if}
 {/if}
 <Toast />

@@ -1,0 +1,427 @@
+<script lang="ts">
+  /** The stack of compose windows pinned to the bottom right (full-screen and minimised pills included). */
+  import { composer, type ComposeWindow } from '../compose/compose.svelte';
+  import { mail } from '../sync/mail.svelte';
+  import { viewport } from '../viewport.svelte';
+  import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
+  import RecipientField from './RecipientField.svelte';
+
+  // The editor (ProseMirror) is a separate chunk, fetched when the first window opens.
+  const editorChunk = import('./EditorPane.svelte');
+
+  const open = $derived(composer.windows.find((w) => w.mode !== 'min'));
+  const mins = $derived(composer.windows.filter((w) => w.mode === 'min'));
+
+  function title(w: ComposeWindow): string {
+    return w.subject.trim() || (w.to[0]?.name ?? w.to[0]?.email) || 'New message';
+  }
+  function onkeydown(e: KeyboardEvent, w: ComposeWindow) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      void composer.close(w.id);
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void composer.send(w.id);
+    }
+  }
+  const identities = $derived(mail.identities);
+</script>
+
+{#if open}
+  {#key open.id}
+    {@const w = open}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <section
+      class="win"
+      class:full={w.mode === 'full' || viewport.layout === 'narrow'}
+      aria-label="Compose message"
+      onkeydown={(e) => onkeydown(e, w)}
+    >
+      <header>
+        <h2>{title(w)}</h2>
+        <span class="status" aria-live="polite">
+          {w.sending
+            ? 'Sending…'
+            : w.status === 'saving'
+              ? 'Saving…'
+              : w.status === 'saved'
+                ? 'Draft saved'
+                : ''}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          title="Minimise"
+          aria-label="Minimise"
+          onclick={() => composer.setMode(w.id, 'min')}
+        >
+          <Icon name="minus" size={14} />
+        </Button>
+        {#if viewport.layout !== 'narrow'}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            title={w.mode === 'full' ? 'Restore' : 'Full screen'}
+            aria-label={w.mode === 'full' ? 'Restore size' : 'Full screen'}
+            onclick={() => composer.setMode(w.id, w.mode === 'full' ? 'open' : 'full')}
+          >
+            <Icon name="maximize" size={14} />
+          </Button>
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          title="Save and close (Esc)"
+          aria-label="Save and close"
+          onclick={() => void composer.close(w.id)}
+        >
+          <Icon name="x" size={14} />
+        </Button>
+      </header>
+
+      <div class="fields">
+        {#if identities.length > 1}
+          <div class="field-row">
+            <label class="lbl" for="from-{w.id}">From</label>
+            <select
+              id="from-{w.id}"
+              class="from"
+              value={w.identityId}
+              onchange={(e) => {
+                w.identityId = e.currentTarget.value;
+                composer.changed(w.id);
+              }}
+            >
+              {#each identities as i (i.id)}
+                <option value={i.id}>{i.name ? `${i.name} <${i.email}>` : i.email}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+        <div class="to">
+          <div class="grow">
+            <RecipientField
+              label="To"
+              value={w.to}
+              autofocus={w.to.length === 0 && !w.subject}
+              onchange={(v) => {
+                w.to = v;
+                composer.changed(w.id);
+              }}
+            />
+          </div>
+          {#if !w.showCc || !w.showBcc}
+            <div class="ccs">
+              {#if !w.showCc}<button type="button" onclick={() => (w.showCc = true)}>
+                  Cc
+                </button>{/if}
+              {#if !w.showBcc}<button type="button" onclick={() => (w.showBcc = true)}>
+                  Bcc
+                </button>{/if}
+            </div>
+          {/if}
+        </div>
+        {#if w.showCc}
+          <RecipientField
+            label="Cc"
+            value={w.cc}
+            autofocus
+            onchange={(v) => {
+              w.cc = v;
+              composer.changed(w.id);
+            }}
+          />
+        {/if}
+        {#if w.showBcc}
+          <RecipientField
+            label="Bcc"
+            value={w.bcc}
+            autofocus
+            onchange={(v) => {
+              w.bcc = v;
+              composer.changed(w.id);
+            }}
+          />
+        {/if}
+        <div class="field-row">
+          <input
+            class="subject"
+            placeholder="Subject"
+            aria-label="Subject"
+            value={w.subject}
+            oninput={(e) => {
+              w.subject = e.currentTarget.value;
+              composer.changed(w.id);
+            }}
+          />
+        </div>
+      </div>
+
+      {#await editorChunk}
+        <div class="loading" aria-busy="true"></div>
+      {:then { default: EditorPane }}
+        <EditorPane
+          html={w.editorHtml}
+          autofocus={w.to.length > 0 || !!w.subject}
+          onchange={(h) => {
+            w.editorHtml = h;
+            composer.changed(w.id);
+          }}
+          onsend={() => void composer.send(w.id)}
+        />
+      {/await}
+
+      {#if w.quote}
+        <div class="quote">
+          <button
+            type="button"
+            class="dots"
+            aria-expanded={w.quoteOpen}
+            aria-label="Show quoted text"
+            onclick={() => (w.quoteOpen = !w.quoteOpen)}
+          >
+            •••
+          </button>
+          {#if w.quoteOpen}
+            <!-- Quoted mail is untrusted: show it as plain text, never as markup in the app's own document. -->
+            <pre class="qtext">{w.quote
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()}</pre>
+          {/if}
+        </div>
+      {/if}
+
+      <footer>
+        {#if composer.problem(w) && w.touched}
+          <span class="hint">{composer.problem(w)}</span>
+        {/if}
+        <span class="sp"></span>
+        <Button variant="ghost" size="sm" onclick={() => void composer.discard(w.id)}>
+          <Icon name="trash" size={14} />Discard
+        </Button>
+        <Button
+          variant="primary"
+          disabled={!!composer.problem(w) || w.sending}
+          onclick={() => void composer.send(w.id)}
+        >
+          <Icon name="send" size={14} />Send <span class="m-kbd">Ctrl ↵</span>
+        </Button>
+      </footer>
+    </section>
+  {/key}
+{/if}
+
+{#if mins.length}
+  <div class="pills">
+    {#each mins as w (w.id)}
+      <div class="pill">
+        <button type="button" class="open" onclick={() => composer.focus(w.id)}>{title(w)}</button>
+        <button
+          type="button"
+          class="close"
+          aria-label="Close {title(w)}"
+          onclick={() => void composer.close(w.id)}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .win {
+    position: fixed;
+    z-index: 40;
+    right: var(--space-6);
+    bottom: 0;
+    width: var(--size-composer);
+    max-width: calc(100vw - var(--space-4));
+    height: min(640px, calc(100vh - var(--space-8)));
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-raised);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-window);
+    animation: m-rise var(--dur-base) var(--ease-out);
+    transition:
+      width var(--dur-base) var(--ease-out),
+      height var(--dur-base) var(--ease-out),
+      right var(--dur-base) var(--ease-out);
+  }
+  .win.full {
+    right: 50%;
+    transform: translateX(50%);
+    width: min(960px, 100vw - var(--space-8));
+    height: calc(100vh - var(--space-8));
+    animation: m-fade var(--dur-fast) var(--ease-out);
+  }
+  @media (max-width: 720px) {
+    .win,
+    .win.full {
+      right: 0;
+      transform: none;
+      width: 100vw;
+      max-width: none;
+      height: 100dvh;
+      border-radius: 0;
+    }
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--line);
+  }
+  h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status {
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-right: var(--space-2);
+  }
+  .fields {
+    flex: none;
+  }
+  .field-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .field-row :global(.field-row) {
+    padding: 0;
+    border: 0;
+  }
+  .lbl {
+    width: 28px;
+    flex: none;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .from,
+  .subject {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .subject {
+    font-weight: 500;
+  }
+  .to {
+    display: flex;
+    align-items: baseline;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .ccs {
+    display: flex;
+    gap: var(--space-2);
+    padding-right: var(--space-4);
+    border-bottom: 1px solid var(--line);
+    align-self: stretch;
+    align-items: center;
+  }
+  .ccs button {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .ccs button:hover {
+    color: var(--accent-ink);
+  }
+  .loading {
+    flex: 1;
+  }
+  .quote {
+    flex: none;
+    max-height: 30%;
+    overflow-y: auto;
+    padding: 0 var(--space-4) var(--space-2);
+  }
+  .dots {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    color: var(--ink-muted);
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+  .dots:hover {
+    background: var(--bg-hover);
+  }
+  .qtext {
+    margin: var(--space-2) 0 0;
+    white-space: pre-wrap;
+    font: inherit;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  .sp {
+    flex: 1;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .pills {
+    position: fixed;
+    z-index: 39;
+    right: var(--space-6);
+    bottom: 0;
+    display: flex;
+    gap: var(--space-2);
+    flex-direction: row-reverse;
+  }
+  .pill {
+    display: flex;
+    align-items: center;
+    max-width: 220px;
+    background: var(--bg-raised);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    box-shadow: var(--shadow-pop);
+    animation: m-rise var(--dur-base) var(--ease-spring);
+  }
+  .open {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .close {
+    padding: var(--space-2);
+    color: var(--ink-muted);
+  }
+</style>

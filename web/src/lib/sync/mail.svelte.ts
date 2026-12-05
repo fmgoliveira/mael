@@ -25,6 +25,7 @@ import {
 import { openStore } from '../store/idb';
 import type { QueuedOp, Store } from '../store/types';
 import { toasts } from '../toast.svelte';
+import { ui } from '../ui.svelte';
 import { SyncEngine } from './engine';
 import { OpQueue } from './queue';
 
@@ -153,7 +154,15 @@ class MailState {
         this.channel?.postMessage('ops');
       },
       onFailed: (q, reason) => {
-        toasts.show(`Couldn't ${describe(q.op)}: ${reason}`, { tone: 'error', duration: 6000 });
+        const draftId = q.op.op === 'send' ? q.op.draft_id : null;
+        toasts.show(`Couldn't ${describe(q.op)}: ${reason}`, {
+          tone: 'error',
+          duration: 10_000,
+          // A failed send leaves the draft on the server: offer to reopen it.
+          action: draftId
+            ? { label: 'Open draft', run: () => ui.compose({ kind: 'draft', draftId }) }
+            : undefined,
+        });
       },
       catchUp: () => this.engine!.syncNow(),
     });
@@ -244,6 +253,12 @@ class MailState {
     await this.store?.putDraft(draft);
     this.drafts = [draft, ...this.drafts.filter((d) => d.id !== draft.id)];
     await this.dispatch({ op: 'save_draft', draft });
+  }
+
+  /** Drops a draft locally without telling the server (it was just sent; the server owns it now). */
+  async forgetDraft(id: string): Promise<void> {
+    await this.store?.deleteDraft(id);
+    this.drafts = this.drafts.filter((d) => d.id !== id);
   }
 
   async deleteDraft(id: string): Promise<void> {

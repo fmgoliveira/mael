@@ -1,0 +1,488 @@
+<script lang="ts">
+  /**
+   * The rich-text editor (TipTap). Loaded lazily by `Composer.svelte`, so none of ProseMirror is in the initial bundle.
+   * Pasted content is reduced to what the toolbar can produce, and pasted images are refused (attachments need server support).
+   */
+  import { onMount } from 'svelte';
+  import { Editor } from '@tiptap/core';
+  import StarterKit from '@tiptap/starter-kit';
+  import { TextStyleKit } from '@tiptap/extension-text-style';
+  import Icon from './Icon.svelte';
+  import { TEXT_COLORS } from '../mail/lightTokens';
+  import { toasts } from '../toast.svelte';
+  import type { IconName } from './icons';
+
+  type Props = {
+    html: string;
+    onchange: (html: string) => void;
+    onsend: () => void;
+    autofocus?: boolean;
+  };
+  let { html, onchange, onsend, autofocus = false }: Props = $props();
+
+  let host: HTMLDivElement | undefined = $state();
+  let editor: Editor | undefined = $state.raw();
+  /** Bumped on every transaction so the toolbar's active states re-derive. */
+  let tick = $state(0);
+  let menu = $state<null | 'color' | 'size' | 'link'>(null);
+  let linkText = $state('');
+
+  const SIZES = [
+    { label: 'Small', value: '12px' },
+    { label: 'Normal', value: null },
+    { label: 'Large', value: '18px' },
+    { label: 'Huge', value: '24px' },
+  ];
+
+  const is = (name: string, attrs?: Record<string, unknown>): boolean => {
+    void tick;
+    return !!editor?.isActive(name, attrs);
+  };
+
+  onMount(() => {
+    const ed = new Editor({
+      element: host!,
+      content: html,
+      extensions: [
+        StarterKit.configure({
+          heading: false,
+          horizontalRule: false,
+          link: {
+            openOnClick: false,
+            autolink: true,
+            HTMLAttributes: { rel: 'noopener noreferrer' },
+          },
+        }),
+        TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false }),
+      ],
+      editorProps: {
+        attributes: {
+          class: 'prose',
+          role: 'textbox',
+          'aria-multiline': 'true',
+          'aria-label': 'Message body',
+        },
+        handlePaste(_view, event) {
+          const items = [...(event.clipboardData?.items ?? [])];
+          if (items.some((i) => i.kind === 'file' && i.type.startsWith('image/'))) {
+            toasts.show('Pasting images is not supported yet.');
+            return true;
+          }
+          return false;
+        },
+        handleDrop(_v, event) {
+          if (event.dataTransfer?.files?.length) {
+            toasts.show('Attachments are not supported yet.');
+            return true;
+          }
+          return false;
+        },
+        handleKeyDown(_v, e) {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onsend();
+            return true;
+          }
+          return false;
+        },
+      },
+      onUpdate: ({ editor: e }) => onchange(e.isEmpty ? '' : e.getHTML()),
+      onTransaction: () => tick++,
+    });
+    editor = ed;
+    if (autofocus) ed.commands.focus('start');
+    return () => ed.destroy();
+  });
+
+  function run(fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) {
+    if (editor) fn(editor.chain().focus()).run();
+  }
+
+  function openLink() {
+    if (!editor) return;
+    linkText = (editor.getAttributes('link').href as string | undefined) ?? 'https://';
+    menu = menu === 'link' ? null : 'link';
+  }
+  function applyLink() {
+    const href = linkText.trim();
+    if (!href || href === 'https://') run((c) => c.unsetLink());
+    else if (/^(https?:|mailto:)/i.test(href))
+      run((c) => c.extendMarkRange('link').setLink({ href }));
+    else toasts.show('Links must start with http:, https: or mailto:', { tone: 'error' });
+    menu = null;
+  }
+
+  type Btn = { icon: IconName; label: string; active?: () => boolean; act: () => void };
+  const groups: Btn[][] = [
+    [
+      { icon: 'undo', label: 'Undo', act: () => run((c) => c.undo()) },
+      { icon: 'redo', label: 'Redo', act: () => run((c) => c.redo()) },
+    ],
+    [
+      {
+        icon: 'bold',
+        label: 'Bold (Ctrl+B)',
+        active: () => is('bold'),
+        act: () => run((c) => c.toggleBold()),
+      },
+      {
+        icon: 'italic',
+        label: 'Italic (Ctrl+I)',
+        active: () => is('italic'),
+        act: () => run((c) => c.toggleItalic()),
+      },
+      {
+        icon: 'underline',
+        label: 'Underline (Ctrl+U)',
+        active: () => is('underline'),
+        act: () => run((c) => c.toggleUnderline()),
+      },
+      {
+        icon: 'strike',
+        label: 'Strikethrough',
+        active: () => is('strike'),
+        act: () => run((c) => c.toggleStrike()),
+      },
+    ],
+    [
+      {
+        icon: 'list',
+        label: 'Bulleted list',
+        active: () => is('bulletList'),
+        act: () => run((c) => c.toggleBulletList()),
+      },
+      {
+        icon: 'list-ordered',
+        label: 'Numbered list',
+        active: () => is('orderedList'),
+        act: () => run((c) => c.toggleOrderedList()),
+      },
+      {
+        icon: 'quote',
+        label: 'Quote',
+        active: () => is('blockquote'),
+        act: () => run((c) => c.toggleBlockquote()),
+      },
+      {
+        icon: 'code',
+        label: 'Code',
+        active: () => is('code'),
+        act: () => run((c) => c.toggleCode()),
+      },
+    ],
+  ];
+  const sizeNow = $derived.by(() => {
+    void tick;
+    return (editor?.getAttributes('textStyle').fontSize as string | undefined) ?? null;
+  });
+  const colorNow = $derived.by(() => {
+    void tick;
+    return (editor?.getAttributes('textStyle').color as string | undefined) ?? null;
+  });
+</script>
+
+<svelte:window
+  onpointerdown={(e) => {
+    if (menu && !(e.target as Element).closest?.('.tb-menu-host')) menu = null;
+  }}
+/>
+
+<div class="wrap">
+  <div class="toolbar" role="toolbar" aria-label="Formatting">
+    {#each groups as g, gi (gi)}
+      <div class="grp">
+        {#each g as b (b.icon)}
+          <button
+            type="button"
+            class="tb"
+            class:on={b.active?.()}
+            title={b.label}
+            aria-label={b.label}
+            aria-pressed={b.active ? b.active() : undefined}
+            onmousedown={(e) => e.preventDefault()}
+            onclick={b.act}
+          >
+            <Icon name={b.icon} size={15} />
+          </button>
+        {/each}
+      </div>
+    {/each}
+    <div class="grp tb-menu-host">
+      <button
+        type="button"
+        class="tb wide"
+        title="Text size"
+        aria-haspopup="menu"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => (menu = menu === 'size' ? null : 'size')}
+      >
+        {SIZES.find((s) => s.value === sizeNow)?.label ?? 'Normal'}
+      </button>
+      {#if menu === 'size'}
+        <div class="menu" role="menu">
+          {#each SIZES as s (s.label)}
+            <button
+              type="button"
+              role="menuitem"
+              class="mi"
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => {
+                run((c) => (s.value ? c.setFontSize(s.value) : c.unsetFontSize()));
+                menu = null;
+              }}
+            >
+              {s.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="grp tb-menu-host">
+      <button
+        type="button"
+        class="tb"
+        title="Text colour"
+        aria-label="Text colour"
+        aria-haspopup="menu"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => (menu = menu === 'color' ? null : 'color')}
+      >
+        <span class="a">A</span><span class="bar" style:background={colorNow ?? 'var(--ink)'}
+        ></span>
+      </button>
+      {#if menu === 'color'}
+        <div class="menu swatches" role="menu">
+          {#each TEXT_COLORS as c (c.token)}
+            <button
+              type="button"
+              role="menuitem"
+              class="sw"
+              title={c.name}
+              aria-label={c.name}
+              style:background={c.value}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => {
+                run((cc) => (c.token === 'ink' ? cc.unsetColor() : cc.setColor(c.value)));
+                menu = null;
+              }}
+            ></button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="grp tb-menu-host">
+      <button
+        type="button"
+        class="tb"
+        class:on={is('link')}
+        title="Link"
+        aria-label="Link"
+        aria-haspopup="dialog"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={openLink}
+      >
+        <Icon name="link" size={15} />
+      </button>
+      {#if menu === 'link'}
+        <form
+          class="menu linkbox"
+          onsubmit={(e) => {
+            e.preventDefault();
+            applyLink();
+          }}
+        >
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="input"
+            bind:value={linkText}
+            aria-label="Link address"
+            spellcheck="false"
+            autofocus
+          />
+          <button type="submit" class="mi">Apply</button>
+        </form>
+      {/if}
+    </div>
+    <div class="grp end">
+      <button
+        type="button"
+        class="tb"
+        disabled
+        title="Attachments: coming soon"
+        aria-label="Attach file (coming soon)"
+      >
+        <Icon name="paperclip" size={15} />
+      </button>
+      <button
+        type="button"
+        class="tb"
+        disabled
+        title="Inline images: coming soon"
+        aria-label="Insert image (coming soon)"
+      >
+        <Icon name="image" size={15} />
+      </button>
+    </div>
+  </div>
+  <div class="host" bind:this={host}></div>
+</div>
+
+<style>
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .grp {
+    position: relative;
+    display: flex;
+    gap: 1px;
+    padding-right: var(--space-1);
+    margin-right: var(--space-1);
+    border-right: 1px solid var(--line);
+  }
+  .grp.end {
+    margin-left: auto;
+    border: 0;
+    margin-right: 0;
+    padding-right: 0;
+  }
+  .tb {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+    color: var(--ink-muted);
+    font-size: 12px;
+    transition: background-color var(--dur-instant) var(--ease-out);
+  }
+  .tb.wide {
+    padding: 0 var(--space-2);
+  }
+  .tb:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--ink);
+  }
+  .tb.on {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .tb:disabled {
+    opacity: 0.4;
+  }
+  .a {
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 14px;
+    color: var(--ink);
+  }
+  .bar {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+  }
+  .menu {
+    position: absolute;
+    z-index: 10;
+    top: 100%;
+    left: 0;
+    margin-top: 4px;
+    padding: var(--space-1);
+    background: var(--bg-raised);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop);
+    display: flex;
+    flex-direction: column;
+    min-width: 120px;
+    animation: m-rise var(--dur-fast) var(--ease-out);
+  }
+  .menu.swatches {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 152px;
+    gap: 6px;
+    padding: var(--space-2);
+  }
+  .menu.linkbox {
+    flex-direction: row;
+    gap: var(--space-1);
+    min-width: 280px;
+  }
+  .sw {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    transition: transform var(--dur-fast) var(--ease-spring);
+  }
+  .sw:hover {
+    transform: scale(1.2);
+  }
+  .mi {
+    text-align: left;
+    padding: 5px var(--space-2);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+  }
+  .mi:hover {
+    background: var(--bg-hover);
+  }
+  .host {
+    flex: 1;
+    min-height: 160px;
+    overflow-y: auto;
+    padding: var(--space-3) var(--space-4);
+    cursor: text;
+  }
+  .host :global(.prose) {
+    outline: none;
+    min-height: 140px;
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .host :global(.prose p) {
+    margin: 0 0 8px;
+  }
+  .host :global(.prose ul),
+  .host :global(.prose ol) {
+    margin: 0 0 8px;
+    padding-left: 24px;
+  }
+  .host :global(.prose li p) {
+    margin: 0;
+  }
+  .host :global(.prose blockquote) {
+    margin: 8px 0;
+    padding-left: var(--space-3);
+    border-left: 3px solid var(--line-strong);
+    color: var(--ink-muted);
+  }
+  .host :global(.prose code) {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--bg-inset);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .host :global(.prose pre) {
+    background: var(--bg-inset);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+  .host :global(.prose a) {
+    color: var(--accent-ink);
+    text-decoration: underline;
+  }
+</style>
