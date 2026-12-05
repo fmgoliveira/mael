@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
+  import Brand from '../../lib/components/Brand.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import { auth } from '../../lib/auth/auth.svelte';
   import { loginErrorMessage } from '../../lib/auth/messages';
@@ -50,7 +51,7 @@
 
 <div class="screen">
   <div class="card">
-    <h1 class="brand">Mael</h1>
+    <h1 class="brand" aria-label="Mael"><Brand height={40} /></h1>
     {#if step === 'password'}
       <p class="lead">Sign in to your mail.</p>
       <form onsubmit={next}>
@@ -119,10 +120,7 @@
   }
   .brand {
     margin: 0 0 var(--space-1);
-    font-size: 28px;
-    line-height: 34px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
+    line-height: 0;
   }
   .lead {
     margin: 0 0 var(--space-6);

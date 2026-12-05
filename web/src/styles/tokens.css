@@ -3,6 +3,7 @@
 :root {
   --font-sans: Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-display: "Bricolage Grotesque", Inter, "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -208,7 +209,7 @@
 }
 
 .t-display {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: 28px;
   line-height: 34px;
   font-weight: 650;
@@ -216,7 +217,7 @@
 }
 
 .t-title {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: 20px;
   line-height: 28px;
   font-weight: 600;

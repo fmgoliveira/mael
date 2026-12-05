@@ -35,6 +35,7 @@
     animation: m-rise var(--dur-slow) var(--ease-out);
   }
   h2 {
+    font-family: var(--font-display);
     margin: var(--space-2) 0 0;
     color: var(--ink);
   }

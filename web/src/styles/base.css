@@ -6,6 +6,26 @@
   src: url('/fonts/InterVariable.woff2') format('woff2');
 }
 
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/BricolageGrotesque.woff2') format('woff2');
+}
+
+:root {
+  --brand-gold: #f0a800;
+}
+:root[data-theme='dark'] {
+  --brand-gold: #ffd36b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --brand-gold: #ffd36b;
+  }
+}
+
 *,
 *::before,
 *::after {
@@ -226,6 +246,7 @@ a {
 
 /* Settings pages: a title, a hint, then cards made of rows (label and hint left, control right). */
 .s-title {
+  font-family: var(--font-display);
   margin: 0;
   font-size: 24px;
   line-height: 32px;

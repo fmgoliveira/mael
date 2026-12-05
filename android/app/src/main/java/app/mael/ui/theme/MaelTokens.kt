@@ -134,6 +134,7 @@ object MaelShadowsDark {
 object MaelFontFamilies {
     const val sans = "Inter, \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, system-ui, sans-serif"
     const val mono = "\"JetBrains Mono\", ui-monospace, Consolas, monospace"
+    const val display = "\"Bricolage Grotesque\", Inter, \"Segoe UI Variable Display\", \"Segoe UI\", Roboto, system-ui, sans-serif"
 }
 
 /** Spacing tokens in dp. */

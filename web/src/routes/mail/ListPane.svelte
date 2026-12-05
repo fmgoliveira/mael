@@ -243,6 +243,7 @@
   }
   h1 {
     margin: 0;
+    font-family: var(--font-display);
     font-size: 20px;
     line-height: 28px;
     font-weight: 650;

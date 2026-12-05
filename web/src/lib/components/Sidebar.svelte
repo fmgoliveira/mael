@@ -2,6 +2,7 @@
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
   import Icon from './Icon.svelte';
+  import Brand from './Brand.svelte';
   import type { IconName } from './icons';
   import type { Mailbox } from '../proto/Mailbox';
 
@@ -100,7 +101,7 @@
 
 <nav class="sidebar" class:rail aria-label="Mailboxes">
   <div class="top">
-    {#if !rail}<span class="brand">Mael</span>{/if}
+    {#if !rail}<Brand height={22} />{/if}
     {#if ontoggle}
       <button
         class="tool"
@@ -278,11 +279,6 @@
   .rail .top {
     justify-content: center;
     padding: 0;
-  }
-  .brand {
-    font-weight: 650;
-    font-size: 17px;
-    letter-spacing: -0.02em;
   }
   .tool {
     display: grid;

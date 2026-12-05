@@ -30,7 +30,7 @@ Plain, short, sentence case. Verbs on buttons ("Snooze", "Send later", "Mark as 
 
 ## Type
 
-One family, **Inter** (bundled in the apps; `Segoe UI Variable` / `Roboto` fallback). Styles: `display`, `title`, `heading`, `body`, `body-strong`, `reading`, `label`, `caption`, plus `code` in JetBrains Mono for search operators and HTML source. Weight carries hierarchy before size: unread sender is `body-strong`, read sender is `body` in `ink-muted`. Nothing smaller than 12px.
+Two families. **Bricolage Grotesque** (SIL OFL, subset bundled at `web/static/fonts/`) is for `display` and `title` styles and page titles (list header, settings titles, empty states, login). **Inter** is everything else (bundled in the apps; `Segoe UI Variable` / `Roboto` fallback). Styles: `display`, `title`, `heading`, `body`, `body-strong`, `reading`, `label`, `caption`, plus `code` in JetBrains Mono for search operators and HTML source. Weight carries hierarchy before size: unread sender is `body-strong`, read sender is `body` in `ink-muted`. Nothing smaller than 12px.
 
 ## Shape and depth
 
@@ -46,7 +46,11 @@ Line icons on a 24px grid, 1.6px stroke, round caps and joins, drawn at 16px in 
 
 ## Logo
 
-No logo yet. Until one exists, the wordmark is "Mael" set in Inter 650 at `display` size in `ink`.
+**Mark**: three rounded bars of rising height (a stack of mail rotated 90°) with a gold dot top-right. The dot is `--brand-gold` (`#F0A800` light, `#FFD36B` dark) and never touches the last bar.
+
+**Lockup**: the bars act as the "m" of "mael"; the text "ael" is Bricolage Grotesque 700, outlined. The tallest letter ("l") is 75% of the bar height, and the first bar's bottom sits on the text baseline. Use the lockup where there is room (login, expanded sidebar) and the mark alone elsewhere (rail, favicon, app icons).
+
+**Assets** are generated, not hand-edited: `python3 design/brand/build.py` (needs `fonttools`, `Pillow`, Playwright) writes `design/brand/{svg,windows,android}`, `web/static/` (favicon, apple-touch, PWA icons) and `web/src/lib/brand.ts`. The app renders the lockup with `Brand.svelte` (inline SVG, `currentColor` + gold dot). The Tauri and Android scaffolds do not exist yet; their icons are ready in `design/brand/windows` and `design/brand/android` for those issues to copy.
 
 ## Platforms
 
