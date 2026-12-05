@@ -11,7 +11,7 @@ Mael is a self-hosted, unified-inbox mail client for Windows, Android and the we
 2. **One accent.** Mael blue (`accent`) marks the one thing that matters in a view: the primary button, the unread dot, the selection edge, the focus ring. Never more than one accent-filled button per view.
 3. **Fast is a feature.** Every action is optimistic and confirmed with motion within `dur-fast`; undo is always one key (`Z`) or one tap away in a `Toast`.
 4. **Keyboard first on desktop, thumb first on Android.** Every action has a shortcut and appears in the Command palette; on Android every list action is reachable by swipe or long-press.
-5. **Calm density.** Desktop defaults to 14px UI text on a 4px grid with 68px rows (`size-row`); a compact density drops rows to 40px. Android uses 48dp touch targets and scales type up one step (see `body` usage notes).
+5. **Density is a choice.** Three list densities: Compact (one thin 32px line, `size-row-compact`, default on Windows/web), Cozy (52px, two lines) and Comfortable (68px, three lines with avatar, default on Android). UI text is 14px on a 4px grid. Android uses 48dp touch targets and scales type up one step (see `body` usage notes).
 
 ## Voice
 
@@ -54,7 +54,7 @@ No logo yet. Until one exists, the wordmark is "Mael" set in Inter 650 at `displ
 
 ## Components
 
-Button, Avatar, Label chip, Message row, Sidebar, Smart inbox tabs, Search field, Composer (with signature block), Thread view, Toast (undo), Command palette, Swipe actions. Each has guidelines and a live preview.
+Button, Avatar, Label chip, Message row, Compact list, Smart inbox (auto categories: People, Invitations, Notifications, Newsletters, plus manual Pinned), Sidebar, Smart inbox tabs, Search field, Composer (with signature block), Thread view, Toast (undo), Command palette, Swipe actions. Each has guidelines and a live preview.
 
 ## Motion
 
@@ -85,7 +85,7 @@ Rules:
 
 ### Desktop and web (≥ 1100px)
 
-Three panes: Sidebar (`size-sidebar`, 240px, `bg-sidebar`) · Message list (`size-list`, 380px, resizable 320–520) · Reader (fills). Panes separated by `line`. Above the list: Smart inbox tabs and the list toolbar. The reader keeps `space-8` side padding and caps mail bodies at 760px wide, centred.
+Three panes: Sidebar (`size-sidebar`, 240px, `bg-sidebar`) · Message list (`size-list`, 380px, resizable 320–520) · Reader (fills). Panes separated by `line`. Above the list: the list toolbar (density, Smart Inbox on/off, select). The Smart Inbox shows grouped category sections by default, or tabs. The reader keeps `space-8` side padding and caps mail bodies at 760px wide, centred.
 
 ### Medium (720–1099px)
 
@@ -97,7 +97,11 @@ One pane at a time: list → thread → composer as full-screen sheets. Android:
 
 ### Density
 
-Comfortable (default): `size-row` 68px, three lines (sender, subject, snippet). Compact: 40px, one line (sender · subject — snippet · time).
+Switchable per device in the list toolbar or `Ctrl+Shift+D`:
+
+- **Compact** (Windows/web default): `size-row-compact` 32px, one thin line: unread dot · account dot · sender · chips + subject — snippet · time.
+- **Cozy**: `size-row-cozy` 52px, two lines: sender + time, subject — snippet.
+- **Comfortable** (Android default): `size-row` 68px, three lines with avatar.
 
 ### Composer
 
@@ -109,6 +113,14 @@ Desktop: floating window 640px wide (`size-composer`), bottom-right, `radius-lg`
 
 ## Component guidelines
 
+### CompactList
+
+The message list at Compact density: one 32px line per conversation (`size-row-compact`), like Spark and Notion Mail. Columns: unread dot (`accent`), account dot (`account-*`), sender (160px max), chips + subject + snippet (subject `ink-muted`, snippet `ink-subtle`), time. Unread: sender `body-strong` in `ink`, subject 500 in `ink`. Selected: `bg-selected` with a 3px inset `accent` edge. Hover swaps the time for quick actions (Done, Snooze, Pin). Density is a setting: Compact (default on Windows/web), Cozy (`size-row-cozy`, two lines), Comfortable (`size-row`, three lines with avatar; default on Android). Switch with `Ctrl+Shift+D` or the list toolbar.
+
+### SmartInbox
+
+Spark-style grouped inbox. The server auto-categorizes every new conversation into People, Invitations, Notifications or Newsletters; Pinned is a manual group that always sits on top. Group headers are 32px rows in `caption` weight 600 with an icon and count; Pinned uses `snooze` colour. People and Invitations list every conversation; Notifications and Newsletters collapse into one stacked row ("GitHub, Revolut and 11 more") that expands on click, with "Mark all done" on the header. Users can reorder or hide groups, show categories as tabs instead (SmartInboxTabs), or turn the Smart Inbox off for a plain chronological list. Moving a conversation to another category teaches a sender rule.
+
 ### MessageRow
 
 One conversation in the list. Avatar, sender (with message count), time, subject, snippet; chips and icons (attachment, pinned, snoozed) lead the snippet line. Unread: 7px `accent` dot at the left edge, sender `body-strong` in `ink`, subject 500. Selected: `bg-selected` with a 3px `accent` edge. Read: sender and subject in `ink-muted`. Hover reveals quick actions (Done, Snooze, Pin) at the right, replacing the time. Height `size-row`; compact 40px.
@@ -119,7 +131,7 @@ Navigation on `bg-sidebar`: search, unified views (All inboxes, Pinned, Snoozed,
 
 ### SmartInboxTabs
 
-Segmented control splitting the inbox into People, Notifications and Newsletters (Spark Smart Inbox). Pill track on `bg-inset`; the active segment lifts onto `bg-raised` with `shadow-sm` and slides between positions (`dur-base`, `ease-in-out`). Can be turned off for a single chronological inbox.
+Optional tab mode for the Smart Inbox categories: People, Invitations, Notifications, Newsletters. The default presentation is grouped sections (SmartInbox). Pill track on `bg-inset`; the active segment lifts onto `bg-raised` with `shadow-sm` and slides between positions (`dur-base`, `ease-in-out`). Can be turned off for a single chronological inbox.
 
 ### SearchField
 
