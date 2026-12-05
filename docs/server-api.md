@@ -36,6 +36,14 @@ threads; with `apply_to_sender` the choice is stored per sender and also applied
 written together, so expect lower on real mail; add misses to
 `crates/sync/tests/fixtures/categorize.txt`).
 
+## M3: providers, library, contacts, search
+
+- **Gmail** (REST + history) and **Microsoft Graph** (per-folder delta; the `deltaLink` is the cursor; ids change on move) implement `ProviderAdapter` and pass the shared conformance suite against stateful fakes. OAuth is hand-rolled PKCE (`/oauth/providers`, `POST /oauth/:provider/start`, public callback); setup in `docs/setup-google.md`, `docs/setup-microsoft.md`.
+- **Library** (synced through the change feed as `signatures`, `templates`, `views`): `GET /signatures|templates|views`, `PUT|DELETE /<kind>/:id`. **Addresses**: `GET /identities`, `POST /accounts/:id/identities`, `PATCH|DELETE /identities/:id`; `GET /messages/:id/reply-identity`.
+- **Contacts**: `GET /contacts/suggest?q=&limit=`, `GET /contacts/summary?email=`. Rebuilt from message history (score `ln(1+3·sent+received)` with a 180-day half-life blend; one-way mail from never-written-to senders weighs 0.25, capped at 4 messages), plus provider contacts at 0.3. Rebuild is debounced to 60 s.
+- **Search**: `GET /search?q=&cursor=&limit=` over a Tantivy index in `<data_dir>/index` (derived data; `mael-server reindex` rebuilds). Operators: `from: to: subject: has:attachment is:unread|read|starred|pinned|draft in: label: account: category: before: after:`, quotes, `-` negation; anything else is free text. Trash/spam are hidden unless `in:` is used. Body words are indexed without positions, so a quoted phrase in the body matches when all its words occur; quoted `>` lines are not indexed.
+- **Uploads**: `POST /uploads?filename=&cid=` (raw body, 30 MB) → `DraftAttachment`; `Draft.attachments` are read on send. `set_setting` op syncs a small set of settings.
+
 ## Known limitations of M1
 
 - IMAP has no labels, snooze or scheduled send (ops return `failed` with a reason; scheduling arrives in M4).

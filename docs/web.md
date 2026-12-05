@@ -25,19 +25,28 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 - **Shortcuts.** One `commands` list feeds the key handler, the `?` cheat sheet and the palette. Typing in inputs, the editor or any compose window disables everything except `Ctrl+K` and `Ctrl+Shift+D`. Presets: `mael` (Spark-like, default), `gmail`, `spark`.
 - **Layout.** `settings.layout` is `single` (default: a conversation replaces the list, `Esc` goes back) or `split` (list and reader side by side, resizable). `settings.sidebarCollapsed` holds the icons-only sidebar; `[` toggles it. Smart Inbox modes are `rows` (summary rows above the people mail), `tabs` and `off`; the older stored `groups` value migrates to `rows`.
 - **No default button styling.** `base.css` resets `button`, so a component that forgets `border: 0` no longer shows the browser outline. Soft fills come from `--hover-fill` and `--active-fill`.
-- **Settings are per device** (localStorage). The server has no `set_setting` yet.
+- **Settings**: layout, density and similar choices are per device (localStorage). Signature placement (`signatureAbove`, `signatureDelimiter`) syncs through the `set_setting` op (`SYNCED` in `settings.svelte.ts`).
 - **Tokens at rest.** Access and refresh tokens live in `localStorage` so every tab and reloads share one session; the CSP and the absence of any third-party script are the mitigation. See `lib/auth/storage.ts`.
 
-## Not available yet (server work needed)
+## M3 additions
 
-| Feature | Missing on the server |
+- **Composer**: signature kept outside TipTap (like the quote) as `<div data-mael-signature="id">`, swapped from the footer picker without touching typed text; the identity's default follows the From choice; replies pick the identity from `GET /messages/:id/reply-identity`. Attach button, paste and drop upload to `POST /uploads` and become `Draft.attachments` (pasted pictures are plain attachments; no inline-image extension is installed). Templates menu fills `{first_name}`, `{name}`, `{email}` from the first recipient.
+- **Settings**: Addresses (aliases, default signatures), Signatures (HTML source with a sandboxed preview), Templates. Gmail/Microsoft sign-in buttons appear when the server has the provider configured; a failed account shows a Reconnect button.
+- **Search** (`/` or the sidebar button): `search:<query>` view backed by `GET /search`; the grammar is in `docs/server-api.md`. "Save as view" stores it as a synced view, shown in the sidebar under Views (`view:<id>`), with move up/down and delete in its header.
+- **Contacts**: `RecipientField` asks `GET /contacts/suggest` and falls back to addresses in synced threads.
+- Signatures, templates and views are fetched over REST (`library.svelte.ts`) and refreshed on change pages; they are not in IndexedDB.
+
+## Not available yet
+
+| Feature | Missing |
 |---|---|
-| Attachments and pasted images in the composer | upload endpoint and `Draft` attachments (buttons are disabled with a tooltip) |
-| Snooze, Send later | `snooze`, `send_at` and `cancel_send` ops |
-| Labels on IMAP accounts | provider label support |
-| Connection test before saving an account, error detail | `POST /accounts/test`, `status_detail` on `Account`. The form instead creates the account and shows its live status, offering "Remove and try again" on a rejected login |
-| Mailbox role overrides | account PATCH only takes `name` and `color` |
-| Settings sync across devices | `set_setting` op |
+| Snooze, Send later | `snooze`, `send_at` and `cancel_send` ops (M4) |
+| Signature image upload, rich signature editor | only HTML source for now |
+| Saved-view grouping (`group_by`) | stored, not rendered; only `sort` applies |
+| Search of mail not yet synced | no provider-side fallback search |
+| Sender popover with `/contacts/summary` | endpoint exists, no UI yet |
+| Connection test before saving an IMAP account | `POST /accounts/test` exists; the form still creates the account and shows live status |
+| Mailbox role overrides UI | API only |
 
 ## Checks
 
