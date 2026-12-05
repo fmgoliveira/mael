@@ -8,6 +8,7 @@
 //!   transaction obtained from [`Store::begin`].
 
 pub mod accounts;
+pub mod blobs;
 pub mod changes;
 mod codec;
 pub mod mailboxes;
@@ -194,4 +195,21 @@ pub(crate) async fn touch(
         .await?;
     log_change(conn, user_id, entity, id, modseq, deleted).await?;
     Ok(modseq)
+}
+
+impl Store {
+    /// Every blob hash still referenced by a row (message bodies, attachments, queued mail).
+    /// Feed this to [`blobs::BlobStore::gc`].
+    pub async fn referenced_blobs(&self) -> Result<std::collections::HashSet<String>> {
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT raw_blob FROM message WHERE raw_blob IS NOT NULL AND deleted = 0
+             UNION SELECT html_blob FROM message WHERE html_blob IS NOT NULL AND deleted = 0
+             UNION SELECT text_blob FROM message WHERE text_blob IS NOT NULL AND deleted = 0
+             UNION SELECT blob_hash FROM attachment WHERE blob_hash IS NOT NULL
+             UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
 }
