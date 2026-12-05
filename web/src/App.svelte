@@ -6,6 +6,9 @@
   import MailRoute from './routes/mail/MailRoute.svelte';
   import Picker from './lib/components/Picker.svelte';
   import { ui } from './lib/ui.svelte';
+  import { installKeys } from './lib/keys/engine';
+  import CommandPalette from './lib/components/CommandPalette.svelte';
+  import CheatSheet from './lib/components/CheatSheet.svelte';
   import Toast from './lib/components/Toast.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
@@ -21,6 +24,11 @@
     else void mail.stop();
   });
 
+  // Shortcuts exist only while signed in.
+  $effect(() => {
+    if (auth.signedIn) return installKeys();
+  });
+
   const route = $derived(router.route);
 </script>
 
@@ -34,6 +42,8 @@
 
 {#if auth.signedIn}
   <Picker />
+  {#if ui.paletteOpen}<CommandPalette />{/if}
+  {#if ui.cheatSheetOpen}<CheatSheet />{/if}
   {#if ui.composeLoaded}
     {#await import('./lib/components/ComposeDock.svelte') then { default: ComposeDock }}
       <ComposeDock />
