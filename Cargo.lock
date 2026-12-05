@@ -1257,6 +1257,7 @@ dependencies = [
  "async-imap",
  "async-trait",
  "futures-util",
+ "mael-core",
  "mael-proto",
  "mael-store",
  "mael-sync",

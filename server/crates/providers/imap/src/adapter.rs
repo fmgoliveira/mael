@@ -423,6 +423,8 @@ impl ProviderAdapter for ImapAdapter {
             tokio::time::sleep(timeout).await;
             return Ok(true);
         }
+        // Servers drop idle connections after ~30 min (RFC 2177): re-issue IDLE well before that.
+        let timeout = timeout.min(Duration::from_secs(25 * 60));
         self.select("INBOX").await?;
         let sess = self
             .session
