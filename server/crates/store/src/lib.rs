@@ -18,6 +18,7 @@ pub mod mailboxes;
 pub mod messages;
 mod migrate;
 pub mod oplog;
+pub mod senders;
 pub mod threads;
 
 use std::path::Path;

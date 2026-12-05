@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use mael_core::crypto::MasterKey;
 use mael_mime::{build, OutgoingMessage};
-use mael_proto::{Address, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult};
-use mael_store::accounts::{get_account, get_identity, AccountRecord};
+use mael_proto::{
+    Address, Category, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult,
+};
+use mael_store::accounts::{get_account, get_identity, list_identities, AccountRecord};
 use mael_store::blobs::BlobStore;
 use mael_store::drafts::{delete_draft, get_draft, upsert_draft, DraftRecord};
 use mael_store::mailboxes::{list_mailboxes, MailboxRecord};
@@ -19,6 +21,7 @@ use mael_store::messages::{
     MessageRecord,
 };
 use mael_store::oplog::{get_outcome, prune, record_outcome};
+use mael_store::senders::{set_category_override, threads_from_sender};
 use mael_store::threads::{get_thread, set_pinned};
 use mael_store::{new_id, Store};
 
@@ -35,6 +38,9 @@ pub struct OpsEngine {
     key: MasterKey,
     factory: Arc<dyn AdapterFactory>,
 }
+
+/// How many of a sender's most recent threads follow a category choice.
+const SENDER_RECENT_THREADS: u32 = 200;
 
 /// A failed op: the reason shown to the user.
 type Failure = String;
@@ -207,6 +213,14 @@ impl OpsEngine {
                     .await
             }
             Op::Pin { thread_ids, pinned } => self.pin(user_id, thread_ids, *pinned).await,
+            Op::SetCategory {
+                thread_ids,
+                category,
+                apply_to_sender,
+            } => {
+                self.set_category(user_id, thread_ids, *category, *apply_to_sender)
+                    .await
+            }
             Op::SaveDraft { draft } => self.save_draft(user_id, draft).await,
             Op::DeleteDraft { draft_id } => {
                 let mut tx = self.store.begin().await.map_err(db)?;
@@ -311,6 +325,57 @@ impl OpsEngine {
         let mut tx = self.store.begin().await.map_err(db)?;
         for t in thread_ids {
             set_pinned(&mut tx, user_id, t.as_str(), pinned, now_ms())
+                .await
+                .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    /// Moves threads to a category. With `apply_to_sender`, remembers the choice for the sender
+    /// of each thread's first message and moves that sender's other recent threads as well.
+    async fn set_category(
+        &self,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+        category: Category,
+        apply_to_sender: bool,
+    ) -> Result<(), Failure> {
+        let threads = self.load_threads(user_id, thread_ids).await?;
+        let mut tx = self.store.begin().await.map_err(db)?;
+        let mut targets: Vec<String> = thread_ids.iter().map(|t| t.as_str().to_owned()).collect();
+        if apply_to_sender {
+            let mut own: HashSet<String> = HashSet::new();
+            for (_, account_id, _) in &threads {
+                if let Some(a) = get_account(&mut tx, account_id).await.map_err(db)? {
+                    own.insert(a.email.to_ascii_lowercase());
+                }
+                for i in list_identities(&mut tx, account_id).await.map_err(db)? {
+                    own.insert(i.email.to_ascii_lowercase());
+                }
+            }
+            for (_, _, messages) in &threads {
+                let sender = messages
+                    .iter()
+                    .flat_map(|m| m.headers.from.iter())
+                    .map(|a| a.email.to_ascii_lowercase())
+                    .find(|e| !own.contains(e));
+                let Some(sender) = sender else {
+                    return Err("this conversation has no sender to remember".into());
+                };
+                set_category_override(&mut tx, user_id, &sender, category)
+                    .await
+                    .map_err(db)?;
+                targets.extend(
+                    threads_from_sender(&mut tx, user_id, &sender, SENDER_RECENT_THREADS)
+                        .await
+                        .map_err(db)?,
+                );
+            }
+        }
+        for t in targets {
+            mael_store::threads::set_category(&mut tx, user_id, &t, category)
                 .await
                 .map_err(db)?;
         }

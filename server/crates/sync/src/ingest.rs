@@ -1,11 +1,12 @@
 //! Writing provider data into the store: messages, threads, bodies.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use mael_core::crypto::sha256_hex;
 use mael_mime::{parse, sanitize_html, ParsedMessage, SanitizeOptions};
 use mael_proto::Timestamp;
+use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
 use mael_store::mailboxes::get_mailbox;
@@ -13,12 +14,15 @@ use mael_store::messages::{
     find_by_remote_id, find_pending_placement, get_body_refs, get_message, remove_placement,
     set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
 };
+use mael_store::senders::{category_override, has_written_to};
 use mael_store::sqlx::SqliteConnection;
+use mael_store::threads::{get_thread, set_category};
 use mael_store::{new_id, Store, StoreError};
 
 use crate::adapter::{
     DeltaSink, MailboxDelta, ProviderError, ProviderResult, RawContent, RemoteMessage,
 };
+use crate::categorize::{categorize, Context, Signals};
 use crate::threading::{assign_thread, recompute_thread, ThreadMsg};
 
 /// Deterministic internal id of the message at `(mailbox, remote_id)`, so re-syncs update rows
@@ -190,6 +194,8 @@ pub async fn apply_delta(
     // Phase 2: one write transaction.
     let mut tx = ctx.store.begin().await?;
     let mut touched: BTreeSet<String> = BTreeSet::new();
+    // New conversations and the signals of their oldest message in this batch.
+    let mut fresh: BTreeMap<String, (i64, Signals)> = BTreeMap::new();
     let mut changed = 0;
     for p in &prepared {
         let existing = get_message(&mut tx, &p.id).await?;
@@ -212,9 +218,16 @@ pub async fn apply_delta(
                     reply_like,
                     date,
                 };
-                assign_thread(&mut tx, &ctx.user_id, &ctx.account_id, &tm)
+                let thread_id = assign_thread(&mut tx, &ctx.user_id, &ctx.account_id, &tm)
                     .await?
-                    .thread_id
+                    .thread_id;
+                if get_thread(&mut tx, &thread_id).await?.is_none() {
+                    let older = fresh.get(&thread_id).is_none_or(|(d, _)| date < *d);
+                    if older {
+                        fresh.insert(thread_id.clone(), (date, Signals::of(&p.parsed)));
+                    }
+                }
+                thread_id
             }
         };
         let mut record = to_record(
@@ -257,9 +270,38 @@ pub async fn apply_delta(
     for t in touched {
         recompute_thread(&mut tx, &ctx.user_id, &t).await?;
     }
+    categorize_new_threads(ctx, &mut tx, fresh).await?;
     tx.commit().await?;
     ctx.store.announce().await;
     Ok((changed, removed))
+}
+
+/// Gives every conversation created in this batch its Smart Inbox category.
+async fn categorize_new_threads(
+    ctx: &IngestCtx,
+    conn: &mut SqliteConnection,
+    fresh: BTreeMap<String, (i64, Signals)>,
+) -> Result<(), StoreError> {
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    let mut own: BTreeSet<String> = BTreeSet::new();
+    if let Some(a) = get_account(conn, &ctx.account_id).await? {
+        own.insert(a.email.to_ascii_lowercase());
+    }
+    for i in list_identities(conn, &ctx.account_id).await? {
+        own.insert(i.email.to_ascii_lowercase());
+    }
+    for (thread_id, (_, signals)) in fresh {
+        let context = Context {
+            override_: category_override(conn, &ctx.user_id, &signals.from).await?,
+            from_self: own.contains(&signals.from),
+            written_to: has_written_to(conn, &ctx.user_id, &signals.from).await?,
+        };
+        let category = categorize(&signals, &context);
+        set_category(conn, &ctx.user_id, &thread_id, category).await?;
+    }
+    Ok(())
 }
 
 /// Stores the full raw message of an already known message: blobs, parsed body fields,
