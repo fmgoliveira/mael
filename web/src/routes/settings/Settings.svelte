@@ -106,7 +106,7 @@
   main {
     flex: 1;
     min-width: 0;
-    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    margin: var(--space-3) var(--space-3) var(--space-3) 0;
     border-radius: var(--radius-lg);
     background: var(--bg-panel);
     box-shadow:

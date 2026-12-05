@@ -112,12 +112,12 @@ describe('stackSummary', () => {
 });
 
 describe('layout', () => {
-  it('places headers and compact rows at 30 px and rows at the density height', () => {
+  it('places headers and compact rows at 36 px and rows at the density height', () => {
     const entries = buildEntries(sample(), opts());
     const { tops, total } = layout(entries, 'compact');
-    expect(tops[1]! - tops[0]!).toBe(30);
-    expect(tops[2]! - tops[1]!).toBe(30);
-    expect(total).toBe(entries.length * 30);
+    expect(tops[1]! - tops[0]!).toBe(36);
+    expect(tops[2]! - tops[1]!).toBe(36);
+    expect(total).toBe(entries.length * 36);
     const cozy = layout(entries, 'cozy');
     expect(cozy.tops[2]! - cozy.tops[1]!).toBe(52);
   });

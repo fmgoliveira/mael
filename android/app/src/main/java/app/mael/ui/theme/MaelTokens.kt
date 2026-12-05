@@ -163,7 +163,7 @@ object MaelSize {
     val sizeList = 380.dp
     val sizeRow = 68.dp
     val sizeRowCozy = 52.dp
-    val sizeRowCompact = 30.dp
+    val sizeRowCompact = 36.dp
     val sizeControl = 32.dp
     val sizeComposer = 640.dp
 }

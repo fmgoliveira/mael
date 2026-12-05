@@ -256,9 +256,9 @@
   .sidebar {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-1);
     height: 100%;
-    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-3);
+    padding: var(--space-4) var(--space-3);
     overflow-y: auto;
     overflow-x: hidden;
   }
@@ -336,7 +336,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 2px;
+    gap: var(--space-1);
     width: 100%;
   }
   .folders {
@@ -356,8 +356,8 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 34px;
-    padding: 0 var(--space-3) 0 10px;
+    height: 36px;
+    padding: 0 var(--space-3) 0 var(--space-3);
     border-radius: var(--radius-md);
     color: var(--ink-muted);
     font-size: 14px;

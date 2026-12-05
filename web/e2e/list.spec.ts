@@ -35,7 +35,7 @@ test('density switch changes row height and persists', async ({ page, context })
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
   const row = () => page.locator('[data-thread-id]').first();
-  await expect.poll(async () => (await row().boundingBox())?.height).toBe(30);
+  await expect.poll(async () => (await row().boundingBox())?.height).toBe(36);
   await page.getByRole('button', { name: 'View options' }).click();
   await page.getByRole('radio', { name: 'Cozy' }).click();
   await expect.poll(async () => (await row().boundingBox())?.height).toBe(52);

@@ -11,7 +11,7 @@ Mael is a self-hosted, unified-inbox mail client for Windows, Android and the we
 2. **One accent.** Mael blue (`accent`) marks the one thing that matters in a view: the primary button, the unread dot, the selection edge, the focus ring. Never more than one accent-filled button per view.
 3. **Fast is a feature.** Every action is optimistic and confirmed with motion within `dur-fast`; undo is always one key (`Z`) or one tap away in a `Toast`.
 4. **Keyboard first on desktop, thumb first on Android.** Every action has a shortcut and appears in the Command palette; on Android every list action is reachable by swipe or long-press.
-5. **Density is a choice.** Three list densities: Compact (one thin 30px line, `size-row-compact`, default on Windows/web), Cozy (52px, two lines) and Comfortable (68px, three lines with avatar, default on Android). UI text is 14px on a 4px grid. Android uses 48dp touch targets and scales type up one step (see `body` usage notes).
+5. **Density is a choice.** Three list densities: Compact (one thin 36px line, `size-row-compact`, default on Windows/web), Cozy (52px, two lines) and Comfortable (68px, three lines with avatar, default on Android). UI text is 14px on a 4px grid. Android uses 48dp touch targets and scales type up one step (see `body` usage notes).
 
 ## Voice
 
@@ -87,7 +87,7 @@ Rules:
 
 ### Desktop and web (≥ 1100px)
 
-The window is `bg-canvas` with the corner glows. Sidebar (`size-sidebar`, 240px) sits directly on it with no fill or border. The main content is one rounded panel (`radius-lg`, 8px from the window edges, `bg-panel`, 1px `line` ring, `shadow-sm`).
+The window is `bg-canvas` with the corner glows. Sidebar (`size-sidebar`, 240px) sits directly on it with no fill or border. The main content is one rounded panel (`radius-lg`, 12px from the window edges, `bg-panel`, 1px `line` ring, `shadow-sm`).
 
 Two layouts, chosen in Settings > Appearance or the list's view menu (stored per device):
 
@@ -108,7 +108,7 @@ One pane at a time: list → thread → composer as full-screen sheets. Android:
 
 Switchable per device in the list toolbar or `Ctrl+Shift+D`:
 
-- **Compact** (Windows/web default): `size-row-compact` 30px, one thin line: unread dot · account dot · sender · chips + subject — snippet · time.
+- **Compact** (Windows/web default): `size-row-compact` 36px, one thin line: unread dot · account dot · sender · chips + subject — snippet · time.
 - **Cozy**: `size-row-cozy` 52px, two lines: sender + time, subject — snippet.
 - **Comfortable** (Android default): `size-row` 68px, three lines with avatar.
 
@@ -124,7 +124,7 @@ Desktop: floating window 640px wide (`size-composer`), bottom-right, `radius-lg`
 
 ### CompactList
 
-The message list at Compact density: one 30px line per conversation (`size-row-compact`), like Spark and Notion Mail. Columns: unread dot (`accent`), account dot (`account-*`), sender (116px), chips + subject + snippet (subject `ink-muted`, snippet `ink-subtle`), time. Unread: sender `body-strong` in `ink`, subject 500 in `ink`. Rows are inset 8px from the panel edge with `radius-md`; hover and selected are soft fills (`bg-hover`, `bg-selected`), no edge bar. Hover swaps the time for quick actions (Done, Snooze, Pin). Density is a setting: Compact (default on Windows/web), Cozy (`size-row-cozy`, two lines), Comfortable (`size-row`, three lines with avatar; default on Android). Switch with `Ctrl+Shift+D` or the list toolbar.
+The message list at Compact density: one 36px line per conversation (`size-row-compact`), like Spark and Notion Mail. Columns: unread dot (`accent`), account dot (`account-*`), sender (140px), chips + subject + snippet (subject `ink-muted`, snippet `ink-subtle`), time. Unread: sender `body-strong` in `ink`, subject 500 in `ink`. Rows are inset 8px from the panel edge with `radius-md`; hover and selected are soft fills (`bg-hover`, `bg-selected`), no edge bar. Hover swaps the time for quick actions (Done, Snooze, Pin). Density is a setting: Compact (default on Windows/web), Cozy (`size-row-cozy`, two lines), Comfortable (`size-row`, three lines with avatar; default on Android). Switch with `Ctrl+Shift+D` or the list toolbar.
 
 ### SmartInbox
 

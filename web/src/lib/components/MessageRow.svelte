@@ -150,10 +150,10 @@
   .row {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
     height: 100%;
     margin-inline: var(--space-2);
-    padding: 0 var(--space-3) 0 var(--space-2);
+    padding: 0 var(--space-4) 0 var(--space-3);
     border-radius: var(--radius-md);
     color: var(--ink-muted);
     cursor: default;
@@ -314,7 +314,7 @@
 
   /* Compact: one 32px line. */
   .compact .sender {
-    width: 116px;
+    width: 140px;
     flex: none;
   }
   .compact .content {

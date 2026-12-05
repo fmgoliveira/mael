@@ -47,8 +47,8 @@ export const GROUP_TITLES: Record<Group, string> = {
 const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
 
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
-export const ROW_HEIGHT: Record<Density, number> = { compact: 30, cozy: 52, comfortable: 68 };
-export const HEADER_HEIGHT = 30;
+export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
+export const HEADER_HEIGHT = 36;
 
 export interface SmartOptions {
   mode: SmartInboxMode;
