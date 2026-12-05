@@ -9,15 +9,17 @@ import Accounts from './Accounts.svelte';
 let cmp: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;
 
-const acct = (over: Partial<Account> = {}): Account => ({
-  id: 'a1',
-  name: 'Work',
-  email: 'me@work.test',
-  provider: 'imap',
-  color: 1,
-  status: 'ok',
-  ...over,
-});
+const acct = (over: Partial<Account> = {}): Account =>
+  ({
+    id: 'a1',
+    name: 'Work',
+    email: 'me@work.test',
+    provider: 'imap',
+    color: 1,
+    status: 'ok',
+    status_detail: null,
+    ...over,
+  }) as Account;
 
 beforeEach(() => {
   target = document.body.appendChild(document.createElement('div'));

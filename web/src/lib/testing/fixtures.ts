@@ -10,6 +10,7 @@ export const account = (id = 'a1', color = 1): Account => ({
   email: `${id}@example.com`,
   provider: 'imap',
   color,
+  status_detail: null,
   status: 'ok',
 });
 
@@ -76,6 +77,27 @@ export const page = (
 ): ChangesResponse => ({
   state,
   has_more,
-  upserts: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [], ...over },
-  deletes: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [], ...deletes },
+  upserts: {
+    accounts: [],
+    identities: [],
+    mailboxes: [],
+    threads: [],
+    messages: [],
+    settings: [],
+    signatures: [],
+    templates: [],
+    views: [],
+    ...over,
+  },
+  deletes: {
+    accounts: [],
+    identities: [],
+    mailboxes: [],
+    threads: [],
+    messages: [],
+    signatures: [],
+    templates: [],
+    views: [],
+    ...deletes,
+  },
 });

@@ -17,8 +17,11 @@
     onchange: (html: string) => void;
     onsend: () => void;
     autofocus?: boolean;
+    /** Files chosen, dropped or pasted: the composer uploads them as attachments. */
+    onfiles?: (files: File[]) => void;
   };
-  let { html, onchange, onsend, autofocus = false }: Props = $props();
+  let { html, onchange, onsend, autofocus = false, onfiles }: Props = $props();
+  let picker: HTMLInputElement | undefined = $state();
 
   let host: HTMLDivElement | undefined = $state();
   let editor: Editor | undefined = $state.raw();
@@ -304,27 +307,51 @@
       {/if}
     </div>
     <div class="grp end">
+      <input
+        bind:this={picker}
+        type="file"
+        multiple
+        hidden
+        onchange={(e) => {
+          const files = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = '';
+          if (files.length) onfiles?.(files);
+        }}
+      />
       <button
         type="button"
         class="tb"
-        disabled
-        title="Attachments: coming soon"
-        aria-label="Attach file (coming soon)"
+        title="Attach files (pictures too)"
+        aria-label="Attach files"
+        disabled={!onfiles}
+        onclick={() => picker?.click()}
       >
         <Icon name="paperclip" size={15} />
       </button>
-      <button
-        type="button"
-        class="tb"
-        disabled
-        title="Inline images: coming soon"
-        aria-label="Insert image (coming soon)"
-      >
-        <Icon name="image" size={15} />
-      </button>
     </div>
   </div>
-  <div class="host" bind:this={host}></div>
+  <div
+    class="host"
+    bind:this={host}
+    role="presentation"
+    onpaste={(e) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length && onfiles) {
+        e.preventDefault();
+        onfiles(files);
+      }
+    }}
+    ondragover={(e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    }}
+    ondrop={(e) => {
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length && onfiles) {
+        e.preventDefault();
+        onfiles(files);
+      }
+    }}
+  ></div>
 </div>
 
 <style>

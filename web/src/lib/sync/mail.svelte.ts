@@ -22,6 +22,8 @@ import {
   touchedIds,
   type ViewId,
 } from '../store/model';
+import { library } from '../library/library.svelte';
+import { settings } from '../settings.svelte';
 import { openStore } from '../store/idb';
 import type { QueuedOp, Store } from '../store/types';
 import { toasts } from '../toast.svelte';
@@ -191,6 +193,9 @@ class MailState {
     document.addEventListener('visibilitychange', this.onVisible);
 
     this.ready = true;
+    settings.pushHook = (key, value) =>
+      void this.dispatch({ op: 'set_setting', key, value }).catch(() => {});
+    void library.refresh();
     engine.start(snap.state);
     await queue.init();
     void engine.syncNow().then(async () => {
@@ -210,6 +215,8 @@ class MailState {
     if (wipe) await this.store?.clear();
     this.queue = null;
     this.store = null;
+    settings.pushHook = null;
+    library.clear();
     this.resetMemory();
     this.ready = false;
   }
@@ -322,6 +329,16 @@ class MailState {
     for (const id of page.deletes.identities) this.identityMap.delete(id);
     for (const id of page.deletes.mailboxes) this.mailboxMap.delete(id);
     for (const id of page.deletes.threads) this.threadMap.delete(id);
+    if (u.settings?.length) settings.applyRemote(u.settings);
+    if (
+      u.signatures?.length ||
+      u.templates?.length ||
+      u.views?.length ||
+      page.deletes.signatures?.length ||
+      page.deletes.templates?.length ||
+      page.deletes.views?.length
+    )
+      void library.refresh();
     this.dirty.threads ||= u.threads.length > 0 || page.deletes.threads.length > 0;
     this.dirty.meta ||=
       u.accounts.length + u.identities.length + u.mailboxes.length > 0 ||

@@ -1,5 +1,13 @@
 import type { Address } from '../proto/Address';
 import type { Draft } from '../proto/Draft';
+import type { DraftAttachment } from '../proto/DraftAttachment';
+import type { ReplyIdentity } from '../proto/ReplyIdentity';
+import type { Template } from '../proto/Template';
+import { api } from '../api';
+import { library } from '../library/library.svelte';
+import { assemble, extractSignature, signatureText, wrapSignature } from '../library/signature';
+import { fill } from '../library/templates';
+import { settings } from '../settings.svelte';
 import { loadBody } from '../mail/bodies';
 import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
@@ -28,6 +36,12 @@ export interface ComposeWindow {
   quote: string | null;
   quoteOpen: boolean;
   inReplyTo: string | null;
+  /** Signature in use (a library id) and its HTML, kept outside the editor like the quote. */
+  signatureId: string | null;
+  signatureHtml: string;
+  /** Files already uploaded to the server. */
+  attachments: DraftAttachment[];
+  uploading: number;
   /** True once the person changed anything: an untouched window is discarded without trace. */
   touched: boolean;
   /** Whether a draft with this id exists on the server (so discarding must delete it). */
@@ -80,6 +94,10 @@ class Composer {
       quote: null,
       quoteOpen: false,
       inReplyTo: null,
+      signatureId: null,
+      signatureHtml: '',
+      attachments: [],
+      uploading: 0,
       touched: false,
       persisted: false,
       status: 'idle',
@@ -89,6 +107,7 @@ class Composer {
     if (req.kind === 'new') {
       // Compose from the account of the current view when there is one, else the first default identity.
       base.identityId = pickIdentity(identities, undefined, undefined)?.id ?? '';
+      this.useDefaultSignature(base, 'new');
       if (req.to) base.to = [{ name: null, email: req.to }];
       return base;
     }
@@ -98,9 +117,13 @@ class Composer {
         toasts.show('That draft no longer exists.', { tone: 'error' });
         return null;
       }
+      const sig = extractSignature(d.body_html);
       return {
         ...base,
         id: d.id,
+        signatureId: sig.id,
+        signatureHtml: sig.html,
+        attachments: $state.snapshot(d.attachments),
         identityId: d.identity_id,
         to: d.to,
         cc: d.cc,
@@ -108,7 +131,7 @@ class Composer {
         showCc: d.cc.length > 0,
         showBcc: d.bcc.length > 0,
         subject: d.subject,
-        editorHtml: d.body_html,
+        editorHtml: sig.rest,
         inReplyTo: d.in_reply_to,
         persisted: true,
       };
@@ -119,8 +142,15 @@ class Composer {
       toasts.show('Could not load the message to answer.', { tone: 'error' });
       return null;
     }
-    const identity = pickIdentity(identities, m, m.account_id);
+    let identity = pickIdentity(identities, m, m.account_id);
+    try {
+      const r = await api.get<ReplyIdentity>(`/messages/${encodeURIComponent(m.id)}/reply-identity`);
+      identity = identities.find((i) => i.id === r.identity_id) ?? identity;
+    } catch {
+      /* offline: the local guess stands */
+    }
     base.identityId = identity?.id ?? '';
+    this.useDefaultSignature(base, req.kind === 'forward' ? 'new' : 'reply');
     base.subject = prefixedSubject(m.headers.subject, req.kind);
     if (req.kind !== 'forward') {
       const r = replyRecipients(m, req.kind, mail.own);
@@ -136,6 +166,78 @@ class Composer {
       base.quote = quoteHtml(m, null, m.snippet, req.kind);
     }
     return base;
+  }
+
+  /** The identity's default signature for a new message or a reply. */
+  private defaultSignatureId(identityId: string, kind: 'new' | 'reply'): string | null {
+    const i = mail.identities.find((x) => x.id === identityId);
+    return (kind === 'reply' ? i?.signature_reply : i?.signature_new) ?? null;
+  }
+
+  private useDefaultSignature(w: ComposeWindow, kind: 'new' | 'reply'): void {
+    const id = this.defaultSignatureId(w.identityId, kind);
+    w.signatureId = id;
+    w.signatureHtml = library.signature(id)?.html ?? '';
+  }
+
+  /** Swaps only the signature block; what was typed stays. */
+  setSignature(id: string, signatureId: string | null): void {
+    const w = this.get(id);
+    if (!w) return;
+    w.signatureId = signatureId;
+    w.signatureHtml = library.signature(signatureId)?.html ?? '';
+    this.changed(id);
+  }
+
+  /** Changes the From identity; the signature follows when it was the old identity's default. */
+  setIdentity(id: string, identityId: string): void {
+    const w = this.get(id);
+    if (!w) return;
+    const kind = w.inReplyTo ? 'reply' : 'new';
+    const wasDefault =
+      w.signatureId === null || w.signatureId === this.defaultSignatureId(w.identityId, kind);
+    w.identityId = identityId;
+    if (wasDefault) this.useDefaultSignature(w, kind);
+    this.changed(id);
+  }
+
+  /** Uploads files and attaches them to the draft. Failures are reported per file. */
+  async attach(id: string, files: readonly File[]): Promise<void> {
+    const w = this.get(id);
+    if (!w) return;
+    for (const f of files) {
+      w.uploading++;
+      try {
+        const a = await api.upload<DraftAttachment>(
+          `/uploads?filename=${encodeURIComponent(f.name || 'file')}`,
+          f,
+          f.type,
+        );
+        w.attachments.push(a);
+        this.changed(id);
+      } catch {
+        toasts.show(`Could not upload ${f.name || 'the file'}.`, { tone: 'error' });
+      } finally {
+        w.uploading--;
+      }
+    }
+  }
+
+  removeAttachment(id: string, attachmentId: string): void {
+    const w = this.get(id);
+    if (!w) return;
+    w.attachments = w.attachments.filter((a) => a.id !== attachmentId);
+    this.changed(id);
+  }
+
+  /** Inserts a template at the end of what was typed; its subject fills an empty subject. */
+  applyTemplate(id: string, t: Template): void {
+    const w = this.get(id);
+    if (!w) return;
+    const person = w.to[0] ? { name: w.to[0].name, email: w.to[0].email } : undefined;
+    w.editorHtml += fill(t.html, person, true);
+    if (t.subject && !w.subject.trim()) w.subject = fill(t.subject, person, false);
+    this.changed(id);
   }
 
   focus(id: string): void {
@@ -174,7 +276,10 @@ class Composer {
   /** The draft as it goes to the server: email-safe body plus quote. */
   async toDraft(w: ComposeWindow): Promise<Draft> {
     const own = toEmailHtml(w.editorHtml);
-    const html = own + (w.quote ?? '');
+    const sig = wrapSignature(w.signatureId ?? '', w.signatureHtml);
+    const html = assemble(own, sig, w.quote, settings.value.signatureAbove);
+    const sigText = signatureText(w.signatureHtml, settings.value.signatureDelimiter, toPlainText);
+    const text = toPlainText(assemble(own, '', w.quote, true));
     return {
       id: w.id,
       identity_id: w.identityId,
@@ -184,7 +289,12 @@ class Composer {
       bcc: $state.snapshot(w.bcc),
       subject: w.subject,
       body_html: html,
-      body_text: toPlainText(html),
+      body_text: sigText
+        ? settings.value.signatureAbove
+          ? `${toPlainText(own)}\n\n${sigText}\n\n${toPlainText(w.quote ?? '')}`.trim()
+          : `${text}\n\n${sigText}`
+        : text,
+      attachments: $state.snapshot(w.attachments),
     };
   }
 

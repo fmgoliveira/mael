@@ -2,6 +2,8 @@
   /** The stack of compose windows pinned to the bottom right (full-screen and minimised pills included). */
   import { composer, type ComposeWindow } from '../compose/compose.svelte';
   import { mail } from '../sync/mail.svelte';
+  import { library } from '../library/library.svelte';
+  import { formatBytes } from '../format';
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -91,10 +93,7 @@
               id="from-{w.id}"
               class="from"
               value={w.identityId}
-              onchange={(e) => {
-                w.identityId = e.currentTarget.value;
-                composer.changed(w.id);
-              }}
+              onchange={(e) => composer.setIdentity(w.id, e.currentTarget.value)}
             >
               {#each identities as i (i.id)}
                 <option value={i.id}>{i.name ? `${i.name} <${i.email}>` : i.email}</option>
@@ -172,6 +171,7 @@
             composer.changed(w.id);
           }}
           onsend={() => void composer.send(w.id)}
+          onfiles={(f) => void composer.attach(w.id, f)}
         />
       {/await}
 
@@ -196,7 +196,52 @@
         </div>
       {/if}
 
+      {#if w.attachments.length || w.uploading}
+        <ul class="files" aria-label="Attachments">
+          {#each w.attachments as a (a.id)}
+            <li>
+              <span class="fname">{a.filename}</span>
+              <span class="fsize">{formatBytes(a.size)}</span>
+              <button
+                type="button"
+                aria-label="Remove {a.filename}"
+                onclick={() => composer.removeAttachment(w.id, a.id)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
+          {/each}
+          {#if w.uploading}<li class="up" aria-live="polite">Uploading…</li>{/if}
+        </ul>
+      {/if}
+
       <footer>
+        {#if library.signatures.length}
+          <select
+            class="pick"
+            aria-label="Signature"
+            value={w.signatureId ?? ''}
+            onchange={(e) => composer.setSignature(w.id, e.currentTarget.value || null)}
+          >
+            <option value="">No signature</option>
+            {#each library.signatures as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+          </select>
+        {/if}
+        {#if library.templates.length}
+          <select
+            class="pick"
+            aria-label="Insert template"
+            value=""
+            onchange={(e) => {
+              const t = library.templates.find((x) => x.id === e.currentTarget.value);
+              e.currentTarget.value = '';
+              if (t) composer.applyTemplate(w.id, t);
+            }}
+          >
+            <option value="">Template…</option>
+            {#each library.templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+          </select>
+        {/if}
         {#if composer.problem(w) && w.touched}
           <span class="hint">{composer.problem(w)}</span>
         {/if}
@@ -423,5 +468,45 @@
   .close {
     padding: var(--space-2);
     color: var(--ink-muted);
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    list-style: none;
+  }
+  .files li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--bg-inset);
+    font-size: 12px;
+  }
+  .fsize,
+  .up {
+    color: var(--ink-muted);
+  }
+  .fname {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files button {
+    display: inline-flex;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+  .pick {
+    max-width: 140px;
+    font-size: 12px;
   }
 </style>

@@ -5,7 +5,7 @@ export type LayoutMode = 'single' | 'split';
 export type MarkRead = 'immediately' | 'delay' | 'manual';
 export type KeyPreset = 'mael' | 'gmail' | 'spark';
 
-/** Per-device preferences. They live in localStorage; the server has no settings store yet (`set_setting` is not implemented in M1). */
+/** Preferences. They live in localStorage and the ones in `SYNCED` are also sent to the server, so every device shows the same. */
 export interface Settings {
   density: Density;
   smartInbox: SmartInboxMode;
@@ -22,6 +22,10 @@ export interface Settings {
   trustedImageSenders: string[];
   /** Hidden groups (Smart Inbox customisation). */
   hiddenGroups: string[];
+  /** New signature goes above the quoted text of a reply (Gmail's "insert before quoted text"). */
+  signatureAbove: boolean;
+  /** Put `-- ` before the signature in the plain-text part. */
+  signatureDelimiter: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -35,7 +39,22 @@ export const DEFAULTS: Settings = {
   collapsedGroups: ['invitations', 'notifications', 'newsletters'],
   trustedImageSenders: [],
   hiddenGroups: [],
+  signatureAbove: true,
+  signatureDelimiter: false,
 };
+
+/** Settings that follow the person to every device. The rest describe this screen or this device. */
+export const SYNCED: readonly (keyof Settings)[] = [
+  'density',
+  'smartInbox',
+  'markRead',
+  'keyPreset',
+  'collapsedGroups',
+  'trustedImageSenders',
+  'hiddenGroups',
+  'signatureAbove',
+  'signatureDelimiter',
+];
 
 const KEY = 'mael.settings';
 export const LIST_MIN = 320;
@@ -66,13 +85,37 @@ class SettingsStore {
     });
   }
 
+  /** Set while signed in: sends a synced setting to the server. */
+  pushHook: ((key: string, value: unknown) => void) | null = null;
+
   set<K extends keyof Settings>(key: K, v: Settings[K]): void {
     this.value = { ...this.value, [key]: v };
+    this.persist();
+    if (SYNCED.includes(key)) this.pushHook?.(key, $state.snapshot(v));
+  }
+
+  private persist(): void {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.value));
     } catch {
       /* the choice lasts for this tab */
     }
+  }
+
+  /** Applies settings that arrived from the server (another device changed them). Unknown keys are ignored. */
+  applyRemote(list: readonly { key: string; value: unknown }[]): void {
+    const next = { ...this.value } as Record<string, unknown>;
+    let changed = false;
+    for (const { key, value } of list) {
+      if (!(SYNCED as readonly string[]).includes(key)) continue;
+      if (typeof value !== typeof (DEFAULTS as unknown as Record<string, unknown>)[key]) continue;
+      if (JSON.stringify(next[key]) === JSON.stringify(value)) continue;
+      next[key] = value;
+      changed = true;
+    }
+    if (!changed) return;
+    this.value = next as unknown as Settings;
+    this.persist();
   }
 
   toggleSidebar(): void {

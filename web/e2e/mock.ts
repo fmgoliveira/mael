@@ -50,8 +50,17 @@ export class MockServer {
       provider: 'imap',
       color: 1,
       status: 'ok',
+      status_detail: null,
     },
-    { id: 'a2', name: 'Work', email: 'me@work.example', provider: 'imap', color: 2, status: 'ok' },
+    {
+      id: 'a2',
+      name: 'Work',
+      email: 'me@work.example',
+      provider: 'imap',
+      color: 2,
+      status: 'ok',
+      status_detail: null,
+    },
   ];
   mailboxes: Mailbox[] = [];
   threads = new Map<string, ThreadSummary>();
