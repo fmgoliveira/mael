@@ -45,7 +45,7 @@ pub fn score(sent: i64, recv: i64, last_ms: i64, now_ms: i64) -> f64 {
     let received = if sent > 0 {
         recv as f64
     } else {
-        (recv.min(UNREPLIED_CAP) as f64) * 0.5
+        (recv.min(UNREPLIED_CAP) as f64) * 0.25
     };
     let interactions = SENT_WEIGHT * sent as f64 + received;
     if interactions <= 0.0 {
