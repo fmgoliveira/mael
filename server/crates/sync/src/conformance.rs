@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use mael_proto::MailboxRole;
+use mael_proto::{MailboxRole, MessageFlags};
 
 use crate::adapter::*;
 use crate::roles::infer_role;
@@ -69,14 +69,49 @@ pub trait ConformanceHarness: Send + Sized {
     }
 }
 
-/// Collects everything an adapter delivers.
+/// What the caller knows about one mailbox: updated by sinks, read by `incremental_sync`.
+#[derive(Clone, Default)]
+pub struct Mirror(
+    std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, MessageFlags>>>,
+);
+
+impl Mirror {
+    /// An independent copy of the current state.
+    pub fn snapshot(&self) -> Mirror {
+        Mirror(std::sync::Arc::new(std::sync::Mutex::new(
+            self.map().clone(),
+        )))
+    }
+
+    fn map(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, MessageFlags>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[async_trait]
+impl KnownState for Mirror {
+    async fn messages(&self) -> ProviderResult<Vec<(String, MessageFlags)>> {
+        Ok(self.map().iter().map(|(k, v)| (k.clone(), *v)).collect())
+    }
+}
+
+/// Collects everything an adapter delivers and keeps a [`Mirror`] up to date.
 #[derive(Default)]
 pub struct CollectSink {
     /// Delivered batches in order.
     pub batches: Vec<MailboxDelta>,
+    mirror: Option<Mirror>,
 }
 
 impl CollectSink {
+    /// A sink that records what it receives into `mirror`.
+    pub fn mirrored(mirror: &Mirror) -> Self {
+        Self {
+            batches: Vec::new(),
+            mirror: Some(mirror.clone()),
+        }
+    }
+
     /// All upserted messages across batches.
     pub fn upserts(&self) -> Vec<&RemoteMessage> {
         self.batches.iter().flat_map(|b| b.upserts.iter()).collect()
@@ -90,6 +125,15 @@ impl CollectSink {
 #[async_trait]
 impl DeltaSink for CollectSink {
     async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()> {
+        if let Some(m) = &self.mirror {
+            let mut map = m.map();
+            for u in &delta.upserts {
+                map.insert(u.remote_id.clone(), u.flags);
+            }
+            for r in &delta.removed {
+                map.remove(r);
+            }
+        }
         self.batches.push(delta);
         Ok(())
     }
@@ -156,7 +200,8 @@ pub async fn initial_sync_delivers_everything_once<H: ConformanceHarness>() {
     let mut h = H::setup(&seed).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
-    let mut sink = CollectSink::default();
+    let mi = Mirror::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let cursor = h
         .adapter()
         .initial_sync(&mb, &SyncPolicy { batch_size: 10 }, &mut sink)
@@ -197,7 +242,8 @@ pub async fn incremental_reports_only_changes<H: ConformanceHarness>() {
     let mut h = H::setup(&seeds(3)).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
-    let mut sink = CollectSink::default();
+    let mi = Mirror::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c0 = h
         .adapter()
         .initial_sync(&mb, &SyncPolicy::default(), &mut sink)
@@ -206,10 +252,10 @@ pub async fn incremental_reports_only_changes<H: ConformanceHarness>() {
     let existing: Vec<String> = sink.upserts().iter().map(|m| m.remote_id.clone()).collect();
 
     // Nothing changed.
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c1 = h
         .adapter()
-        .incremental_sync(&mb, &c0, &mut sink)
+        .incremental_sync(&mb, &c0, &mi, &mut sink)
         .await
         .expect("incremental (no change)");
     assert!(
@@ -222,10 +268,10 @@ pub async fn incremental_reports_only_changes<H: ConformanceHarness>() {
     let new_id = h
         .external_append(&mb.remote_id, &sample_message(100, "Fresh"), false)
         .await;
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c2 = h
         .adapter()
-        .incremental_sync(&mb, &c1, &mut sink)
+        .incremental_sync(&mb, &c1, &mi, &mut sink)
         .await
         .expect("incremental (append)");
     let ups = sink.upserts();
@@ -240,10 +286,10 @@ pub async fn incremental_reports_only_changes<H: ConformanceHarness>() {
 
     // Flag change.
     h.external_set_seen(&mb.remote_id, &existing[1], true).await;
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c3 = h
         .adapter()
-        .incremental_sync(&mb, &c2, &mut sink)
+        .incremental_sync(&mb, &c2, &mi, &mut sink)
         .await
         .expect("incremental (flag)");
     let ups = sink.upserts();
@@ -260,10 +306,10 @@ pub async fn incremental_reports_only_changes<H: ConformanceHarness>() {
 
     // Deletion.
     h.external_expunge(&mb.remote_id, &existing[2]).await;
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let _c4 = h
         .adapter()
-        .incremental_sync(&mb, &c3, &mut sink)
+        .incremental_sync(&mb, &c3, &mi, &mut sink)
         .await
         .expect("incremental (expunge)");
     assert!(
@@ -278,7 +324,8 @@ pub async fn incremental_is_idempotent<H: ConformanceHarness>() {
     let mut h = H::setup(&seeds(2)).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
-    let mut sink = CollectSink::default();
+    let mi = Mirror::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c0 = h
         .adapter()
         .initial_sync(&mb, &SyncPolicy::default(), &mut sink)
@@ -287,14 +334,15 @@ pub async fn incremental_is_idempotent<H: ConformanceHarness>() {
     let id = h
         .external_append(&mb.remote_id, &sample_message(7, "Once"), true)
         .await;
-    let mut first = CollectSink::default();
+    let before = mi.snapshot();
+    let mut first = CollectSink::mirrored(&mi);
     h.adapter()
-        .incremental_sync(&mb, &c0, &mut first)
+        .incremental_sync(&mb, &c0, &before, &mut first)
         .await
         .expect("first");
     let mut second = CollectSink::default();
     h.adapter()
-        .incremental_sync(&mb, &c0, &mut second)
+        .incremental_sync(&mb, &c0, &before, &mut second)
         .await
         .expect("second");
     let ids = |s: &CollectSink| {
@@ -312,7 +360,8 @@ pub async fn fetch_body_returns_the_full_message<H: ConformanceHarness>() {
     let mut h = H::setup(&seeds(2)).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
-    let mut sink = CollectSink::default();
+    let mi = Mirror::default();
+    let mut sink = CollectSink::mirrored(&mi);
     h.adapter()
         .initial_sync(&mb, &SyncPolicy::default(), &mut sink)
         .await
@@ -337,6 +386,8 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
     let mut h = H::setup(&seeds(3)).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
+    let mi = Mirror::default();
+    let ms = Mirror::default();
     let sent_id = h.sent_mailbox();
     let sent = RemoteMailbox {
         remote_id: sent_id.clone(),
@@ -345,14 +396,14 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         parent: None,
         selectable: true,
     };
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c_inbox = h
         .adapter()
         .initial_sync(&mb, &SyncPolicy::default(), &mut sink)
         .await
         .expect("initial inbox");
     let ids: Vec<String> = sink.upserts().iter().map(|m| m.remote_id.clone()).collect();
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&ms);
     let c_sent = h
         .adapter()
         .initial_sync(&sent, &SyncPolicy::default(), &mut sink)
@@ -370,10 +421,10 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         })
         .await
         .expect("set flags");
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c_inbox = h
         .adapter()
-        .incremental_sync(&mb, &c_inbox, &mut sink)
+        .incremental_sync(&mb, &c_inbox, &mi, &mut sink)
         .await
         .expect("incremental after flags");
     let flagged = sink
@@ -392,10 +443,10 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         })
         .await
         .expect("move");
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let c_inbox = h
         .adapter()
-        .incremental_sync(&mb, &c_inbox, &mut sink)
+        .incremental_sync(&mb, &c_inbox, &mi, &mut sink)
         .await
         .expect("incremental inbox after move");
     assert!(
@@ -403,10 +454,10 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         "move did not remove from source: {:?}",
         sink.batches
     );
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&ms);
     let c_sent = h
         .adapter()
-        .incremental_sync(&sent, &c_sent, &mut sink)
+        .incremental_sync(&sent, &c_sent, &ms, &mut sink)
         .await
         .expect("incremental sent after move");
     assert_eq!(
@@ -424,9 +475,9 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         })
         .await
         .expect("delete");
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     h.adapter()
-        .incremental_sync(&mb, &c_inbox, &mut sink)
+        .incremental_sync(&mb, &c_inbox, &mi, &mut sink)
         .await
         .expect("incremental after delete");
     assert!(
@@ -446,9 +497,9 @@ pub async fn apply_flags_move_delete_append<H: ConformanceHarness>() {
         })
         .await
         .expect("append");
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&ms);
     h.adapter()
-        .incremental_sync(&sent, &c_sent, &mut sink)
+        .incremental_sync(&sent, &c_sent, &ms, &mut sink)
         .await
         .expect("incremental after append");
     let appended = sink.upserts();
@@ -464,25 +515,26 @@ pub async fn stale_cursor_is_reported<H: ConformanceHarness>() {
     let mut h = H::setup(&seeds(2)).await;
     connect(&mut h).await;
     let mb = inbox(&mut h).await;
-    let mut sink = CollectSink::default();
+    let mi = Mirror::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let cursor = h
         .adapter()
         .initial_sync(&mb, &SyncPolicy::default(), &mut sink)
         .await
         .expect("initial");
     // Garbage is never accepted.
-    let mut sink = CollectSink::default();
+    let mut sink = CollectSink::mirrored(&mi);
     let err = h
         .adapter()
-        .incremental_sync(&mb, "not-a-cursor", &mut sink)
+        .incremental_sync(&mb, "not-a-cursor", &mi, &mut sink)
         .await
         .expect_err("garbage cursor");
     assert!(matches!(err, ProviderError::CursorInvalid), "{err:?}");
     if h.invalidate_cursors(&mb.remote_id).await {
-        let mut sink = CollectSink::default();
+        let mut sink = CollectSink::mirrored(&mi);
         let err = h
             .adapter()
-            .incremental_sync(&mb, &cursor, &mut sink)
+            .incremental_sync(&mb, &cursor, &mi, &mut sink)
             .await
             .expect_err("invalidated cursor");
         assert!(matches!(err, ProviderError::CursorInvalid), "{err:?}");

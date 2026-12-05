@@ -1,4 +1,15 @@
 //! IMAP/SMTP provider adapter for Mael.
 //!
-//! The adapter itself lands in the following issues; this crate currently carries the
-//! integration-test harness (see `tests/support` and `README.md`).
+//! [`ImapAdapter`] implements `mael_sync::adapter::ProviderAdapter` for generic IMAP servers
+//! (iCloud, Fastmail, self-hosted). It is a dumb transport: threading, categories and storage
+//! live in `mael-sync`.
+
+mod adapter;
+mod config;
+mod factory;
+mod mutf7;
+mod stream;
+
+pub use adapter::ImapAdapter;
+pub use config::ImapConfig;
+pub use factory::ImapFactory;

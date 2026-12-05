@@ -7,10 +7,15 @@ use mael_store::blobs::BlobStore;
 use mael_store::mailboxes::{
     delete_mailbox, list_mailboxes, set_mailbox_cursor, upsert_mailbox, MailboxRecord,
 };
-use mael_store::messages::{count_missing_bodies, list_missing_bodies};
+use mael_store::messages::{count_missing_bodies, list_known_flags, list_missing_bodies};
 use mael_store::{new_id, Store, StoreError};
 
-use crate::adapter::{ProviderAdapter, ProviderError, RemoteMailbox, SyncPolicy};
+use async_trait::async_trait;
+use mael_proto::MessageFlags;
+
+use crate::adapter::{
+    KnownState, ProviderAdapter, ProviderError, ProviderResult, RemoteMailbox, SyncPolicy,
+};
 use crate::ingest::{clear_mailbox, refresh_mailbox_counts, store_body, IngestCtx, IngestSink};
 use crate::roles::infer_role;
 
@@ -53,6 +58,27 @@ pub struct BodyPolicy {
     pub batch: u32,
 }
 
+/// [`KnownState`] backed by the database.
+struct StoreKnown {
+    store: Store,
+    mailbox_id: String,
+}
+
+#[async_trait]
+impl KnownState for StoreKnown {
+    async fn messages(&self) -> ProviderResult<Vec<(String, MessageFlags)>> {
+        let mut conn = self
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|e| ProviderError::Protocol(e.to_string()))?;
+        list_known_flags(&mut conn, &self.mailbox_id)
+            .await
+            .map_err(|e| ProviderError::Protocol(e.to_string()))
+    }
+}
+
 /// Syncs mailbox list, every mailbox, and a batch of bodies.
 pub async fn sync_account(
     adapter: &mut dyn ProviderAdapter,
@@ -77,11 +103,15 @@ pub async fn sync_account(
             account_id: account.id.clone(),
             mailbox_id: lm.id.clone(),
         };
+        let known = StoreKnown {
+            store: store.clone(),
+            mailbox_id: lm.id.clone(),
+        };
         let mut sink = IngestSink::new(ctx);
         let mut cursor = lm.cursor.clone();
         let new_cursor = loop {
             let attempt = match &cursor {
-                Some(c) => adapter.incremental_sync(rm, c, &mut sink).await,
+                Some(c) => adapter.incremental_sync(rm, c, &known, &mut sink).await,
                 None => adapter.initial_sync(rm, policy, &mut sink).await,
             };
             match attempt {

@@ -98,6 +98,8 @@ impl TestUser {
         let stream = TcpStream::connect((self.server.host.as_str(), self.server.imap_port))
             .await
             .expect("connect");
+        // Small request/response writes would otherwise stall on Nagle + delayed ACK.
+        stream.set_nodelay(true).expect("nodelay");
         let mut c = Imap {
             stream: BufReader::new(stream),
             tag: 0,
@@ -264,6 +266,22 @@ impl Imap {
         self.stream.read_exact(&mut buf).await.unwrap();
         self.collect(&tag).await;
         buf
+    }
+
+    /// UIDs in the selected mailbox, ascending.
+    pub async fn uids(&mut self) -> Vec<u32> {
+        let lines = self.ok("UID SEARCH ALL").await;
+        let mut v: Vec<u32> = lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("* SEARCH"))
+            .flat_map(|r| {
+                r.split_whitespace()
+                    .filter_map(|n| n.parse().ok())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        v.sort_unstable();
+        v
     }
 
     /// Ends the session.

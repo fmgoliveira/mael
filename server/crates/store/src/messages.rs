@@ -313,6 +313,36 @@ pub async fn list_remote_ids(
         .collect())
 }
 
+/// `(remote id, flags)` of every message placed in a mailbox, for providers that diff against
+/// the server state.
+pub async fn list_known_flags(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+) -> Result<Vec<(String, MessageFlags)>> {
+    let rows = sqlx::query(
+        "SELECT mm.remote_id, m.seen, m.flagged, m.draft, m.answered FROM message_mailbox mm
+         JOIN message m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ?1 AND mm.remote_id IS NOT NULL AND m.deleted = 0",
+    )
+    .bind(mailbox_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            (
+                r.get("remote_id"),
+                MessageFlags {
+                    seen: r.get("seen"),
+                    flagged: r.get("flagged"),
+                    draft: r.get("draft"),
+                    answered: r.get("answered"),
+                },
+            )
+        })
+        .collect())
+}
+
 /// Finds messages of an account by RFC 5322 `Message-ID` header.
 pub async fn find_by_header_id(
     conn: &mut SqliteConnection,

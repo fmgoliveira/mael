@@ -1,11 +1,13 @@
 //! Maps accounts to provider adapters.
 //!
-//! The IMAP, Gmail and Graph adapters are registered here as they land; until then every
-//! account reports its provider as unsupported.
+//! The IMAP adapter is registered; Gmail and Graph accounts report their provider as
+//! unsupported until their adapters land.
 
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use mael_imap::ImapFactory;
+use mael_proto::Provider;
 use mael_store::accounts::AccountRecord;
 use mael_sync::adapter::{ProviderAdapter, ProviderError};
 use mael_sync::supervisor::AdapterFactory;
@@ -17,9 +19,12 @@ pub struct Providers;
 impl AdapterFactory for Providers {
     async fn create(
         &self,
-        _account: &AccountRecord,
-        _secrets: &HashMap<String, Vec<u8>>,
+        account: &AccountRecord,
+        secrets: &HashMap<String, Vec<u8>>,
     ) -> Result<Box<dyn ProviderAdapter>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        match account.provider {
+            Provider::Imap => ImapFactory.create(account, secrets).await,
+            Provider::Gmail | Provider::Graph => Err(ProviderError::Unsupported),
+        }
     }
 }
