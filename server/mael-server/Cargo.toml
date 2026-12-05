@@ -7,5 +7,30 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+name = "mael_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mael-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+mael-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+http-body-util = "0.1"
+
 [lints]
 workspace = true
