@@ -90,6 +90,10 @@ export function viewTitle(view: ViewId, accounts: Account[], mailboxes: MailboxI
       return accounts.find((a) => a.id === arg)?.name ?? 'Account';
     case 'mailbox':
       return mailboxes.get(arg)?.name ?? 'Folder';
+    case 'search':
+      return arg ? `Search: ${arg}` : 'Search';
+    case 'view':
+      return 'View';
     case 'category':
       return arg.charAt(0).toUpperCase() + arg.slice(1);
     default:

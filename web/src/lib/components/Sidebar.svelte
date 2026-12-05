@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { library } from '../library/library.svelte';
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
   import Icon from './Icon.svelte';
@@ -156,6 +157,28 @@
       </li>
     {/each}
   </ul>
+
+  {#if library.views.length}
+    {#if !rail}<h2 class="section t-caption">Views</h2>{:else}<hr />{/if}
+    <ul class="group" role="list">
+      {#each [...library.views].sort((a, b) => a.position - b.position) as v (v.id)}
+        {@const view = `view:${v.id}`}
+        <li>
+          <button
+            class="item"
+            class:active={activeView === view}
+            onclick={() => go(view)}
+            use:tipFor={rail ? { text: v.name } : null}
+            aria-label={rail ? v.name : undefined}
+            aria-current={activeView === view ? 'page' : undefined}
+          >
+            <Icon name="search" />
+            {#if !rail}<span class="label">{v.name}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if mail.accounts.length}
     {#if !rail}<h2 class="section t-caption">Accounts</h2>{:else}<hr />{/if}

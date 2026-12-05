@@ -9,6 +9,9 @@
   } from '../../lib/accounts/presets';
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import { onMount } from 'svelte';
+  import { connectOAuth } from '../../lib/accounts/oauth';
+  import type { OAuthProviders } from '../../lib/proto/OAuthProviders';
   import type { Account } from '../../lib/proto/Account';
   import type { ConnectionSecurity } from '../../lib/proto/ConnectionSecurity';
   import type { CreateAccountRequest } from '../../lib/proto/CreateAccountRequest';
@@ -38,6 +41,25 @@
 
   const live = $derived(created ? (mail.account(created.id) ?? created) : null);
   const status = $derived(live ? statusText(live.status) : null);
+
+  let oauth = $state<OAuthProviders>({ google: false, microsoft: false });
+  onMount(async () => {
+    try {
+      oauth = await api.get<OAuthProviders>('/oauth/providers');
+    } catch {
+      /* IMAP still works */
+    }
+  });
+  async function signIn(p: 'google' | 'microsoft') {
+    busy = true;
+    error = '';
+    try {
+      await connectOAuth(p, null);
+    } catch (err) {
+      error = err instanceof ApiException ? err.message : 'Could not start the sign-in.';
+      busy = false;
+    }
+  }
 
   function choose(p: Preset, manual = true) {
     preset = p;
@@ -145,6 +167,19 @@
       {/if}
     </div>
   {:else}
+    {#if oauth.google || oauth.microsoft}
+      <div class="sso">
+        {#if oauth.google}
+          <Button onclick={() => signIn('google')} disabled={busy}>Sign in with Google</Button>
+        {/if}
+        {#if oauth.microsoft}
+          <Button onclick={() => signIn('microsoft')} disabled={busy}>
+            Sign in with Microsoft
+          </Button>
+        {/if}
+      </div>
+      <p class="or">or add any account with IMAP</p>
+    {/if}
     <form onsubmit={submit} novalidate>
       <div class="chips" role="radiogroup" aria-label="Provider">
         {#each PRESETS as p (p.id)}
@@ -339,5 +374,15 @@
     to {
       transform: rotate(360deg);
     }
+  }
+  .sso {
+    display: flex;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .or {
+    margin: var(--space-3) 0;
+    color: var(--ink-muted);
+    font-size: 12px;
   }
 </style>

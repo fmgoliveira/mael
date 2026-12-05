@@ -6,11 +6,36 @@
   import { mail } from '../../lib/sync/mail.svelte';
   import { toasts } from '../../lib/toast.svelte';
   import AddAccount from './AddAccount.svelte';
+  import { connectOAuth } from '../../lib/accounts/oauth';
+  import { onMount } from 'svelte';
 
   let adding = $state(false);
   let removing = $state<string | null>(null);
   let confirming = $state<string | null>(null);
   let error = $state('');
+
+  // The provider sends the browser back here with the result of the sign-in.
+  onMount(() => {
+    const q = new URLSearchParams(location.search);
+    const bad = q.get('oauth_error');
+    if (q.has('connected')) toasts.show('Account connected. Its mail is syncing.');
+    if (bad)
+      error =
+        bad === 'denied'
+          ? 'Sign-in was cancelled.'
+          : bad === 'expired'
+            ? 'The sign-in took too long. Try again.'
+            : 'Sign-in failed. Try again, or check the setup guide.';
+    if (q.has('connected') || bad) history.replaceState(null, '', location.pathname);
+  });
+
+  async function reconnect(a: Account) {
+    try {
+      await connectOAuth(a.provider === 'gmail' ? 'google' : 'microsoft', a.id);
+    } catch (e) {
+      error = e instanceof ApiException ? e.message : 'Could not start the sign-in.';
+    }
+  }
 
   async function patch(a: Account, change: { name?: string; color?: number }) {
     const before = a;
@@ -52,9 +77,7 @@
   <header>
     <div>
       <h2 class="s-title">Accounts</h2>
-      <p class="hint">
-        Mail accounts synced by your Mael server. Gmail and Outlook sign-in arrive soon.
-      </p>
+      <p class="hint">Mail accounts synced by your Mael server.</p>
     </div>
     {#if !adding}<Button variant="primary" onclick={() => (adding = true)}>Add account</Button>{/if}
   </header>
@@ -91,7 +114,9 @@
                       : 'Offline'}
               </span>
             </div>
-            {#if st.tone === 'bad'}<p class="why" role="status">{st.text}</p>{/if}
+            {#if st.tone === 'bad'}<p class="why" role="status">
+                {a.status_detail ?? st.text}
+              </p>{/if}
           </div>
           <div class="colors" role="radiogroup" aria-label="Colour of {a.email}">
             {#each [1, 2, 3, 4, 5, 6] as c (c)}
@@ -106,6 +131,9 @@
               ></button>
             {/each}
           </div>
+          {#if a.status === 'auth_error' && (a.provider === 'gmail' || a.provider === 'graph')}
+            <Button size="sm" onclick={() => reconnect(a)}>Reconnect</Button>
+          {/if}
           {#if confirming === a.id}
             <Button
               variant="danger"

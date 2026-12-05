@@ -1,0 +1,94 @@
+import { api } from '../api';
+import type { SearchResponse } from '../proto/SearchResponse';
+import type { ThreadSummary } from '../proto/ThreadSummary';
+import type { ViewSort } from '../proto/ViewSort';
+import { router } from '../router.svelte';
+import { ui } from '../ui.svelte';
+
+const PAGE = 50;
+
+/** Server-side search results for the list pane (searches and saved views). */
+class SearchStore {
+  threads = $state.raw<ThreadSummary[]>([]);
+  loading = $state(false);
+  failed = $state(false);
+  more = $state(false);
+  private cursor: string | null = null;
+  private query = '';
+  private token = 0;
+
+  /** Runs `query` from the first page. A newer call makes an older answer irrelevant. */
+  async run(query: string): Promise<void> {
+    const q = query.trim();
+    const token = ++this.token;
+    this.query = q;
+    this.cursor = null;
+    if (!q) {
+      this.threads = [];
+      this.more = false;
+      this.loading = false;
+      this.failed = false;
+      return;
+    }
+    this.loading = true;
+    try {
+      const r = await api.get<SearchResponse>(`/search?q=${encodeURIComponent(q)}&limit=${PAGE}`);
+      if (token !== this.token) return;
+      this.threads = r.threads;
+      this.cursor = r.next_cursor;
+      this.more = r.next_cursor !== null;
+      this.failed = false;
+    } catch {
+      if (token === this.token) this.failed = true;
+    } finally {
+      if (token === this.token) this.loading = false;
+    }
+  }
+
+  /** Appends the next page. */
+  async next(): Promise<void> {
+    if (!this.cursor || this.loading) return;
+    const token = this.token;
+    this.loading = true;
+    try {
+      const r = await api.get<SearchResponse>(
+        `/search?q=${encodeURIComponent(this.query)}&limit=${PAGE}&cursor=${encodeURIComponent(this.cursor)}`,
+      );
+      if (token !== this.token) return;
+      this.threads = [...this.threads, ...r.threads];
+      this.cursor = r.next_cursor;
+      this.more = r.next_cursor !== null;
+    } catch {
+      /* the button stays; try again */
+    } finally {
+      if (token === this.token) this.loading = false;
+    }
+  }
+}
+
+export const search = new SearchStore();
+
+/** The search text of a `search:<q>` view, or null for other views. */
+export function searchOf(view: string): string | null {
+  return view.startsWith('search:') ? view.slice('search:'.length) : null;
+}
+
+/** The saved-view id of a `view:<id>` view, or null. */
+export function savedViewOf(view: string): string | null {
+  return view.startsWith('view:') ? view.slice('view:'.length) : null;
+}
+
+/** Orders results as a saved view asks. Search already returns newest first. */
+export function sortThreads(list: readonly ThreadSummary[], sort: ViewSort): ThreadSummary[] {
+  const a = [...list];
+  if (sort === 'date_asc') return a.sort((x, y) => x.last_date - y.last_date);
+  if (sort === 'unread_first')
+    return a.sort((x, y) => Number(y.unread) - Number(x.unread) || y.last_date - x.last_date);
+  return a;
+}
+
+/** Goes to the search view and puts the cursor in its field. */
+export function openSearch(): void {
+  router.go({ name: 'mail', view: 'search:', threadId: null });
+  ui.searchFocus++;
+}

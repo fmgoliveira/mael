@@ -126,11 +126,14 @@ export class ApiClient {
         'Content-Type': type || 'application/octet-stream',
       };
       if (token) headers.Authorization = `Bearer ${token}`;
-      return this.doFetch(this.url(path), { method: 'POST', headers, body, cache: 'no-store' }).catch(
-        () => {
-          throw new ApiException(0, 'network', 'Cannot reach the server');
-        },
-      );
+      return this.doFetch(this.url(path), {
+        method: 'POST',
+        headers,
+        body,
+        cache: 'no-store',
+      }).catch(() => {
+        throw new ApiException(0, 'network', 'Cannot reach the server');
+      });
     };
     let session = this.store.load();
     if (session && session.accessExpiresAt <= this.now()) session = await this.refresh(session);

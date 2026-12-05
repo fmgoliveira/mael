@@ -144,7 +144,9 @@ class Composer {
     }
     let identity = pickIdentity(identities, m, m.account_id);
     try {
-      const r = await api.get<ReplyIdentity>(`/messages/${encodeURIComponent(m.id)}/reply-identity`);
+      const r = await api.get<ReplyIdentity>(
+        `/messages/${encodeURIComponent(m.id)}/reply-identity`,
+      );
       identity = identities.find((i) => i.id === r.identity_id) ?? identity;
     } catch {
       /* offline: the local guess stands */
