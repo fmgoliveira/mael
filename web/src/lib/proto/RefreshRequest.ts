@@ -3,8 +3,9 @@
 /**
  * Body of `POST /api/v1/auth/refresh`.
  */
-export type RefreshRequest = { 
-/**
- * The current refresh token.
- */
-refresh_token: string, };
+export type RefreshRequest = {
+  /**
+   * The current refresh token.
+   */
+  refresh_token: string;
+};
