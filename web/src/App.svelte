@@ -3,6 +3,7 @@
   import { router } from './lib/router.svelte';
   import { mail } from './lib/sync/mail.svelte';
   import Login from './routes/login/Login.svelte';
+  import Settings from './routes/settings/Settings.svelte';
   import MailRoute from './routes/mail/MailRoute.svelte';
   import Picker from './lib/components/Picker.svelte';
   import { ui } from './lib/ui.svelte';
@@ -37,7 +38,7 @@
 {:else if route.name === 'mail'}
   <MailRoute view={route.view} threadId={route.threadId} />
 {:else}
-  <p>Settings</p>
+  <Settings section={route.section} />
 {/if}
 
 {#if auth.signedIn}

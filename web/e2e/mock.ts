@@ -275,6 +275,15 @@ export async function installMock(
       if (server.opsDelay) await new Promise((r) => setTimeout(r, server.opsDelay));
       return json(route, { results: server.applyOps(body.ops) });
     }
+    const acc = /^\/accounts\/([^/]+)$/.exec(path);
+    if (acc && method === 'PATCH') {
+      const a = server.accounts.find((x) => x.id === acc[1]);
+      if (!a) return json(route, { code: 'not_found', message: 'nope', retry_after: null }, 404);
+      Object.assign(a, req.postDataJSON());
+      server.state++;
+      server.broadcast();
+      return json(route, a);
+    }
     if (path === '/drafts') return json(route, { drafts: [] });
     const body = /^\/messages\/([^/]+)\/body$/.exec(path);
     if (body) {
