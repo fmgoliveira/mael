@@ -1079,6 +1079,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mael-imap"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "mael-mime"
 version = "0.1.0"
 dependencies = [
