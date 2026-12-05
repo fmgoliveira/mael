@@ -1,0 +1,31 @@
+name: Release image
+
+# Publishes the server image for a finished release (a `v*` tag), and only then.
+# Pull requests and main only build it (docker.yml). Uses the Docker CLI and the built-in token:
+# no extra actions.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build -f deploy/Dockerfile -t "$image:$TAG" -t "$image:latest" .
+          docker push "$image:$TAG"
+          docker push "$image:latest"

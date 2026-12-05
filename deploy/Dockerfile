@@ -19,7 +19,12 @@ COPY server ./server
 # The server embeds the built web app (server/mael-server/src/static_files.rs).
 COPY --from=web /web/dist ./web/dist
 # musl targets link statically by default, so the result runs on a distroless base.
+# The cache mounts keep downloaded crates and compiled dependencies between builds on the same
+# machine, so after the first build only the workspace crates are compiled again. (They are
+# dropped by `docker builder prune` and `--no-cache`; BuildKit must be on, which is the default
+# in current Docker.)
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p mael-server \
     && install -D target/release/mael-server /out/mael-server \

@@ -82,6 +82,25 @@ git pull && docker compose up -d --build
 
 Database migrations run automatically at start. Take a backup first.
 
+### Faster: use a released image instead of building
+
+Building the Rust server takes a long time on a small machine (the first build compiles every
+dependency). Every release tag (`v*`) publishes a ready image to GitHub's container registry. To use it,
+set this in `deploy/.env` (the tag is the release, `latest` follows the newest one):
+
+```sh
+MAEL_IMAGE=ghcr.io/fmgoliveira/mael:v0.3.0
+```
+
+then update with `docker compose pull && docker compose up -d` (not `--build`, which would build
+it again). If the package is private, run `docker login ghcr.io` once with a token that can read
+packages, or make the package public in the repository's Packages settings. The image is built for
+x86-64 only.
+
+When you do build locally, the Dockerfile keeps its dependency cache between builds (BuildKit
+cache mounts), so only the first build is slow; `docker builder prune` or `--no-cache` throws that
+cache away.
+
 ## Troubleshooting
 
 - **Container exits immediately:** `docker compose logs mael-server`. A missing or malformed `MAEL_MASTER_KEY` is reported by name.
