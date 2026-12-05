@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    Account, AccountId, Identity, IdentityId, Mailbox, MailboxId, Message, MessageId, State,
-    ThreadId, ThreadSummary,
+    Account, AccountId, AccountStatus, Identity, IdentityId, Mailbox, MailboxId, Message,
+    MessageId, State, ThreadId, ThreadSummary,
 };
 
 /// Rows created or changed since the client's `since` state.
@@ -61,5 +61,12 @@ pub enum ServerEvent {
     State {
         /// New state.
         state: State,
+    },
+    /// An account's sync status changed.
+    AccountStatus {
+        /// The account.
+        account_id: AccountId,
+        /// Its new status.
+        status: AccountStatus,
     },
 }

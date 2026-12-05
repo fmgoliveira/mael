@@ -1,0 +1,387 @@
+//! Messages, their mailbox placements and cached body references.
+
+use mael_proto::{
+    AccountId, Address, MailboxId, Message, MessageFlags, MessageHeaders, MessageId, ThreadId,
+    Timestamp,
+};
+use sqlx::{Row, SqliteConnection};
+
+use crate::codec::{from_json, to_json};
+use crate::{touch, Result, Upsert};
+
+/// A message's presence in one mailbox.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Placement {
+    /// Mailbox holding the message.
+    pub mailbox_id: String,
+    /// Provider id inside that mailbox (IMAP UID).
+    pub uid: Option<i64>,
+}
+
+/// Blob-store hashes of cached message content. Server-internal; never part of `changes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BodyRefs {
+    /// Raw RFC 5322 message.
+    pub raw: Option<String>,
+    /// Sanitized HTML body.
+    pub html: Option<String>,
+    /// Plain text body.
+    pub text: Option<String>,
+}
+
+/// A stored message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageRecord {
+    /// Message id.
+    pub id: String,
+    /// Owner.
+    pub user_id: String,
+    /// Owning account.
+    pub account_id: String,
+    /// Thread the message belongs to.
+    pub thread_id: String,
+    /// Parsed headers.
+    pub headers: MessageHeaders,
+    /// Read/starred/draft/answered flags.
+    pub flags: MessageFlags,
+    /// Preview text.
+    pub snippet: String,
+    /// Has attachments.
+    pub has_attachments: bool,
+    /// Size in bytes.
+    pub size: u64,
+    /// Mailboxes the message is in.
+    pub placements: Vec<Placement>,
+}
+
+impl MessageRecord {
+    /// The client-facing view.
+    pub fn to_proto(&self) -> Message {
+        Message {
+            id: MessageId::new(&self.id),
+            thread_id: ThreadId::new(&self.thread_id),
+            account_id: AccountId::new(&self.account_id),
+            mailbox_ids: self
+                .placements
+                .iter()
+                .map(|p| MailboxId::new(&p.mailbox_id))
+                .collect(),
+            headers: self.headers.clone(),
+            flags: self.flags,
+            snippet: self.snippet.clone(),
+            has_attachments: self.has_attachments,
+            size: self.size,
+        }
+    }
+}
+
+async fn load_placements(conn: &mut SqliteConnection, message_id: &str) -> Result<Vec<Placement>> {
+    let rows = sqlx::query(
+        "SELECT mailbox_id, uid FROM message_mailbox WHERE message_id = ?1 ORDER BY mailbox_id",
+    )
+    .bind(message_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| Placement {
+            mailbox_id: r.get("mailbox_id"),
+            uid: r.get("uid"),
+        })
+        .collect())
+}
+
+fn addrs(r: &sqlx::sqlite::SqliteRow, col: &str) -> Result<Vec<Address>> {
+    from_json(r.get::<&str, _>(col))
+}
+
+async fn from_row(
+    conn: &mut SqliteConnection,
+    r: &sqlx::sqlite::SqliteRow,
+) -> Result<MessageRecord> {
+    let id: String = r.get("id");
+    let placements = load_placements(conn, &id).await?;
+    Ok(MessageRecord {
+        user_id: r.get("user_id"),
+        account_id: r.get("account_id"),
+        thread_id: r.get("thread_id"),
+        headers: MessageHeaders {
+            message_id: r.get("msgid_header"),
+            subject: r.get("subject"),
+            from: addrs(r, "from_addrs")?,
+            to: addrs(r, "to_addrs")?,
+            cc: addrs(r, "cc_addrs")?,
+            bcc: addrs(r, "bcc_addrs")?,
+            reply_to: addrs(r, "reply_to_addrs")?,
+            date: Timestamp(r.get("date")),
+            in_reply_to: r.get("in_reply_to"),
+            references: from_json(r.get::<&str, _>("refs"))?,
+        },
+        flags: MessageFlags {
+            seen: r.get("seen"),
+            flagged: r.get("flagged"),
+            draft: r.get("draft"),
+            answered: r.get("answered"),
+        },
+        snippet: r.get("snippet"),
+        has_attachments: r.get("has_attachments"),
+        size: r.get::<i64, _>("size") as u64,
+        placements,
+        id,
+    })
+}
+
+/// Inserts or updates a message and replaces its mailbox placements. Cached body references are
+/// left untouched. Modseq only moves when a stored value or the placement set differs.
+pub async fn upsert_message(conn: &mut SqliteConnection, m: &MessageRecord) -> Result<Upsert> {
+    let existed: Option<i64> = sqlx::query_scalar("SELECT deleted FROM message WHERE id = ?1")
+        .bind(&m.id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let h = &m.headers;
+    let res = sqlx::query(
+        "INSERT INTO message (id, user_id, account_id, thread_id, msgid_header, in_reply_to, refs, subject,
+                              from_addrs, to_addrs, cc_addrs, bcc_addrs, reply_to_addrs, date,
+                              seen, flagged, draft, answered, snippet, has_attachments, size)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+         ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, msgid_header = excluded.msgid_header,
+             in_reply_to = excluded.in_reply_to, refs = excluded.refs, subject = excluded.subject,
+             from_addrs = excluded.from_addrs, to_addrs = excluded.to_addrs, cc_addrs = excluded.cc_addrs,
+             bcc_addrs = excluded.bcc_addrs, reply_to_addrs = excluded.reply_to_addrs, date = excluded.date,
+             seen = excluded.seen, flagged = excluded.flagged, draft = excluded.draft,
+             answered = excluded.answered, snippet = excluded.snippet,
+             has_attachments = excluded.has_attachments, size = excluded.size
+         WHERE message.deleted = 1 OR message.thread_id IS NOT excluded.thread_id
+             OR message.msgid_header IS NOT excluded.msgid_header OR message.in_reply_to IS NOT excluded.in_reply_to
+             OR message.refs IS NOT excluded.refs OR message.subject IS NOT excluded.subject
+             OR message.from_addrs IS NOT excluded.from_addrs OR message.to_addrs IS NOT excluded.to_addrs
+             OR message.cc_addrs IS NOT excluded.cc_addrs OR message.bcc_addrs IS NOT excluded.bcc_addrs
+             OR message.reply_to_addrs IS NOT excluded.reply_to_addrs OR message.date IS NOT excluded.date
+             OR message.seen IS NOT excluded.seen OR message.flagged IS NOT excluded.flagged
+             OR message.draft IS NOT excluded.draft OR message.answered IS NOT excluded.answered
+             OR message.snippet IS NOT excluded.snippet OR message.has_attachments IS NOT excluded.has_attachments
+             OR message.size IS NOT excluded.size",
+    )
+    .bind(&m.id)
+    .bind(&m.user_id)
+    .bind(&m.account_id)
+    .bind(&m.thread_id)
+    .bind(&h.message_id)
+    .bind(&h.in_reply_to)
+    .bind(to_json(&h.references))
+    .bind(&h.subject)
+    .bind(to_json(&h.from))
+    .bind(to_json(&h.to))
+    .bind(to_json(&h.cc))
+    .bind(to_json(&h.bcc))
+    .bind(to_json(&h.reply_to))
+    .bind(h.date.0)
+    .bind(m.flags.seen)
+    .bind(m.flags.flagged)
+    .bind(m.flags.draft)
+    .bind(m.flags.answered)
+    .bind(&m.snippet)
+    .bind(m.has_attachments)
+    .bind(m.size as i64)
+    .execute(&mut *conn)
+    .await?;
+
+    let mut changed = res.rows_affected() > 0;
+    let mut wanted = m.placements.clone();
+    wanted.sort();
+    let current = load_placements(conn, &m.id).await?;
+    if current != wanted {
+        sqlx::query("DELETE FROM message_mailbox WHERE message_id = ?1")
+            .bind(&m.id)
+            .execute(&mut *conn)
+            .await?;
+        for p in &wanted {
+            sqlx::query("INSERT INTO message_mailbox (message_id, mailbox_id, user_id, uid) VALUES (?1,?2,?3,?4)")
+                .bind(&m.id)
+                .bind(&p.mailbox_id)
+                .bind(&m.user_id)
+                .bind(p.uid)
+                .execute(&mut *conn)
+                .await?;
+        }
+        // A UID-only change is bookkeeping, not client-visible; only mailbox membership is.
+        let ids = |v: &[Placement]| v.iter().map(|p| p.mailbox_id.clone()).collect::<Vec<_>>();
+        if ids(&current) != ids(&wanted) {
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(Upsert::Unchanged);
+    }
+    touch(conn, "message", "message", &m.user_id, &m.id, false).await?;
+    Ok(if existed.is_some_and(|d| d == 0) {
+        Upsert::Updated
+    } else {
+        Upsert::Inserted
+    })
+}
+
+/// Loads one live message with its placements.
+pub async fn get_message(conn: &mut SqliteConnection, id: &str) -> Result<Option<MessageRecord>> {
+    let row = sqlx::query("SELECT * FROM message WHERE id = ?1 AND deleted = 0")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    match row {
+        Some(r) => Ok(Some(from_row(conn, &r).await?)),
+        None => Ok(None),
+    }
+}
+
+/// Live messages of a thread, oldest first.
+pub async fn list_thread_messages(
+    conn: &mut SqliteConnection,
+    thread_id: &str,
+) -> Result<Vec<MessageRecord>> {
+    let rows =
+        sqlx::query("SELECT * FROM message WHERE thread_id = ?1 AND deleted = 0 ORDER BY date, id")
+            .bind(thread_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        out.push(from_row(conn, r).await?);
+    }
+    Ok(out)
+}
+
+/// Live messages of an account (used by the threader to rebuild groupings).
+pub async fn list_account_messages(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+) -> Result<Vec<MessageRecord>> {
+    let rows = sqlx::query(
+        "SELECT * FROM message WHERE account_id = ?1 AND deleted = 0 ORDER BY date, id",
+    )
+    .bind(account_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in &rows {
+        out.push(from_row(conn, r).await?);
+    }
+    Ok(out)
+}
+
+/// Finds the message occupying `uid` in a mailbox.
+pub async fn find_by_uid(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+    uid: i64,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT mm.message_id FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ?1 AND mm.uid = ?2 AND m.deleted = 0",
+    )
+    .bind(mailbox_id)
+    .bind(uid)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// All `(uid, message id)` pairs known in a mailbox.
+pub async fn list_uids(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+) -> Result<Vec<(i64, String)>> {
+    let rows = sqlx::query(
+        "SELECT mm.uid, mm.message_id FROM message_mailbox mm JOIN message m ON m.id = mm.message_id
+         WHERE mm.mailbox_id = ?1 AND mm.uid IS NOT NULL AND m.deleted = 0 ORDER BY mm.uid",
+    )
+    .bind(mailbox_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get("uid"), r.get("message_id")))
+        .collect())
+}
+
+/// Finds messages of an account by RFC 5322 `Message-ID` header.
+pub async fn find_by_header_id(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    header_id: &str,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM message WHERE account_id = ?1 AND msgid_header = ?2 AND deleted = 0",
+    )
+    .bind(account_id)
+    .bind(header_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Removes a message from one mailbox; tombstones it when no placement remains.
+/// Returns true when the message itself was deleted.
+pub async fn remove_placement(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    mailbox_id: &str,
+) -> Result<bool> {
+    sqlx::query("DELETE FROM message_mailbox WHERE message_id = ?1 AND mailbox_id = ?2")
+        .bind(message_id)
+        .bind(mailbox_id)
+        .execute(&mut *conn)
+        .await?;
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM message_mailbox WHERE message_id = ?1")
+            .bind(message_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    touch(conn, "message", "message", user_id, message_id, left == 0).await?;
+    Ok(left == 0)
+}
+
+/// Tombstones a message and drops its placements.
+pub async fn delete_message(conn: &mut SqliteConnection, user_id: &str, id: &str) -> Result<bool> {
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM message WHERE id = ?1 AND deleted = 0")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM message_mailbox WHERE message_id = ?1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    touch(conn, "message", "message", user_id, id, true).await?;
+    Ok(true)
+}
+
+/// Records blob hashes of cached content. Server-internal, so modseq is not bumped.
+pub async fn set_body_refs(conn: &mut SqliteConnection, id: &str, refs: &BodyRefs) -> Result<()> {
+    sqlx::query(
+        "UPDATE message SET raw_blob = COALESCE(?1, raw_blob), html_blob = COALESCE(?2, html_blob),
+                            text_blob = COALESCE(?3, text_blob) WHERE id = ?4",
+    )
+    .bind(&refs.raw)
+    .bind(&refs.html)
+    .bind(&refs.text)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Reads blob hashes of cached content.
+pub async fn get_body_refs(conn: &mut SqliteConnection, id: &str) -> Result<BodyRefs> {
+    let row = sqlx::query("SELECT raw_blob, html_blob, text_blob FROM message WHERE id = ?1")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(crate::StoreError::NotFound)?;
+    Ok(BodyRefs {
+        raw: row.get("raw_blob"),
+        html: row.get("html_blob"),
+        text: row.get("text_blob"),
+    })
+}

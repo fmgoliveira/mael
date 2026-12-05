@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["server/mael-server", "crates/mael-proto"]
+members = ["server/mael-server", "server/crates/*", "crates/mael-proto"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,7 +22,9 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.6", default-features = false, features = ["trace", "request-id", "util"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite"] }
 mael-proto = { path = "crates/mael-proto" }
+mael-store = { path = "server/crates/store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
