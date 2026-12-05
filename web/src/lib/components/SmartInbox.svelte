@@ -163,6 +163,14 @@
 {#snippet entryRow(e: Entry)}
   {#if e.kind === 'header'}
     <div class="header" class:pinned={e.group === 'pinned'}>
+      <span class="gi tint" class:gold={e.group === 'pinned'}>
+        <Icon name={groupIcon[e.group]} size={14} />
+      </span>
+      <span class="gt">{e.title}</span>
+      <span class="gc">{e.count}</span>
+      {#if e.bulk}
+        <button class="bulk" onclick={() => actions.done(groupIds(e.group))}>Mark all done</button>
+      {/if}
       {#if e.collapsible}
         <button
           class="hbtn"
@@ -170,14 +178,8 @@
           aria-label="{e.collapsed ? 'Expand' : 'Collapse'} {e.title}"
           onclick={() => toggleCollapsed(e.group)}
         >
-          <Icon name="chevron-right" size={14} />
+          <Icon name="chevron-down" size={14} />
         </button>
-      {/if}
-      <span class="gi"><Icon name={groupIcon[e.group]} size={14} /></span>
-      <span class="gt">{e.title}</span>
-      <span class="gc">{e.count}</span>
-      {#if e.bulk}
-        <button class="bulk" onclick={() => actions.done(groupIds(e.group))}>Mark all done</button>
       {/if}
     </div>
   {:else if e.kind === 'stack'}
@@ -226,7 +228,7 @@
   .header {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
     height: 100%;
     padding: 0 var(--space-6);
     color: var(--ink-subtle);
@@ -251,6 +253,10 @@
     background: var(--accent-soft);
     color: var(--accent-ink);
   }
+  .tint.gold {
+    background: var(--snooze-soft);
+    color: var(--snooze);
+  }
   .gname {
     color: var(--ink);
     font-weight: 600;
@@ -263,18 +269,17 @@
   .hbtn {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
-    margin-left: -4px;
+    width: 22px;
+    height: 22px;
+    margin-right: -4px;
     border-radius: var(--radius-xs);
-    background: transparent;
     color: inherit;
   }
   .hbtn :global(svg) {
     transition: transform var(--dur-fast) var(--ease-out);
   }
   .hbtn[aria-expanded='true'] :global(svg) {
-    transform: rotate(90deg);
+    transform: rotate(180deg);
   }
   .hbtn:hover {
     background: var(--bg-hover);
