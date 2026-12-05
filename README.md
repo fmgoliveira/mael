@@ -8,3 +8,7 @@ Self-hosted unified-inbox mail client for Windows, Android and the web: a Spark 
 - [Milestones](https://github.com/fmgoliveira/mael/milestones) and [issues](https://github.com/fmgoliveira/mael/issues): each issue lists its dependencies, scope, acceptance criteria and packages that need approval
 
 Status: planning. No code yet.
+
+## Licence
+
+AGPL-3.0-only, see [LICENSE](LICENSE).
