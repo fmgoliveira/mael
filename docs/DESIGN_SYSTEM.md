@@ -91,7 +91,7 @@ The window is `bg-canvas` with the corner glows. Sidebar (`size-sidebar`, 240px)
 
 Two layouts, chosen in Settings > Appearance or the list's view menu (stored per device):
 
-- **Single page (default).** The panel shows the list, or the conversation when one is open. Opening a conversation slides it in (`dur-base`, `ease-out`). There is no back link: `Esc` or the sidebar's inbox item returns to the list. The list is capped at 1120px wide and centred.
+- **Single page (default).** The panel shows the list, or the conversation when one is open. Opening a conversation slides it in (`dur-base`, `ease-out`). There is no back link: `Esc` or the sidebar's inbox item returns to the list. 
 - **Split view.** List (`size-list`, 380px, resizable 320-520, `line` divider) and reader side by side inside the same panel.
 
 The sidebar collapses to a 60px icon rail with the toggle in its header or `[`; the choice is remembered. Rail items show a tooltip with the label and shortcut. The reader keeps `space-8` side padding and caps mail bodies at 760px wide, centred.

@@ -238,7 +238,7 @@
     align-items: center;
     gap: var(--space-2);
     height: 68px;
-    padding: 0 var(--space-4) 0 var(--space-5);
+    padding: 0 var(--space-4) 0 var(--space-6);
     flex: none;
   }
   h1 {

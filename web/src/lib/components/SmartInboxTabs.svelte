@@ -41,7 +41,7 @@
   .tabs {
     display: flex;
     gap: var(--space-1);
-    padding: 0 var(--space-4) var(--space-2);
+    padding: 0 var(--space-6) var(--space-2);
     flex: none;
     overflow-x: auto;
   }

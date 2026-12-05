@@ -153,7 +153,7 @@
     gap: var(--space-3);
     height: 100%;
     margin-inline: var(--space-2);
-    padding: 0 var(--space-4) 0 var(--space-3);
+    padding: 0 var(--space-4);
     border-radius: var(--radius-md);
     color: var(--ink-muted);
     cursor: default;
@@ -339,7 +339,7 @@
   .cozy,
   .comfortable {
     align-items: center;
-    padding-left: var(--space-3);
+    padding-left: var(--space-4);
     margin-block: 0;
   }
   .lead {

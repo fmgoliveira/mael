@@ -228,7 +228,7 @@
     align-items: center;
     gap: var(--space-2);
     height: 100%;
-    padding: 0 var(--space-5) 0 var(--space-5);
+    padding: 0 var(--space-6);
     color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
@@ -308,7 +308,7 @@
     height: 100%;
     margin-inline: var(--space-2);
     width: calc(100% - var(--space-4));
-    padding: 0 var(--space-3) 0 var(--space-2);
+    padding: 0 var(--space-4);
     border-radius: var(--radius-md);
     background: transparent;
     color: var(--ink-muted);

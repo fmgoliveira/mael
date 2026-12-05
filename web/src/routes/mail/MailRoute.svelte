@@ -189,8 +189,6 @@
     flex: 1;
     min-height: 0;
     width: 100%;
-    max-width: 1120px;
-    margin: 0 auto;
   }
   .page.slide {
     animation: slide-in var(--dur-base) var(--ease-out);
