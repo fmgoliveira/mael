@@ -72,6 +72,8 @@ docker compose up -d
 
 `restore` refuses to overwrite an existing database and tells you if the configured master key cannot open the restored secrets.
 
+See [server-api.md](server-api.md) for the endpoints this server exposes.
+
 ## 7. Updating
 
 ```sh
