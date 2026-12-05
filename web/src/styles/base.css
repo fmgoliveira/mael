@@ -25,8 +25,8 @@ body {
   line-height: 20px;
   /* The window: a quiet canvas with two faint corner glows. Panels float on top of it. */
   background:
-    radial-gradient(900px 640px at 0% 0%, var(--glow-a), transparent 65%),
-    radial-gradient(820px 620px at 100% 100%, var(--glow-b), transparent 65%), var(--bg-canvas);
+    radial-gradient(1000px 720px at 0% 0%, var(--glow-a), transparent 65%),
+    radial-gradient(940px 700px at 100% 100%, var(--glow-b), transparent 65%), var(--bg-canvas);
   background-attachment: fixed;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;

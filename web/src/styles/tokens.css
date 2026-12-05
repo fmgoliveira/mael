@@ -39,9 +39,9 @@
   --bg: #FFFFFF;
   --bg-sidebar: #F7F7F5;
   --bg-canvas: #F2F3F8;
-  --bg-panel: #FFFFFFD1;
-  --glow-a: #2F5BEA1F;
-  --glow-b: #9B4DCA14;
+  --bg-panel: #FFFFFFA3;
+  --glow-a: #2F5BEA38;
+  --glow-b: #9B4DCA2B;
   --bg-raised: #FFFFFF;
   --bg-hover: #F1F1EF;
   --bg-selected: #EBEFFD;
@@ -96,9 +96,9 @@
   --bg: #191919;
   --bg-sidebar: #202020;
   --bg-canvas: #131315;
-  --bg-panel: #191919D9;
-  --glow-a: #7C95FF2E;
-  --glow-b: #C3A4F024;
+  --bg-panel: #1919199E;
+  --glow-a: #7C95FF52;
+  --glow-b: #C3A4F040;
   --bg-raised: #252525;
   --bg-hover: #2A2A2A;
   --bg-selected: #252C45;
@@ -154,9 +154,9 @@
     --bg: #191919;
     --bg-sidebar: #202020;
     --bg-canvas: #131315;
-    --bg-panel: #191919D9;
-    --glow-a: #7C95FF2E;
-    --glow-b: #C3A4F024;
+    --bg-panel: #1919199E;
+    --glow-a: #7C95FF52;
+    --glow-b: #C3A4F040;
     --bg-raised: #252525;
     --bg-hover: #2A2A2A;
     --bg-selected: #252C45;
