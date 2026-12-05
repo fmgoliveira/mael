@@ -1,6 +1,6 @@
 # Mael — architecture & product plan
 
-> Status: **draft for approval** (v0.2, 2026-12-05). Decisions D1–D12 confirmed by Francisco on 2026-12-05.
+> Status: **draft for approval** (v0.3, 2026-12-05). Decisions D1–D12 confirmed by Francisco on 2026-12-05.
 
 ## 1. What we are building
 
@@ -119,7 +119,7 @@ JMAP-inspired, simpler. JSON over HTTPS plus one WebSocket.
 ### 4.4 Server-side features (work with all devices off)
 
 - **Scheduler** (single tokio task, persisted jobs): snooze wake-ups, send later, undo-send delay (default 10 s, max 30 s), follow-up reminders ("remind me if no reply in 3 days"), periodic sync.
-- **Smart inbox classifier**: rule-based (List-Unsubscribe, Precedence: bulk, known notification senders, Gmail categories, Outlook Focused/Other) → `people | notifications | newsletters`; user corrections ("always People") become rules.
+- **Smart Inbox auto-categorization** (Spark-style): every new conversation gets one category: `people | invitations | notifications | newsletters`. Rule-based, in order: `text/calendar` part or invite from a calendar service → invitations; `List-Unsubscribe`/`List-Id` + bulk signals → newsletters; no-reply / automated senders, `Auto-Submitted`, `Precedence: bulk`, Gmail `CATEGORY_UPDATES/SOCIAL/PROMOTIONS`, Outlook Other → notifications; otherwise people (anyone you have written to always stays people). Moving a conversation to another category creates a sender rule. **Pinned** is manual and always shown on top. Categories sync to all devices.
 - **Gatekeeper**: first-time senders land in a "New senders" queue until accepted/blocked.
 - **Rules**: if (from/to/subject/has-attachment/account) then (label, archive, mark read, move, notify/mute).
 - **Image proxy**: remote images in mail are rewritten to signed `/api/v1/img?…` URLs; blocks known trackers, hides your IP, caches. Remote images are off by default per sender.
@@ -153,7 +153,7 @@ Expected idle: < 60 MB RAM, ~0 % CPU for ~5 accounts.
 - **Message list virtualized** (only visible rows in the DOM). Thread view lazily mounts bodies.
 - **Composer**: TipTap (ProseMirror) rich editor: bold/italic/underline/strike, font size, colors, lists, quotes, links, inline images, tables (basic), code, undo/redo, paste-cleaning, @-free. Outputs email-safe HTML (inline styles) + plain-text alternative.
 - **Keyboard-first**: Gmail/Spark-style shortcuts (`e` archive, `#` delete, `r` reply, `a` reply all, `f` forward, `s` snooze, `/` search, `⌘/Ctrl+K` command palette, `j/k` move).
-- Theming via the design tokens (light/dark/system), density (comfortable/compact).
+- Theming via the design tokens (light/dark/system). **Switchable list density** per device: Compact (one thin 32px line, default on Windows/web, like Spark/Notion Mail), Cozy (52px, two lines), Comfortable (68px, three lines with avatar, default on Android).
 
 ### 5.2 Windows (Tauri 2)
 
@@ -201,7 +201,8 @@ Must match Gmail / Outlook / Spark behaviour.
 | Core | Search with operators, recent searches | 3 |
 | Core | Signatures (§6), templates/quick replies | 3 |
 | Spark | **Done / not done** (archive as Done, Done list, undo), **pins**, **drafts view** synced live | 2 |
-| Spark | **Send later (schedule)**, undo send, snooze, follow-up reminders, Smart Inbox (People / Notifications / Newsletters), Gatekeeper | 4 |
+| Spark | **Smart Inbox auto-categories**: People, Invitations, Notifications, Newsletters (grouped sections like Spark, or tabs) + manual **Pinned** group | 2 (UI) / 4 (classifier rules UI) |
+| Spark | **Send later (schedule)**, undo send, snooze, follow-up reminders, Gatekeeper | 4 |
 | Spark | **Swipe actions** (Android, configurable), **full keyboard shortcuts** (web/Windows, Spark/Gmail sets), notification controls per account/quiet hours, unsubscribe button | 2–6 |
 | Notion Mail | Custom views (saved filters in sidebar, grouping by sender/label/date), command palette, keyboard-first, clean typography | 3–4 |
 | Calendar | Detect invites, show event card, RSVP | 5 |
@@ -214,8 +215,8 @@ Must match Gmail / Outlook / Spark behaviour.
 | M | Name | Exit criteria |
 |---|---|---|
 | M0 | Foundations | Monorepo, CI (fmt, clippy, tests, web build), `design/tokens.json` + generators, ADRs for D1–D12 |
-| M1 | Server core + IMAP | Auth, devices, account connect (IMAP/SMTP), full sync to SQLite, changes API, WebSocket, Docker image |
-| M2 | Web client MVP | Unified inbox, thread view (sandboxed HTML), compose/reply/forward, Done/not done, pins, drafts view, keyboard shortcuts, optimistic ops, dark/light |
+| M1 | Server core + IMAP | Auth, devices, account connect (IMAP/SMTP), full sync to SQLite, changes API, WebSocket, rule-based categorizer, Docker image |
+| M2 | Web client MVP | Unified inbox with Smart Inbox categories, thread view (sandboxed HTML), compose/reply/forward, Done/not done, pins, drafts view, keyboard shortcuts, list densities, optimistic ops, dark/light |
 | M3 | Gmail + Outlook + search | OAuth flows, Gmail API & Graph adapters, Tantivy search, signatures, templates, contacts autocomplete, custom views |
 | M4 | Productivity | Scheduler: snooze, send later, undo send, reminders; Smart Inbox; pins; Gatekeeper; rules |
 | M5 | Windows app | Tauri shell, SQLite cache, tray, notifications, mailto, auto-update, RAM budget met |
