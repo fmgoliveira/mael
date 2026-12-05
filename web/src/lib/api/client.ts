@@ -104,6 +104,20 @@ export class ApiClient {
     return this.parse<T>(res);
   }
 
+  /** Downloads a binary endpoint (attachments, inline images) with the bearer token. */
+  async blob(path: string): Promise<Blob> {
+    let session = this.store.load();
+    if (session && session.accessExpiresAt <= this.now()) session = await this.refresh(session);
+    let res = await this.send('GET', path, undefined, session?.accessToken);
+    if (res.status === 401 && session) {
+      const next = await this.refresh(session);
+      if (next) res = await this.send('GET', path, undefined, next.accessToken);
+    }
+    if (!res.ok)
+      throw new ApiException(res.status, `http_${res.status}`, `Download failed (${res.status})`);
+    return res.blob();
+  }
+
   /** Calls an endpoint that needs no token (login, refresh). */
   async anonymous<T>(method: string, path: string, body?: unknown): Promise<T> {
     return this.parse<T>(await this.send(method, path, body, undefined));
