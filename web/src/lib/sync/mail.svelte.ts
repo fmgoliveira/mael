@@ -1,3 +1,4 @@
+import { auth } from '../auth/auth.svelte';
 import { api, ApiException, webLock } from '../api';
 import type { Account } from '../proto/Account';
 import type { AccountId } from '../proto/AccountId';
@@ -159,7 +160,7 @@ class MailState {
       onPage: (page, initial) => this.onPage(page, initial),
       onReset: () => this.resetMemory(),
       onAccountStatus: (id, s) => this.setAccountStatus(id, s),
-      onRevoked: () => import('../auth/auth.svelte').then((m) => m.auth.endLocally()),
+      onRevoked: () => auth.endLocally(),
       onSyncing: (s) => (this.syncing = s),
       onOnline: (o) => {
         this.online = o;
