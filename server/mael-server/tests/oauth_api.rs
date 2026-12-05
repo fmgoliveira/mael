@@ -23,6 +23,21 @@ fn authed(method: &str, uri: &str, token: &str, body: Option<Value>) -> Request<
         .unwrap()
 }
 
+struct Hang;
+
+#[async_trait::async_trait]
+impl mael_sync::supervisor::AdapterFactory for Hang {
+    async fn create(
+        &self,
+        _a: &mael_store::accounts::AccountRecord,
+        _s: &std::collections::HashMap<String, Vec<u8>>,
+    ) -> Result<Box<dyn mael_sync::adapter::ProviderAdapter>, mael_sync::adapter::ProviderError>
+    {
+        // Never finishes: the account stays "syncing", which is what the tests look at.
+        std::future::pending().await
+    }
+}
+
 async fn app_with_oauth(mock: &MockServer, configured: bool) -> (TestApp, String) {
     let mut app = TestApp::new().await;
     let mut ep = Endpoints::production("common");
@@ -34,6 +49,16 @@ async fn app_with_oauth(mock: &MockServer, configured: bool) -> (TestApp, String
     });
     let mut state = app.state.clone();
     state.oauth = OAuthClient::new(mael_core::tls::test_http_client(), creds, None, ep);
+    // Accounts started by the callback must not reach the real providers from a test.
+    let factory: std::sync::Arc<dyn mael_sync::supervisor::AdapterFactory> =
+        std::sync::Arc::new(Hang);
+    state.supervisor = mael_sync::supervisor::Supervisor::new(
+        state.store.clone(),
+        state.blobs.clone(),
+        state.key.clone(),
+        factory,
+        mael_sync::supervisor::SupervisorConfig::default(),
+    );
     state.public_url = Some(PUBLIC.into());
     app.router = mael_server::api::router(state.clone());
     app.state = state;
@@ -266,7 +291,7 @@ async fn reconnecting_clears_auth_error() {
     let (_, acc) = app
         .json(authed("GET", &format!("/api/v1/accounts/{id}"), &t, None))
         .await;
-    assert_ne!(acc["status"], "auth_error");
+    assert_ne!(acc["status"], "auth_error", "{acc}");
     assert!(acc["status_detail"].is_null());
 }
 
