@@ -58,6 +58,7 @@ impl TestApp {
             auth,
             supervisor,
             ops,
+            img_allow_private: false,
             key,
             trust_proxy: true,
             public_url: None,

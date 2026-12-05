@@ -707,3 +707,97 @@ impl OpsEngine {
         Ok(())
     }
 }
+
+/// Why a body could not be made available.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BodyError {
+    /// The message is unknown, deleted, or gone from the provider.
+    #[error("message not found")]
+    NotFound,
+    /// The provider could not be reached or refused; the reason is safe to show.
+    #[error("{0}")]
+    Unavailable(String),
+    /// Local storage failed.
+    #[error("storage error: {0}")]
+    Internal(String),
+}
+
+impl OpsEngine {
+    /// Makes sure the raw body of a message is cached, fetching it from the provider if it is
+    /// not (old mail beyond the background window). Does nothing when it is already there.
+    pub async fn ensure_body(&self, user_id: &str, message_id: &str) -> Result<(), BodyError> {
+        let internal = |e: mael_store::StoreError| BodyError::Internal(e.to_string());
+        let message = {
+            let mut conn = self
+                .store
+                .pool()
+                .acquire()
+                .await
+                .map_err(|e| BodyError::Internal(e.to_string()))?;
+            let m = get_message(&mut conn, message_id)
+                .await
+                .map_err(internal)?
+                .filter(|m| m.user_id == user_id)
+                .ok_or(BodyError::NotFound)?;
+            if crate::ingest::has_body(&mut conn, message_id)
+                .await
+                .map_err(internal)?
+            {
+                return Ok(());
+            }
+            m
+        };
+        let placement = message
+            .placements
+            .iter()
+            .find(|p| p.remote_id.is_some())
+            .ok_or_else(|| BodyError::Unavailable("message is not on the server yet".into()))?;
+        let remote_id = placement.remote_id.clone().unwrap_or_default();
+        let (account, mailbox) = {
+            let mut conn = self
+                .store
+                .pool()
+                .acquire()
+                .await
+                .map_err(|e| BodyError::Internal(e.to_string()))?;
+            let account = get_account(&mut conn, &message.account_id)
+                .await
+                .map_err(internal)?
+                .ok_or(BodyError::NotFound)?;
+            let mailbox = list_mailboxes(&mut conn, &account.id)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .find(|m| m.id == placement.mailbox_id)
+                .ok_or(BodyError::NotFound)?;
+            (account, mailbox)
+        };
+        let secrets = load_account_secrets(&self.store, &self.key, &account.id)
+            .await
+            .map_err(BodyError::Internal)?;
+        let unavailable = |e: crate::adapter::ProviderError| match e {
+            crate::adapter::ProviderError::NotFound(_) => BodyError::NotFound,
+            e => BodyError::Unavailable(format!("cannot fetch the message: {e}")),
+        };
+        let mut adapter = self
+            .factory
+            .create(&account, &secrets)
+            .await
+            .map_err(unavailable)?;
+        adapter.connect().await.map_err(unavailable)?;
+        let remote = crate::adapter::RemoteMailbox {
+            remote_id: mailbox.remote_id.clone(),
+            name: mailbox.name.clone(),
+            role_hint: None,
+            parent: None,
+            selectable: true,
+        };
+        let raw = adapter
+            .fetch_body(&remote, &remote_id)
+            .await
+            .map_err(unavailable)?;
+        crate::ingest::store_body(&self.store, &self.blobs, user_id, message_id, &raw)
+            .await
+            .map_err(internal)
+    }
+}

@@ -202,3 +202,98 @@ pub async fn set_category(
     touch(conn, "thread", "thread", user_id, thread_id, false).await?;
     Ok(Upsert::Updated)
 }
+
+/// Which threads a list shows (`GET /threads?view=`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum View {
+    /// Inbox of every account.
+    AllInboxes,
+    /// Everything of one account.
+    Account(String),
+    /// Threads with a message in one mailbox.
+    Mailbox(String),
+    /// Pinned threads.
+    Pinned,
+    /// Threads with a message in a Drafts mailbox.
+    Drafts,
+    /// Threads with a message in a Sent mailbox.
+    Sent,
+    /// Archived ("Done") threads.
+    Done,
+    /// Inbox threads of one Smart Inbox category.
+    Category(Category),
+}
+
+impl View {
+    /// Parses the `view` query value: `all_inboxes`, `account:<id>`, `mailbox:<id>`, `pinned`,
+    /// `drafts`, `sent`, `done` or `category:<people|invitations|notifications|newsletters>`.
+    pub fn parse(s: &str) -> Option<View> {
+        let (head, arg) = match s.split_once(':') {
+            Some((h, a)) if !a.is_empty() => (h, Some(a)),
+            Some(_) => return None,
+            None => (s, None),
+        };
+        Some(match (head, arg) {
+            ("all_inboxes", None) => View::AllInboxes,
+            ("pinned", None) => View::Pinned,
+            ("drafts", None) => View::Drafts,
+            ("sent", None) => View::Sent,
+            ("done", None) => View::Done,
+            ("account", Some(a)) => View::Account(a.to_owned()),
+            ("mailbox", Some(a)) => View::Mailbox(a.to_owned()),
+            ("category", Some(a)) => View::Category(enum_from_str(a).ok()?),
+            _ => return None,
+        })
+    }
+}
+
+/// Position after the last row of a page: `(last_date, id)`.
+pub type PageCursor = (i64, String);
+
+fn role_clause(role: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM json_each(thread.labels) j JOIN mailbox m ON m.id = j.value \
+         WHERE m.role = '{role}' AND m.deleted = 0)"
+    )
+}
+
+/// One page of threads of a view, newest first, ties broken by id. Returns `limit` rows at most;
+/// ask for one more than you show to learn whether another page exists.
+pub async fn list_page(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    view: &View,
+    after: Option<&PageCursor>,
+    limit: u32,
+) -> Result<Vec<ThreadRecord>> {
+    let (clause, arg): (String, Option<String>) = match view {
+        View::AllInboxes => (role_clause("inbox"), None),
+        View::Account(a) => ("thread.account_id = ?4".to_owned(), Some(a.clone())),
+        View::Mailbox(m) => (
+            "EXISTS (SELECT 1 FROM json_each(thread.labels) j WHERE j.value = ?4)".to_owned(),
+            Some(m.clone()),
+        ),
+        View::Pinned => ("thread.pinned = 1".to_owned(), None),
+        View::Drafts => (role_clause("drafts"), None),
+        View::Sent => (role_clause("sent"), None),
+        View::Done => (role_clause("archive"), None),
+        View::Category(c) => (
+            format!("thread.category = ?4 AND {}", role_clause("inbox")),
+            Some(enum_to_str(c)),
+        ),
+    };
+    let sql = format!(
+        "SELECT * FROM thread WHERE user_id = ?1 AND deleted = 0 AND {clause}
+           AND (?2 IS NULL OR last_date < ?2 OR (last_date = ?2 AND id < ?3))
+         ORDER BY last_date DESC, id DESC LIMIT ?5"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user_id)
+        .bind(after.map(|c| c.0))
+        .bind(after.map(|c| c.1.clone()))
+        .bind(arg)
+        .bind(i64::from(limit))
+        .fetch_all(conn)
+        .await?;
+    rows.iter().map(ThreadRecord::from_row).collect()
+}

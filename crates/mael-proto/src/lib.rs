@@ -11,10 +11,12 @@ mod auth;
 mod ids;
 mod mail;
 mod ops;
+mod read;
 mod sync;
 
 pub use auth::*;
 pub use ids::*;
 pub use mail::*;
 pub use ops::*;
+pub use read::*;
 pub use sync::*;

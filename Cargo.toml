@@ -37,6 +37,8 @@ async-trait = "0.1"
 futures-util = "0.3"
 mail-send = { version = "0.7", default-features = false, features = ["builder"] }
 mail-builder = "2"
+hmac = "0.13"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 mael-sync = { path = "server/crates/sync" }
