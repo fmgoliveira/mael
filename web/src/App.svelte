@@ -4,6 +4,8 @@
   import { mail } from './lib/sync/mail.svelte';
   import Login from './routes/login/Login.svelte';
   import MailRoute from './routes/mail/MailRoute.svelte';
+  import Picker from './lib/components/Picker.svelte';
+  import Toast from './lib/components/Toast.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
   $effect(() => {
@@ -28,3 +30,8 @@
 {:else}
   <p>Settings</p>
 {/if}
+
+{#if auth.signedIn}
+  <Picker />
+{/if}
+<Toast />

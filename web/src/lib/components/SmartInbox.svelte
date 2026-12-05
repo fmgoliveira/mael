@@ -133,6 +133,18 @@
         { separator: true },
         { heading: 'Move to category' },
         ...cats,
+        {
+          label: `Move to…${n}`,
+          icon: 'folder',
+          shortcut: 'V',
+          run: () => ui.openPicker('move', ids),
+        },
+        {
+          label: `Label as…${n}`,
+          icon: 'tag',
+          shortcut: 'L',
+          run: () => ui.openPicker('label', ids),
+        },
         { separator: true },
         { label: `Delete${n}`, icon: 'trash', shortcut: '#', run: () => void actions.trash(ids) },
       ],
@@ -199,6 +211,7 @@
   {entries}
   {density}
   label="Conversations"
+  resetKey="{view}|{mode}|{ui.inboxTab}"
   scrollToKey={list.cursorId}
   activeKey={list.cursorId}
   row={entryRow}

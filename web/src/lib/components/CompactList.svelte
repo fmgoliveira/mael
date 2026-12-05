@@ -17,6 +17,7 @@
     activeKey = null,
     label,
     animate = true,
+    resetKey = '',
     onkeydown,
   }: {
     entries: E[];
@@ -28,6 +29,8 @@
     activeKey?: string | null;
     label: string;
     animate?: boolean;
+    /** When this changes (another view, mode or tab) the list is replaced without animation. */
+    resetKey?: string;
     onkeydown?: (e: KeyboardEvent) => void;
   } = $props();
 
@@ -41,6 +44,7 @@
   let settled = $state(false);
   let prev: E[] = [];
   let prevDensity: Density | null = null;
+  let prevReset = '';
   let ghostTimer: ReturnType<typeof setTimeout> | undefined;
   const OVERSCAN = 8;
 
@@ -68,8 +72,10 @@
   $effect(() => {
     // Reconcile `entries` into `shown`, keeping ghosts for removed visible rows.
     const next = entries;
-    const densityChanged = prevDensity !== null && prevDensity !== density;
+    const densityChanged =
+      (prevDensity !== null && prevDensity !== density) || prevReset !== resetKey;
     prevDensity = density;
+    prevReset = resetKey;
     const before = prev;
     prev = next;
     clearTimeout(ghostTimer);

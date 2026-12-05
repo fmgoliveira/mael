@@ -19,6 +19,13 @@ class Ui {
   /** Installed by the composer module (issue #30). */
   composeHandler: (req: ComposeRequest) => void = () => {};
 
+  /** Open move/label picker. */
+  picker = $state<null | { kind: 'move' | 'label'; ids: string[] }>(null);
+
+  openPicker(kind: 'move' | 'label', ids: string[]): void {
+    if (ids.length) this.picker = { kind, ids };
+  }
+
   openPalette(): void {
     this.paletteOpen = true;
   }
