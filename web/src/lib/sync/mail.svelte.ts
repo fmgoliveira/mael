@@ -1,3 +1,4 @@
+import { ownAddresses } from '../format';
 import { auth } from '../auth/auth.svelte';
 import { api, ApiException, webLock } from '../api';
 import type { Account } from '../proto/Account';
@@ -80,6 +81,9 @@ class MailState {
   private mailboxMap = new Map<string, Mailbox>();
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = { threads: false, meta: false };
+
+  /** The user's own addresses, to leave them out of sender text. */
+  own = $derived(ownAddresses(this.accounts, this.identities));
 
   /** Mailbox lookups for the current mailbox list. */
   mb = $derived(new MailboxIndex(this.mailboxes));

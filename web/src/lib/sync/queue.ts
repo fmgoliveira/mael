@@ -42,6 +42,8 @@ export class OpQueue {
   private timer: unknown = null;
   private lastAt = 0;
   private offline = false;
+  /** Ops in the request that is on the wire right now: too late to cancel. */
+  private inflight = new Set<string>();
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (h: unknown) => void;
   private readonly lock: <T>(fn: () => Promise<T>) => Promise<T>;
@@ -85,7 +87,7 @@ export class OpQueue {
   /** Drops an op that has not been sent yet (undo before send). Returns false if it already left. */
   async cancel(id: string): Promise<boolean> {
     const q = this.ops.find((x) => x.id === id);
-    if (!q || q.sent) return false;
+    if (!q || q.sent || this.inflight.has(id)) return false;
     this.ops = this.ops.filter((x) => x.id !== id);
     this.o.onChange(this.ops);
     await this.o.store.deleteOps([id]);
@@ -122,9 +124,11 @@ export class OpQueue {
       }
       const body: OpsRequest = { ops: batch.map((q) => ({ id: q.id, ...q.op }) as OpEnvelope) };
       let res: OpsResponse;
+      for (const q of batch) this.inflight.add(q.id);
       try {
         res = await this.o.api.post<OpsResponse>('/ops', body);
       } catch (e) {
+        this.inflight.clear();
         if (e instanceof ApiException && !e.transient && e.status !== 401) {
           // The server refuses the batch itself (malformed, too large): drop it and tell the user.
           await this.fail(batch, e.message);
@@ -140,6 +144,7 @@ export class OpQueue {
         this.o.onChange(this.ops);
         return;
       }
+      this.inflight.clear();
       this.offline = false;
       const sent: QueuedOp[] = [];
       const failed: [QueuedOp, string][] = [];
