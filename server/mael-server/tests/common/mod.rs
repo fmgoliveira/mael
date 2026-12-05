@@ -1,0 +1,109 @@
+#![allow(dead_code)]
+
+use axum::body::Body;
+use axum::http::{Request, Response, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use mael_core::auth::{totp_code_at, AuthService};
+use mael_core::crypto::MasterKey;
+use mael_server::state::AppState;
+use mael_store::blobs::BlobStore;
+use mael_store::Store;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+pub const PASSWORD: &str = "correct horse battery";
+
+pub struct TestApp {
+    pub _dir: tempfile::TempDir,
+    pub router: Router,
+    pub state: AppState,
+    pub totp_secret: Vec<u8>,
+}
+
+impl TestApp {
+    /// Server with an owner already created.
+    pub async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).await.unwrap();
+        let blobs = BlobStore::open(dir.path()).await.unwrap();
+        let key = MasterKey::from_bytes([5; 32]);
+        let auth = std::sync::Arc::new(AuthService::new(store.clone(), key.clone()));
+        let (_, uri) = auth.create_user("me@example.com", PASSWORD).await.unwrap();
+        let b32 = uri
+            .split("secret=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap();
+        let totp_secret = totp_rs::Secret::try_from_base32(b32)
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+        let state = AppState {
+            store,
+            blobs,
+            auth,
+            key,
+            trust_proxy: true,
+            public_url: None,
+        };
+        let router = mael_server::api::router(state.clone());
+        Self {
+            _dir: dir,
+            router,
+            state,
+            totp_secret,
+        }
+    }
+
+    pub fn code(&self) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        totp_code_at(&self.totp_secret, now)
+    }
+
+    pub async fn send(&self, req: Request<Body>) -> (StatusCode, Response<Body>) {
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        (res.status(), res)
+    }
+
+    pub async fn json(&self, req: Request<Body>) -> (StatusCode, Value) {
+        let (status, res) = self.send(req).await;
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let v = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+        };
+        (status, v)
+    }
+
+    pub async fn login(&self, ip: &str) -> (StatusCode, Value) {
+        self.json(post_json(
+            "/api/v1/auth/login",
+            json!({"email":"me@example.com","password":PASSWORD,"totp":self.code(),"device_name":"Test","platform":"web"}),
+            Some(ip),
+        ))
+        .await
+    }
+}
+
+pub fn post_json(uri: &str, body: Value, ip: Option<&str>) -> Request<Body> {
+    let mut b = Request::post(uri).header("content-type", "application/json");
+    if let Some(ip) = ip {
+        b = b.header("x-forwarded-for", ip);
+    }
+    b.body(Body::from(body.to_string())).unwrap()
+}
+
+pub fn get(uri: &str, token: Option<&str>) -> Request<Body> {
+    let mut b = Request::get(uri);
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    b.body(Body::empty()).unwrap()
+}

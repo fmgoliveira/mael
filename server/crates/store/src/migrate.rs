@@ -5,7 +5,10 @@ use sqlx::SqlitePool;
 use crate::{Result, StoreError};
 
 /// `(name, sql)` in application order. Add new files at the end; never edit applied ones.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_init", include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("../migrations/0001_init.sql")),
+    ("0002_auth", include_str!("../migrations/0002_auth.sql")),
+];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
     sqlx::query(

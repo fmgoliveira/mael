@@ -18,6 +18,6 @@ async fn health() -> Json<Health> {
     })
 }
 
-pub fn routes() -> Router {
+pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new().route("/health", get(health))
 }

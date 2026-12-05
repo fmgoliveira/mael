@@ -23,6 +23,9 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.6", default-features = false, features = ["trace", "request-id", "util"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite"] }
+argon2 = "0.6"
+totp-rs = { version = "6", default-features = false, features = ["std", "otpauth"] }
+rpassword = "7"
 aes-gcm = "0.11"
 sha2 = "0.11"
 base64 = "0.22"

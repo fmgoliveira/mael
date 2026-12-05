@@ -2,12 +2,20 @@
 //! The `mael-server` binary is a thin wrapper around this crate so tests can drive the router directly.
 
 pub mod api;
+pub mod cli;
 pub mod config;
 pub mod proxy;
+pub mod state;
 
 use std::net::SocketAddr;
 
+use std::sync::Arc;
+
 use config::{Config, LogFormat};
+use mael_core::auth::AuthService;
+use mael_store::blobs::BlobStore;
+use mael_store::Store;
+use state::AppState;
 use tracing_subscriber::EnvFilter;
 
 /// Version string reported by `mael-server --version` and the health endpoint.
@@ -48,6 +56,30 @@ pub async fn shutdown_signal() {
     tracing::info!("shutdown signal received");
 }
 
+/// Name of the database file inside the data directory.
+pub const DB_FILE: &str = "mael.db";
+
+/// Opens the database and blob store under `config.data_dir` and builds the shared state.
+pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
+    std::fs::create_dir_all(&config.data_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "cannot create MAEL_DATA_DIR {}: {e}",
+            config.data_dir.display()
+        )
+    })?;
+    let store = Store::open(&config.data_dir.join(DB_FILE)).await?;
+    let blobs = BlobStore::open(&config.data_dir).await?;
+    let auth = Arc::new(AuthService::new(store.clone(), config.master_key.clone()));
+    Ok(AppState {
+        store,
+        blobs,
+        auth,
+        key: config.master_key.clone(),
+        trust_proxy: config.trust_proxy,
+        public_url: config.public_url.clone(),
+    })
+}
+
 /// Serves the API until `shutdown` resolves, letting in-flight requests finish.
 pub async fn serve(
     config: &Config,
@@ -55,7 +87,7 @@ pub async fn serve(
 ) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, version = VERSION, "listening");
-    let app = api::router(config.trust_proxy);
+    let app = api::router(build_state(config).await?);
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

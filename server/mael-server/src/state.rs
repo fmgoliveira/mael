@@ -1,0 +1,25 @@
+//! Shared application state handed to every handler.
+
+use std::sync::Arc;
+
+use mael_core::auth::AuthService;
+use mael_core::crypto::MasterKey;
+use mael_store::blobs::BlobStore;
+use mael_store::Store;
+
+/// Everything handlers need. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState {
+    /// Database.
+    pub store: Store,
+    /// Content-addressed blobs.
+    pub blobs: BlobStore,
+    /// Owner authentication.
+    pub auth: Arc<AuthService>,
+    /// Master key (secret sealing, derived signing keys).
+    pub key: MasterKey,
+    /// Whether `X-Forwarded-*` headers are trusted.
+    pub trust_proxy: bool,
+    /// Public URL of the server, when configured.
+    pub public_url: Option<String>,
+}

@@ -322,3 +322,37 @@ fn core_types_round_trip() {
         size: 1234,
     });
 }
+
+#[test]
+fn auth_types_round_trip_and_hide_secrets_in_debug() {
+    let login = LoginRequest {
+        email: "me@example.com".into(),
+        password: "hunter2hunter2".into(),
+        totp: "123456".into(),
+        device_name: "Laptop".into(),
+        platform: Platform::Windows,
+    };
+    round_trip(&login);
+    assert!(!format!("{login:?}").contains("hunter2"));
+    let pair = TokenPair {
+        access_token: "a".into(),
+        access_expires_in: 900,
+        refresh_token: "r".into(),
+        device_id: "d".into(),
+    };
+    round_trip(&pair);
+    assert!(!format!("{pair:?}").contains("\"a\""));
+    round_trip(&Device {
+        id: "d".into(),
+        name: "Laptop".into(),
+        platform: Platform::Android,
+        created_at: Timestamp(1),
+        last_seen_at: None,
+        current: true,
+    });
+    round_trip(&ApiError {
+        code: "rate_limited".into(),
+        message: "slow down".into(),
+        retry_after: Some(30),
+    });
+}
