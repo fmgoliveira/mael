@@ -21,7 +21,7 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 - **Optimistic ops.** Server state is the base; pending ops are applied over it (`applyPending`) and only dropped after the next `/changes` sync confirms them, so a rejected op reverts visibly and a reload keeps unsent ops.
 - **Tokens.** Colours, radii, durations come from `styles/tokens.css`. The two places that must stay light regardless of theme (mail iframe and outgoing HTML) use `lib/mail/lightTokens.ts`, checked against `design/tokens.json` by a test.
 - **Mail HTML is untrusted.** Server sanitises; the client renders it only in an iframe with no `allow-scripts`, a CSP, remote images blocked until allowed, and inline `cid:` images fetched with the token into `data:` URLs.
-- **Editor chunk is lazy.** TipTap/ProseMirror (~126 KB gzip) loads when the first compose window opens; the shell stays under 60 KB gzip JS.
+- **Editor chunk is lazy.** TipTap/ProseMirror (~126 KB gzip) loads when the first compose window opens; the shell stays under 60 KB gzip JS (settings, palette and cheat sheet are lazy too).
 - **Shortcuts.** One `commands` list feeds the key handler, the `?` cheat sheet and the palette. Typing in inputs, the editor or any compose window disables everything except `Ctrl+K` and `Ctrl+Shift+D`. Presets: `mael` (Spark-like, default), `gmail`, `spark`.
 - **Settings are per device** (localStorage). The server has no `set_setting` yet.
 - **Tokens at rest.** Access and refresh tokens live in `localStorage` so every tab and reloads share one session; the CSP and the absence of any third-party script are the mitigation. See `lib/auth/storage.ts`.
