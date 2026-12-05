@@ -52,6 +52,10 @@ pub struct MessageRecord {
     pub size: u64,
     /// Mailboxes the message is in.
     pub placements: Vec<Placement>,
+    /// Subject with reply/forward prefixes removed, lower-cased (threading fallback key).
+    pub subject_norm: String,
+    /// The subject carried a reply/forward prefix.
+    pub reply_like: bool,
 }
 
 impl MessageRecord {
@@ -127,6 +131,8 @@ async fn from_row(
         has_attachments: r.get("has_attachments"),
         size: r.get::<i64, _>("size") as u64,
         placements,
+        subject_norm: r.get("subject_norm"),
+        reply_like: r.get("reply_like"),
         id,
     })
 }
@@ -142,15 +148,17 @@ pub async fn upsert_message(conn: &mut SqliteConnection, m: &MessageRecord) -> R
     let res = sqlx::query(
         "INSERT INTO message (id, user_id, account_id, thread_id, msgid_header, in_reply_to, refs, subject,
                               from_addrs, to_addrs, cc_addrs, bcc_addrs, reply_to_addrs, date,
-                              seen, flagged, draft, answered, snippet, has_attachments, size)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)
+                              seen, flagged, draft, answered, snippet, has_attachments, size,
+                              subject_norm, reply_like)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)
          ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, msgid_header = excluded.msgid_header,
              in_reply_to = excluded.in_reply_to, refs = excluded.refs, subject = excluded.subject,
              from_addrs = excluded.from_addrs, to_addrs = excluded.to_addrs, cc_addrs = excluded.cc_addrs,
              bcc_addrs = excluded.bcc_addrs, reply_to_addrs = excluded.reply_to_addrs, date = excluded.date,
              seen = excluded.seen, flagged = excluded.flagged, draft = excluded.draft,
              answered = excluded.answered, snippet = excluded.snippet,
-             has_attachments = excluded.has_attachments, size = excluded.size
+             has_attachments = excluded.has_attachments, size = excluded.size,
+             subject_norm = excluded.subject_norm, reply_like = excluded.reply_like
          WHERE message.deleted = 1 OR message.thread_id IS NOT excluded.thread_id
              OR message.msgid_header IS NOT excluded.msgid_header OR message.in_reply_to IS NOT excluded.in_reply_to
              OR message.refs IS NOT excluded.refs OR message.subject IS NOT excluded.subject
@@ -160,7 +168,8 @@ pub async fn upsert_message(conn: &mut SqliteConnection, m: &MessageRecord) -> R
              OR message.seen IS NOT excluded.seen OR message.flagged IS NOT excluded.flagged
              OR message.draft IS NOT excluded.draft OR message.answered IS NOT excluded.answered
              OR message.snippet IS NOT excluded.snippet OR message.has_attachments IS NOT excluded.has_attachments
-             OR message.size IS NOT excluded.size",
+             OR message.size IS NOT excluded.size OR message.subject_norm IS NOT excluded.subject_norm
+             OR message.reply_like IS NOT excluded.reply_like",
     )
     .bind(&m.id)
     .bind(&m.user_id)
@@ -183,6 +192,8 @@ pub async fn upsert_message(conn: &mut SqliteConnection, m: &MessageRecord) -> R
     .bind(&m.snippet)
     .bind(m.has_attachments)
     .bind(m.size as i64)
+    .bind(&m.subject_norm)
+    .bind(m.reply_like)
     .execute(&mut *conn)
     .await?;
 
@@ -384,4 +395,113 @@ pub async fn get_body_refs(conn: &mut SqliteConnection, id: &str) -> Result<Body
         html: row.get("html_blob"),
         text: row.get("text_blob"),
     })
+}
+
+/// Minimal facts about a message used to link it into threads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkRow {
+    /// Message id.
+    pub id: String,
+    /// Thread it currently belongs to.
+    pub thread_id: String,
+    /// Header date (unix ms).
+    pub date: i64,
+    /// Whether its subject had a reply/forward prefix.
+    pub reply_like: bool,
+}
+
+fn link_rows(rows: &[sqlx::sqlite::SqliteRow]) -> Vec<LinkRow> {
+    rows.iter()
+        .map(|r| LinkRow {
+            id: r.get("id"),
+            thread_id: r.get("thread_id"),
+            date: r.get("date"),
+            reply_like: r.get("reply_like"),
+        })
+        .collect()
+}
+
+/// Live messages of an account whose `Message-ID` header equals `header_id`.
+pub async fn find_links_by_header_id(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    header_id: &str,
+) -> Result<Vec<LinkRow>> {
+    let rows = sqlx::query(
+        "SELECT id, thread_id, date, reply_like FROM message WHERE account_id = ?1 AND msgid_header = ?2 AND deleted = 0",
+    )
+    .bind(account_id)
+    .bind(header_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(link_rows(&rows))
+}
+
+/// Live messages of an account that cite `header_id` in `References` or `In-Reply-To`.
+pub async fn find_links_referencing(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    header_id: &str,
+) -> Result<Vec<LinkRow>> {
+    let rows = sqlx::query(
+        "SELECT id, thread_id, date, reply_like FROM message
+         WHERE account_id = ?1 AND deleted = 0 AND (in_reply_to = ?2 OR instr(refs, '\"' || ?2 || '\"') > 0)",
+    )
+    .bind(account_id)
+    .bind(header_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(link_rows(&rows))
+}
+
+/// Live messages of an account with the given normalized subject.
+pub async fn find_links_by_subject(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    subject_norm: &str,
+) -> Result<Vec<LinkRow>> {
+    let rows = sqlx::query(
+        "SELECT id, thread_id, date, reply_like FROM message WHERE account_id = ?1 AND subject_norm = ?2 AND deleted = 0",
+    )
+    .bind(account_id)
+    .bind(subject_norm)
+    .fetch_all(conn)
+    .await?;
+    Ok(link_rows(&rows))
+}
+
+/// Date of the oldest live message in a thread.
+pub async fn thread_first_date(
+    conn: &mut SqliteConnection,
+    thread_id: &str,
+) -> Result<Option<i64>> {
+    Ok(
+        sqlx::query_scalar("SELECT MIN(date) FROM message WHERE thread_id = ?1 AND deleted = 0")
+            .bind(thread_id)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// Moves every live message of `from` into `to`. Returns how many moved.
+pub async fn reassign_thread(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<u64> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM message WHERE thread_id = ?1 AND deleted = 0")
+            .bind(from)
+            .fetch_all(&mut *conn)
+            .await?;
+    for id in &ids {
+        sqlx::query("UPDATE message SET thread_id = ?1 WHERE id = ?2")
+            .bind(to)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+        touch(conn, "message", "message", user_id, id, false).await?;
+    }
+    Ok(ids.len() as u64)
 }
