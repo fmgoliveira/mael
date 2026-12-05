@@ -1,7 +1,9 @@
 <script lang="ts">
   import { auth } from './lib/auth/auth.svelte';
   import { router } from './lib/router.svelte';
+  import { mail } from './lib/sync/mail.svelte';
   import Login from './routes/login/Login.svelte';
+  import MailRoute from './routes/mail/MailRoute.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
   $effect(() => {
@@ -9,31 +11,20 @@
     else if (auth.signedIn && router.route.name === 'login')
       router.go({ name: 'mail', view: 'all_inboxes', threadId: null }, true);
   });
+
+  // Mail state lives while signed in; sign-out wipes the local cache.
+  $effect(() => {
+    if (auth.signedIn) void mail.start();
+    else void mail.stop();
+  });
+
+  const route = $derived(router.route);
 </script>
 
-{#if !auth.signedIn || router.route.name === 'login'}
+{#if !auth.signedIn || route.name === 'login'}
   <Login onsuccess={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null }, true)} />
+{:else if route.name === 'mail'}
+  <MailRoute view={route.view} threadId={route.threadId} />
 {:else}
-  <main class="boot">
-    <h1 class="t-display">Mael</h1>
-    <p class="t-body">Route: {router.route.name}</p>
-    <button onclick={() => auth.logout()}>Sign out</button>
-  </main>
+  <p>Settings</p>
 {/if}
-
-<style>
-  .boot {
-    display: grid;
-    place-content: center;
-    height: 100%;
-    gap: var(--space-2);
-    text-align: center;
-  }
-  p,
-  h1 {
-    margin: 0;
-  }
-  p {
-    color: var(--ink-muted);
-  }
-</style>
