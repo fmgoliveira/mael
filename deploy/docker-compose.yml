@@ -1,0 +1,25 @@
+# Mael server. Run from this directory:  docker compose up -d --build
+# Deliberately contains no reverse proxy: put your existing host nginx in front (see nginx.example.conf).
+services:
+  mael-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: mael-server:local
+    container_name: mael-server
+    restart: unless-stopped
+    env_file: .env
+    # Reachable only from this machine; the host nginx terminates TLS and proxies here.
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - mael-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  mael-data:

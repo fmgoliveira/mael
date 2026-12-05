@@ -24,6 +24,8 @@ pub enum Command {
         /// Backup directory.
         from: PathBuf,
     },
+    /// Probe `/api/v1/health` on the local listener; exits non-zero when unhealthy (Docker HEALTHCHECK).
+    Healthcheck,
     /// Print usage.
     Help,
 }
@@ -37,6 +39,7 @@ Commands:
   user create --email <address>  Create the owner account (prompts for a password)
   backup --to <dir>              Write a consistent backup (database + blobs)
   restore --from <dir>           Restore a backup into an empty data directory
+  healthcheck                    Exit 0 if the local server answers /api/v1/health
   --version                      Print the version
 
 Configuration is read from environment variables; see deploy/.env.example.";
@@ -52,6 +55,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     };
     match a.as_slice() {
         [] | ["serve"] => Ok(Command::Serve),
+        ["healthcheck"] => Ok(Command::Healthcheck),
         ["--version"] | ["-V"] => Ok(Command::Version),
         ["--help"] | ["-h"] | ["help"] => Ok(Command::Help),
         ["user", "create", rest @ ..] => Ok(Command::UserCreate {
@@ -71,10 +75,69 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
 pub async fn run(command: Command, config: &crate::config::Config) -> anyhow::Result<()> {
     match command {
         Command::UserCreate { email } => user_create(&email, config).await,
-        Command::Backup { .. } | Command::Restore { .. } => {
-            anyhow::bail!("backup and restore are provided by the deploy tooling issue")
+        Command::Backup { to } => {
+            let m = crate::backup::backup(&config.data_dir, &to).await?;
+            println!(
+                "Backup written to {} ({} blob files, state {}).",
+                to.display(),
+                m.blob_files,
+                m.modseq
+            );
+            println!("The master key is NOT included. Keep MAEL_MASTER_KEY stored separately.");
+            Ok(())
         }
+        Command::Restore { from } => {
+            let (m, key_ok) =
+                crate::backup::restore(&from, &config.data_dir, &config.master_key).await?;
+            println!(
+                "Restored backup from {} (server {}, state {}).",
+                from.display(),
+                m.version,
+                m.modseq
+            );
+            match key_ok {
+                Some(false) => anyhow::bail!(
+                    "restored, but MAEL_MASTER_KEY cannot open the stored account secrets: use the key the backup was made with"
+                ),
+                Some(true) => println!("Master key verified against stored secrets."),
+                None => println!("No account secrets stored yet."),
+            }
+            Ok(())
+        }
+        Command::Healthcheck => healthcheck(config.bind).await,
         Command::Serve | Command::Version | Command::Help => Ok(()),
+    }
+}
+
+/// Requests `/api/v1/health` over plain HTTP from the configured listener address.
+pub async fn healthcheck(bind: std::net::SocketAddr) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut addr = bind;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv4() {
+            [127, 0, 0, 1].into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        });
+    }
+    let probe = async {
+        let mut conn = tokio::net::TcpStream::connect(addr).await?;
+        conn.write_all(b"GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            .await?;
+        let mut buf = Vec::new();
+        conn.read_to_end(&mut buf).await?;
+        Ok::<_, std::io::Error>(buf)
+    };
+    let response = tokio::time::timeout(std::time::Duration::from_secs(5), probe)
+        .await
+        .map_err(|_| anyhow::anyhow!("health check timed out"))??;
+    if response.starts_with(b"HTTP/1.0 200") || response.starts_with(b"HTTP/1.1 200") {
+        Ok(())
+    } else {
+        anyhow::bail!(
+            "unhealthy: {}",
+            String::from_utf8_lossy(&response[..response.len().min(40)])
+        )
     }
 }
 
@@ -111,6 +174,7 @@ mod tests {
         assert_eq!(p("").unwrap(), Command::Serve);
         assert_eq!(p("serve").unwrap(), Command::Serve);
         assert_eq!(p("--version").unwrap(), Command::Version);
+        assert_eq!(p("healthcheck").unwrap(), Command::Healthcheck);
         assert_eq!(
             p("user create --email me@example.com").unwrap(),
             Command::UserCreate {
@@ -129,6 +193,29 @@ mod tests {
                 from: "/tmp/b".into()
             }
         );
+    }
+
+    #[tokio::test]
+    async fn healthcheck_accepts_200_and_rejects_others() {
+        use tokio::io::AsyncWriteExt;
+        for (reply, ok) in [
+            (&b"HTTP/1.1 200 OK\r\n\r\n{}"[..], true),
+            (&b"HTTP/1.1 503 Service Unavailable\r\n\r\n"[..], false),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let reply = reply.to_vec();
+            tokio::spawn(async move {
+                use tokio::io::AsyncReadExt;
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut req = [0u8; 512];
+                let _ = s.read(&mut req).await;
+                let _ = s.write_all(&reply).await;
+            });
+            assert_eq!(healthcheck(addr).await.is_ok(), ok);
+        }
+        // Nothing listening.
+        assert!(healthcheck("127.0.0.1:9".parse().unwrap()).await.is_err());
     }
 
     #[test]

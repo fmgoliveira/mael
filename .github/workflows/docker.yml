@@ -1,0 +1,45 @@
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
+  pull_request:
+    paths: ["deploy/**", "server/**", "crates/**", "Cargo.toml", "Cargo.lock", ".dockerignore", ".github/workflows/docker.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Builds only; nothing is pushed anywhere.
+      - name: Build image
+        run: docker build -f deploy/Dockerfile -t mael-server:ci .
+      - name: Image is smaller than 40 MB
+        run: |
+          size=$(docker image inspect mael-server:ci --format '{{.Size}}')
+          echo "image size: $size bytes"
+          test "$size" -lt 40000000
+      - name: Container starts, passes its healthcheck and runs as non-root
+        run: |
+          docker run -d --name mael -p 127.0.0.1:18080:8080 \
+            -e MAEL_MASTER_KEY="$(openssl rand -base64 32)" mael-server:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/api/v1/health; then ok=1; break; fi
+            sleep 1
+          done
+          test "${ok:-0}" = 1 || { docker logs mael; exit 1; }
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' mael)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          test "$status" = healthy || { docker logs mael; exit 1; }
+          test "$(docker inspect --format '{{.Config.User}}' mael)" = "65532:65532"

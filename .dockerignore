@@ -1,0 +1,10 @@
+/target
+.git
+web
+android
+desktop
+design
+docs
+node_modules
+**/*.md
+!server/**/README.md
