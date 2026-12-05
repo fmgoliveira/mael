@@ -130,3 +130,48 @@ a {
     transition-property: opacity, background-color, color !important;
   }
 }
+
+/* Form fields shared by login, settings and the composer. */
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+.field > span {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.input,
+.field input,
+.field select {
+  height: var(--size-control);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  width: 100%;
+  transition: border-color var(--dur-instant) var(--ease-out);
+}
+.input:hover,
+.field input:hover,
+.field select:hover {
+  border-color: var(--ink-subtle);
+}
+.input:focus-visible,
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.field-error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 18px;
+}
