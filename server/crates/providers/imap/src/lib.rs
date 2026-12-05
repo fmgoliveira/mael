@@ -8,6 +8,7 @@ mod adapter;
 mod config;
 mod factory;
 mod mutf7;
+mod smtp;
 mod stream;
 
 pub use adapter::ImapAdapter;

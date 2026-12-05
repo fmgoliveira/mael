@@ -410,12 +410,12 @@ impl ProviderAdapter for ImapAdapter {
         }
     }
 
-    async fn send(
-        &mut self,
-        _mime: &[u8],
-        _identity: &IdentityInfo,
-    ) -> ProviderResult<SendOutcome> {
-        Err(ProviderError::Unsupported)
+    async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
+        crate::smtp::submit(&self.cfg, identity, mime).await?;
+        // Plain SMTP servers do not keep a copy: the caller appends one to Sent.
+        Ok(SendOutcome {
+            saved_to_sent: false,
+        })
     }
 
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {

@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 ammonia.workspace = true
 mael-proto.workspace = true
+mail-builder.workspace = true
 mail-parser.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
