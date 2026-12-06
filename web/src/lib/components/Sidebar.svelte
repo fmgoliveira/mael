@@ -300,6 +300,9 @@
     overflow-y: auto;
     overflow-x: hidden;
   }
+  :global(html[data-shell='desktop']) .sidebar {
+    padding-top: var(--space-1);
+  }
   /* In a short window the column scrolls; its children keep their size (Compose was squashed). */
   .sidebar > :global(*) {
     flex-shrink: 0;

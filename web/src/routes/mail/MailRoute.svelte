@@ -167,6 +167,10 @@
       var(--shadow-sm);
     overflow: hidden;
   }
+  /* The title strip already gives the panel its top margin. */
+  :global(html[data-shell='desktop']) .panel {
+    margin-top: 0;
+  }
   .narrow .panel {
     margin: 0;
     border-radius: 0;
