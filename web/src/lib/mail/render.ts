@@ -15,6 +15,8 @@ export interface RenderOptions {
   inlineImages?: ReadonlyMap<string, string>;
   /** The app's colours, used for plain mail. Default: light. */
   theme?: ReaderTheme;
+  /** Draw the white card even for plain mail or mail with a dark theme of its own (the reader found unreadable text). */
+  card?: boolean;
   /** Opt-in: in a dark theme, styled mail without a dark theme of its own is colour-inverted. */
   invert?: boolean;
 }
@@ -143,6 +145,7 @@ function baseCss(t: ReaderTheme, native: boolean): string {
   return `
   :root { color-scheme: ${native && t.dark ? 'dark' : 'light'}; }
   html, body { margin: 0; padding: 0; background: ${native ? 'transparent' : t.bg}; }
+  ${native ? 'body { padding: 12px 16px; }' : ''}
   html { overflow-y: hidden; }
   body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; }
   body > * { max-width: 100%; }
@@ -214,10 +217,11 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
   const darkCss = doc.querySelector('style[data-mael-dark]')?.textContent ?? '';
   for (const st of doc.querySelectorAll('style')) st.remove();
   const theme = o.theme ?? LIGHT_READER;
-  const ownDark = !!darkCss && theme.dark;
-  const native = ownDark || isPlainHtml(doc);
+  const ownDark = !!darkCss && theme.dark && !o.card;
+  const plain = !ownDark && !o.card && isPlainHtml(doc);
+  const native = ownDark || plain;
   const inverted = !native && !!o.invert && theme.dark;
-  if (native) {
+  if (plain) {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
@@ -297,6 +301,45 @@ function wrap(
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(readerCsp(origin))}">` +
     `<meta name="referrer" content="no-referrer"><base target="_blank">` +
-    `<style>${baseCss(theme, native)}${extraCss}</style></head><body>${bodyHtml}</body></html>`
+    `<style>${baseCss(native ? theme : LIGHT_READER, native)}${extraCss}</style></head><body>${bodyHtml}</body></html>`
   );
+}
+
+function channels(color: string): [number, number, number] | null {
+  const m = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(color);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Relative luminance 0..1 of a computed `rgb()` colour. */
+function luminance([r, g, b]: [number, number, number]): number {
+  const f = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+/**
+ * Whether text in a rendered reader document would be hard to read on the app background: dark
+ * text on a dark theme or light text on a light one. The caller then falls back to the white card.
+ */
+export function hasUnreadableText(doc: Document, dark: boolean): boolean {
+  const view = doc.defaultView;
+  if (!view || !doc.body) return false;
+  let bad = 0;
+  let all = 0;
+  const els = doc.body.querySelectorAll('*');
+  for (let i = 0; i < Math.min(els.length, 3000); i++) {
+    const el = els[i]!;
+    let chars = 0;
+    for (const n of el.childNodes)
+      if (n.nodeType === 3) chars += (n.textContent ?? '').trim().length;
+    if (!chars) continue;
+    const c = channels(view.getComputedStyle(el).color);
+    if (!c) continue;
+    const l = luminance(c);
+    all += chars;
+    if (dark ? l < 0.2 : l > 0.6) bad += chars;
+  }
+  return all > 0 && bad / all > 0.15;
 }

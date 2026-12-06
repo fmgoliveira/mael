@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   escapeHtml,
+  hasUnreadableText,
   inlineImageUrls,
   LIGHT_READER,
   readerCsp,
@@ -157,6 +158,32 @@ describe('opt-in inversion of styled mail', () => {
       renderHtml('<div>hi</div>', { allowImages: false, origin, theme: dark, invert: true })
         .inverted,
     ).toBe(false);
+  });
+});
+
+describe('card fallback', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eeeeee', dark: true };
+  it('the white card stays white whatever the app theme', () => {
+    const r = renderHtml('<table><tr><td>x</td></tr></table>', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(false);
+    expect(r.srcdoc).toContain('background: #FFFFFF');
+    expect(r.srcdoc).not.toContain('#1c1c1b');
+  });
+  it('card:true draws the white card even for plain mail', () => {
+    const r = renderHtml('<div>Hi</div>', { allowImages: false, origin, theme: dark, card: true });
+    expect(r.native).toBe(false);
+  });
+  it('flags dark text on a dark theme and not light text', () => {
+    const mk = (color: string) => {
+      document.body.innerHTML = `<div style="color:${color}">Hello hello hello</div>`;
+      return hasUnreadableText(document, true);
+    };
+    expect(mk('rgb(0, 0, 0)')).toBe(true);
+    expect(mk('rgb(238, 238, 238)')).toBe(false);
   });
 });
 

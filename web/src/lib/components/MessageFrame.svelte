@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { MessageBody } from '../proto/MessageBody';
   import { loadInline } from '../mail/bodies';
-  import { inlineImageUrls, readerTheme, renderHtml, renderText } from '../mail/render';
+  import {
+    hasUnreadableText,
+    inlineImageUrls,
+    readerTheme,
+    renderHtml,
+    renderText,
+  } from '../mail/render';
   import { theme } from '../theme.svelte';
   import { settings } from '../settings.svelte';
 
@@ -30,6 +36,13 @@
     return () => (cancelled = true);
   });
 
+  /** Set when the app-themed drawing turned out to hide text: the message is shown on its white card instead. */
+  let forceCard = $state(false);
+  $effect(() => {
+    void body;
+    forceCard = false;
+  });
+
   const rendered = $derived.by(() => {
     if (!inline) return null;
     const origin = location.origin;
@@ -41,6 +54,7 @@
           origin,
           inlineImages: inline,
           theme: colours,
+          card: forceCard,
           invert: settings.value.darkMail,
         })
       : renderText(body.text ?? '', { origin, theme: colours });
@@ -58,6 +72,11 @@
     const doc = frame?.contentDocument;
     if (!doc?.documentElement) return;
     const measure = () => (height = Math.max(24, Math.ceil(doc.documentElement.scrollHeight)));
+    // Plain or self-themed mail is drawn in the app colours; if its own text colours say otherwise, fall back to the card.
+    if (rendered?.native && !forceCard && hasUnreadableText(doc, readerTheme().dark)) {
+      forceCard = true;
+      return;
+    }
     measure();
     observer = new ResizeObserver(measure);
     observer.observe(doc.documentElement);
@@ -96,8 +115,9 @@
     background: transparent;
     filter: invert(1) hue-rotate(180deg);
   }
+  /* Mail drawn in the app colours sits on a soft inset fill, like a quoted block. */
   iframe.native {
-    background: transparent;
+    background: var(--bg-inset);
     color-scheme: normal;
   }
   .loading {

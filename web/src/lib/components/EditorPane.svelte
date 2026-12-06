@@ -117,7 +117,10 @@
       onTransaction: () => tick++,
     });
     editor = ed;
-    if (autofocus) ed.commands.focus('start');
+    // The editor loads lazily: never pull focus away from a field the person is already typing in.
+    const typing = document.activeElement;
+    const inField = typing instanceof HTMLInputElement || typing instanceof HTMLTextAreaElement;
+    if (autofocus && !inField) ed.commands.focus('start');
     return () => ed.destroy();
   });
 

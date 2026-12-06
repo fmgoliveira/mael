@@ -89,6 +89,29 @@ test('a long newsletter renders at full height without an inner scrollbar', asyn
   await page.screenshot({ path: 'test-results/thread-long.png' });
 });
 
+test('mail with its own dark rules but black text falls back to the white card in the dark theme', async ({
+  page,
+  context,
+}) => {
+  const html =
+    '<p style="margin:0;color:#000">Olá, black text</p><style data-mael-dark>body{background:#111 !important}</style>';
+  await installMock(context, new MockServer({ threads: 3, bodies: { 'm-t00000': body(html) } }));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes/t00000');
+  const frame = page.frameLocator('iframe[title="Message content"]');
+  await expect(frame.getByText('Olá, black text')).toBeVisible();
+  await expect
+    .poll(async () =>
+      page
+        .locator('iframe[title="Message content"]')
+        .evaluate(
+          (el: HTMLIFrameElement) => getComputedStyle(el.contentDocument!.body).backgroundColor,
+        ),
+    )
+    .toBe('rgb(255, 255, 255)');
+});
+
 test('opening an unread conversation marks it read after one second', async ({ page, context }) => {
   const server = await installMock(context, new MockServer({ threads: 3 }));
   await page.setViewportSize({ width: 1280, height: 800 });
