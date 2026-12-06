@@ -67,6 +67,8 @@ strip = true
 inherits = "release"
 lto = false
 codegen-units = 16
+# Incremental compilation: with the Docker cache mount only the changed part of the workspace is recompiled.
+incremental = true
 
 # Optimise third-party crates even in dev/test builds: protocol parsing (imap-proto), password
 # hashing (argon2) and TLS are far too slow unoptimised and would make tests flaky.
