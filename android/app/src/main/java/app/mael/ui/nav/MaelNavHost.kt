@@ -27,13 +27,15 @@ import app.mael.ui.login.LoginScreen
 import app.mael.ui.settings.SettingsScreen
 import app.mael.ui.theme.MaelTheme
 import app.mael.ui.thread.ThreadScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Root navigation: login → inbox → thread → composer, plus settings. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun MaelNavHost(container: AppContainer) {
+fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = MutableStateFlow(null)) {
     // Decide the first screen from the stored session before drawing anything.
     val initial by produceState<Boolean?>(null) { value = container.auth.session.first() != null }
     val signedIn = initial
@@ -49,6 +51,15 @@ fun MaelNavHost(container: AppContainer) {
     LaunchedEffect(signedInNow) {
         if (!signedInNow && nav.currentDestination?.hasRoute(Routes.Login::class) == false) {
             nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
+    // A notification or another app asked for a screen: open it once signed in.
+    LaunchedEffect(signedInNow) {
+        if (!signedInNow) return@LaunchedEffect
+        links.filterNotNull().collect { route ->
+            links.value = null
+            nav.navigate(route)
         }
     }
 

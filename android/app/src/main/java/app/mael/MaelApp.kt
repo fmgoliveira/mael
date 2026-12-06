@@ -19,6 +19,8 @@ import app.mael.data.settings.PrefsRepository
 import app.mael.data.sync.OpQueue
 import app.mael.data.sync.SyncEngine
 import app.mael.data.sync.SyncWorker
+import app.mael.push.Notifier
+import app.mael.push.PushManager
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,9 @@ class AppContainer(private val app: Application) {
     val actions: Actions by lazy { Actions(mail) }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
 
+    val notifier: Notifier by lazy { Notifier(app) }
+    val push: PushManager by lazy { PushManager(app, auth, api, mail, notifier, scope) }
+
     /** A toast raised on a screen that closes at once (thread view, composer); the inbox shows it. */
     val pendingToast = MutableStateFlow<Toast?>(null)
 
@@ -95,6 +100,7 @@ class AppContainer(private val app: Application) {
             auth.session.map { it?.deviceId }.distinctUntilChanged().collect { deviceId ->
                 if (deviceId == null) {
                     signedIn = false
+                    notifier.cancelAll()
                     engine.stop()
                     SyncWorker.cancelAll(app)
                     cache.clearAll()
@@ -107,6 +113,7 @@ class AppContainer(private val app: Application) {
                     SyncWorker.schedulePeriodic(app)
                     queue.init()
                     if (foreground) engine.start()
+                    push.onSignedIn()
                     engine.syncNow()
                     queue.settleSent()
                 }

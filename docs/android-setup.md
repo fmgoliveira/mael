@@ -52,6 +52,14 @@ Push uses FCM data messages. It is free and needs a Google account.
 5. Give the server that file: mount it into the container and set `MAEL_FCM_CREDENTIALS=/run/secrets/fcm.json` (path inside the container). See `deploy/.env.example` once it exists. Treat the file like a password.
 6. Debug and release builds can use different package suffixes later; if so, register each in Firebase and download a fresh `google-services.json`.
 
+Without `google-services.json` the app still builds and runs; push is simply off (no token, no notification prompt).
+
+### Checking push on the phone
+
+1. Rebuild and install after adding the file, sign in, and allow notifications when asked.
+2. Send yourself a mail from someone you have written to before (People). A notification arrives within a few seconds, grouped under the account, with **Done**, **Mark read** and **Reply**.
+3. Tap **Done** with the app closed: the notification disappears and the conversation leaves the inbox on the web. **Reply** sends a short text answer (no quote or signature) and marks the conversation read.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -63,5 +71,5 @@ Push uses FCM data messages. It is free and needs a Google account.
 | Phone not detected at all | Install the manufacturer's USB driver, or the Google USB Driver from the SDK Manager (SDK Tools tab), then pick it in Device Manager. |
 | `adb` is not recognised | Add `%LOCALAPPDATA%\Android\Sdk\platform-tools` to PATH and reopen the terminal. |
 | Gradle sync fails on JDK | Set Gradle JDK to the bundled `jbr` in Settings (Part 1, step 3). |
-| Build fails with "google-services.json is missing" | Complete Part 4, step 3. |
+| No notifications after a rebuild | Check that `android/app/google-services.json` exists (Part 4, step 3), notifications are allowed for Mael, and the server has `MAEL_FCM_CREDENTIALS`. |
 | App cannot reach the server from the emulator | Use `https://<your public host>` or `http://10.0.2.2:8080` for a local server; check the nginx WebSocket settings in `deploy/nginx.example.conf`. |

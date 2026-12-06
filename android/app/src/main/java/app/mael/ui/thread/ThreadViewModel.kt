@@ -83,6 +83,8 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     suspend fun server(): HttpUrl? = c.auth.session.first()?.serverUrl?.let(::normalizeServerUrl)
 
     init {
+        // Opened: its new-mail notification has done its job.
+        c.notifier.cancel(threadId)
         viewModelScope.launch {
             runCatching { c.mail.refreshThread(threadId) }
             refreshed.value = true
