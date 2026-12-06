@@ -205,7 +205,8 @@
   .column {
     max-width: 760px;
     margin: 0 auto;
-    padding: var(--space-8) var(--space-8) var(--space-8);
+    /* The action dock floats over the bottom of the scroller; this keeps the last line above it. */
+    padding: var(--space-8) var(--space-8) calc(var(--space-8) + var(--space-12));
   }
   h1 {
     margin: 0 0 var(--space-2);
@@ -248,8 +249,12 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    flex: none;
-    margin: 0 auto var(--space-4);
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--space-4);
+    width: fit-content;
+    margin: 0 auto;
     padding: var(--space-1);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);

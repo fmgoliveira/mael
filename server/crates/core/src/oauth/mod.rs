@@ -14,7 +14,7 @@ use base64::Engine;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-pub use token_source::{DbTokenStore, RefreshTokenStore, TokenSource, REFRESH_SECRET};
+pub use token_source::{DbTokenStore, RefreshTokenStore, TokenCache, TokenSource, REFRESH_SECRET};
 
 /// The two supported identity providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

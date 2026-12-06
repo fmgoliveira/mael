@@ -18,7 +18,8 @@ export interface MockOptions {
   extra?: ThreadSummary[];
 }
 
-const NOW = Math.floor(Date.now() / 1000);
+/** The server's timestamps are Unix milliseconds. */
+const NOW = Date.now();
 const senders = [
   ['Ada Lovelace', 'ada@analytical.example'],
   ['Grace Hopper', 'grace@navy.example'],
@@ -110,7 +111,7 @@ export class MockServer {
         participants: [{ name, email }],
         snippet:
           'Hi, just a quick note about the thing we discussed earlier this week and what comes next.',
-        last_date: NOW - i * 1800,
+        last_date: NOW - i * 1800_000,
         unread: i % 4 === 0,
         pinned: i === 5,
         category: cat,
@@ -225,7 +226,7 @@ export async function installMock(
           id: 'dev1',
           name: 'Chrome on Linux',
           platform: 'web',
-          created_at: NOW - 86400,
+          created_at: NOW - 86_400_000,
           last_seen_at: NOW,
           current: true,
         },
@@ -233,8 +234,8 @@ export async function installMock(
           id: 'dev2',
           name: 'Pixel 9',
           platform: 'android',
-          created_at: NOW - 86400 * 9,
-          last_seen_at: NOW - 3600,
+          created_at: NOW - 86_400_000 * 9,
+          last_seen_at: NOW - 3_600_000,
           current: false,
         },
       ]);

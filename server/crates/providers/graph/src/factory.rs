@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mael_core::crypto::MasterKey;
-use mael_core::oauth::{DbTokenStore, OAuthClient, OAuthProvider, TokenSource, REFRESH_SECRET};
+use mael_core::oauth::{
+    DbTokenStore, OAuthClient, OAuthProvider, TokenCache, TokenSource, REFRESH_SECRET,
+};
 use mael_store::accounts::AccountRecord;
 use mael_store::Store;
 use mael_sync::adapter::{ProviderAdapter, ProviderError};
@@ -26,6 +28,8 @@ pub struct GraphFactory {
     pub endpoints: Endpoints,
     /// Rate and retry settings.
     pub tuning: Tuning,
+    /// Access tokens kept between calls.
+    pub tokens: TokenCache,
 }
 
 impl GraphFactory {
@@ -37,6 +41,7 @@ impl GraphFactory {
             key,
             endpoints: Endpoints::production(),
             tuning: Tuning::default(),
+            tokens: TokenCache::default(),
         }
     }
 }
@@ -59,17 +64,21 @@ impl AdapterFactory for GraphFactory {
                 "Microsoft sign-in is not configured on this server".into(),
             ));
         }
-        let tokens = TokenSource::new(
-            self.oauth.clone(),
-            OAuthProvider::Microsoft,
-            refresh,
-            Arc::new(DbTokenStore {
-                store: self.store.clone(),
-                key: self.key.clone(),
-                user_id: account.user_id.clone(),
-                account_id: account.id.clone(),
-            }),
-        );
+        let tokens = self
+            .tokens
+            .get_or_create(&account.id, &refresh.clone(), || {
+                TokenSource::new(
+                    self.oauth.clone(),
+                    OAuthProvider::Microsoft,
+                    refresh,
+                    Arc::new(DbTokenStore {
+                        store: self.store.clone(),
+                        key: self.key.clone(),
+                        user_id: account.user_id.clone(),
+                        account_id: account.id.clone(),
+                    }),
+                )
+            });
         let client = Client::new(tokens, self.endpoints.clone(), self.tuning);
         Ok(Box::new(GraphAdapter::new(client)))
     }

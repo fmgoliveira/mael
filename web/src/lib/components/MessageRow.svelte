@@ -103,7 +103,7 @@
     <time
       class="time"
       title={fullTime(thread.last_date)}
-      datetime={new Date(thread.last_date * 1000).toISOString()}
+      datetime={new Date(thread.last_date).toISOString()}
     >
       {time}
     </time>

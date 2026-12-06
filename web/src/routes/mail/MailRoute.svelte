@@ -174,6 +174,7 @@
   .list,
   .reader,
   .page {
+    position: relative;
     min-width: 0;
     min-height: 0;
     overflow: hidden;

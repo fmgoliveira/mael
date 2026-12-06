@@ -45,9 +45,9 @@
 
   function seen(ts: number | null): string {
     if (ts === null) return 'Never used';
-    const secs = Date.now() / 1000 - ts;
+    const secs = (Date.now() - ts) / 1000;
     if (secs < 90) return 'Active now';
-    return `Last active ${new Date(ts * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+    return `Last active ${new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
   }
 </script>
 

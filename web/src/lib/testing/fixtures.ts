@@ -36,7 +36,7 @@ export const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSum
   subject: `Subject ${id}`,
   participants: [{ name: 'Ada', email: 'ada@example.com' }],
   snippet: 'Hello there',
-  last_date: 1_700_000_000,
+  last_date: 1_700_000_000_000,
   unread: false,
   pinned: false,
   category: 'people',
@@ -46,7 +46,7 @@ export const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSum
   ...over,
 });
 
-export const message = (id: string, thread_id: string, date = 1_700_000_000): Message => ({
+export const message = (id: string, thread_id: string, date = 1_700_000_000_000): Message => ({
   id,
   thread_id,
   account_id: 'a1',

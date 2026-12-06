@@ -111,11 +111,17 @@
 <style>
   .wrap {
     position: relative;
+    min-width: 0;
   }
   .email {
     border: 0;
     background: none;
     padding: 0;
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--ink-subtle);
     font: inherit;
     font-size: 12px;

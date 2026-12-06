@@ -168,12 +168,13 @@
           {#if from}<Button
               variant="ghost"
               size="sm"
+              title="Always show images from {from.email}"
               onclick={() => {
                 showImages = true;
                 alwaysShow();
               }}
             >
-              Always show from {from.email}
+              Always from this sender
             </Button>{/if}
         </div>
       {/if}
@@ -243,6 +244,15 @@
     display: flex;
     gap: var(--space-2);
     align-items: baseline;
+    min-width: 0;
+  }
+  /* One thin line: the name and address shorten with an ellipsis instead of wrapping. */
+  .name .t-heading {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .unread:not(.open) .t-heading {
     font-weight: 700;

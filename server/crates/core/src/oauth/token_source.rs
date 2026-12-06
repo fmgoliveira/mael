@@ -138,3 +138,35 @@ impl TokenSource {
         *self.inner.cached.lock().await = None;
     }
 }
+
+/// Keeps one [`TokenSource`] per account, so an access token fetched for one call serves the
+/// next one too (adapters are created per call, and each used to ask the provider for a new token).
+#[derive(Default)]
+pub struct TokenCache {
+    map: std::sync::Mutex<std::collections::HashMap<String, (String, TokenSource)>>,
+}
+
+impl TokenCache {
+    /// The source for `account_id`, reused while the stored refresh token is the one it was
+    /// created from. A reconnect (a new refresh token) or a rotation read back from the database
+    /// starts a fresh source.
+    pub fn get_or_create(
+        &self,
+        account_id: &str,
+        refresh_token: &str,
+        make: impl FnOnce() -> TokenSource,
+    ) -> TokenSource {
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((created_from, source)) = map.get(account_id) {
+            if created_from == refresh_token {
+                return source.clone();
+            }
+        }
+        let source = make();
+        map.insert(
+            account_id.to_owned(),
+            (refresh_token.to_owned(), source.clone()),
+        );
+        source
+    }
+}

@@ -1,9 +1,9 @@
 import type { Address } from './proto/Address';
 import type { ThreadSummary } from './proto/ThreadSummary';
 
-/** Time shown in the list: clock today, weekday this week, "12 Mar" this year, else with the year. */
-export function listTime(epochSeconds: number, now = new Date()): string {
-  const d = new Date(epochSeconds * 1000);
+/** Times from the server are Unix milliseconds. Time shown in the list: clock today, weekday this week, "12 Mar" this year, else with the year. */
+export function listTime(epochMs: number, now = new Date()): string {
+  const d = new Date(epochMs);
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const day = 86_400_000;
   if (d.getTime() >= startOfToday)
@@ -16,8 +16,8 @@ export function listTime(epochSeconds: number, now = new Date()): string {
 }
 
 /** Full date for tooltips and message headers. */
-export function fullTime(epochSeconds: number): string {
-  return new Date(epochSeconds * 1000).toLocaleString(undefined, {
+export function fullTime(epochMs: number): string {
+  return new Date(epochMs).toLocaleString(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
   });

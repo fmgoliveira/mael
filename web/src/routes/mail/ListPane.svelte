@@ -36,15 +36,30 @@
 
   // Re-run when the filter changes or the mailbox changed (a new sync page arrived).
   $effect(() => {
-    void mail.threads;
     if (remote) void search.run(filter);
+  });
+  // Mail changed (a sync page arrived): refresh quietly, at most every couple of seconds.
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void mail.threads;
+    if (!remote) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => void search.run(filter, { quiet: true }), 2000);
+    return () => clearTimeout(refreshTimer);
   });
 
   let q = $state('');
   let field: HTMLInputElement | undefined = $state();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // What the route said last because of our own typing. A route that differs came from elsewhere
+  // (back button, a link), and only that may replace what is in the box; otherwise a slow
+  // debounce would write an older value over what was typed since.
+  let pushed: string | null = null;
   $effect(() => {
-    if (searchText !== null && searchText !== q) q = searchText;
+    if (searchText !== null && searchText !== pushed) {
+      pushed = searchText;
+      q = searchText;
+    }
   });
   $effect(() => {
     if (searchText !== null && ui.searchFocus) field?.focus();
@@ -52,10 +67,10 @@
   function typed(v: string) {
     q = v;
     clearTimeout(timer);
-    timer = setTimeout(
-      () => router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true),
-      250,
-    );
+    timer = setTimeout(() => {
+      pushed = v;
+      router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
+    }, 250);
   }
 
   let naming = $state<string | null>(null);
@@ -355,7 +370,7 @@
   <SmartInbox {view} {threads} openId={threadId} />
   {#if remote && search.more}
     <div class="more">
-      <Button variant="ghost" size="sm" disabled={search.loading} onclick={() => search.next()}>
+      <Button variant="ghost" size="sm" disabled={search.loadingMore} onclick={() => search.next()}>
         Show more
       </Button>
     </div>

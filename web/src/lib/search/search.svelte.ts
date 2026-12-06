@@ -11,6 +11,8 @@ const PAGE = 50;
 class SearchStore {
   threads = $state.raw<ThreadSummary[]>([]);
   loading = $state(false);
+  /** Loading another page (the "Show more" button), separate from a new search. */
+  loadingMore = $state(false);
   failed = $state(false);
   more = $state(false);
   private cursor: string | null = null;
@@ -18,8 +20,11 @@ class SearchStore {
   private token = 0;
 
   /** Runs `query` from the first page. A newer call makes an older answer irrelevant. */
-  async run(query: string): Promise<void> {
+  async run(query: string, opts: { quiet?: boolean } = {}): Promise<void> {
     const q = query.trim();
+    // A quiet re-run (mail changed while the results are on screen) must not flash a loading
+    // state or throw away pages the person already loaded.
+    if (opts.quiet && (q !== this.query || this.threads.length > PAGE)) return;
     const token = ++this.token;
     if (q !== this.query) this.remote = 'idle';
     this.query = q;
@@ -31,10 +36,22 @@ class SearchStore {
       this.failed = false;
       return;
     }
-    this.loading = true;
+    if (!opts.quiet) this.loading = true;
     try {
       const r = await api.get<SearchResponse>(`/search?q=${encodeURIComponent(q)}&limit=${PAGE}`);
       if (token !== this.token) return;
+      // Same answer as before: leave the list alone so nothing re-renders.
+      const same =
+        opts.quiet &&
+        r.next_cursor === this.cursor &&
+        r.threads.length === this.threads.length &&
+        r.threads.every(
+          (t, i) =>
+            t.id === this.threads[i]!.id &&
+            t.last_date === this.threads[i]!.last_date &&
+            t.unread === this.threads[i]!.unread,
+        );
+      if (same) return;
       this.threads = r.threads;
       this.cursor = r.next_cursor;
       this.more = r.next_cursor !== null;
@@ -42,7 +59,7 @@ class SearchStore {
     } catch {
       if (token === this.token) this.failed = true;
     } finally {
-      if (token === this.token) this.loading = false;
+      if (token === this.token && !opts.quiet) this.loading = false;
     }
   }
 
@@ -74,9 +91,9 @@ class SearchStore {
 
   /** Appends the next page. */
   async next(): Promise<void> {
-    if (!this.cursor || this.loading) return;
+    if (!this.cursor || this.loading || this.loadingMore) return;
     const token = this.token;
-    this.loading = true;
+    this.loadingMore = true;
     try {
       const r = await api.get<SearchResponse>(
         `/search?q=${encodeURIComponent(this.query)}&limit=${PAGE}&cursor=${encodeURIComponent(this.cursor)}`,
@@ -88,7 +105,7 @@ class SearchStore {
     } catch {
       /* the button stays; try again */
     } finally {
-      if (token === this.token) this.loading = false;
+      this.loadingMore = false;
     }
   }
 }
