@@ -61,3 +61,19 @@ test('settings tabs stay on one row at phone width', async ({ page, context }) =
   );
   expect(new Set(tops).size).toBe(1);
 });
+
+test('Esc leaves settings, but not while a field is being edited', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/settings/accounts');
+  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
+  await page
+    .getByLabel(/^Label of /)
+    .first()
+    .focus();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/settings/);
+  await page.getByRole('button', { name: 'Appearance' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/mail\//);
+});

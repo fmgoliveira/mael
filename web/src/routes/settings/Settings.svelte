@@ -19,18 +19,25 @@
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
   ];
+  const backToMail = () => router.go({ name: 'mail', view: 'all_inboxes', threadId: null });
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Esc belongs to a field being edited or an open menu first.
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"], [aria-expanded="true"]'))
+      return;
+    backToMail();
+  }
   const current = $derived(sections.find((x) => x.id === section)?.id ?? 'accounts');
 </script>
 
+<svelte:window {onkeydown} />
+
 <div class="settings">
   <nav aria-label="Settings">
-    <button
-      class="item back"
-      type="button"
-      aria-label="Back to mail"
-      onclick={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
-    >
+    <button class="item back" type="button" aria-label="Back to mail" onclick={backToMail}>
       <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
+      <kbd class="m-kbd lbl">Esc</kbd>
     </button>
     <h2 class="cap">Settings</h2>
     {#each sections as sec (sec.id)}
@@ -103,6 +110,9 @@
   }
   .back {
     margin-bottom: var(--space-4);
+  }
+  .back .m-kbd {
+    margin-left: auto;
   }
   .cap {
     margin: 0 var(--space-3) var(--space-2);
