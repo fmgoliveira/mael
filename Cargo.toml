@@ -67,8 +67,9 @@ strip = true
 inherits = "release"
 lto = false
 codegen-units = 16
-# Incremental compilation: with the Docker cache mount only the changed part of the workspace is recompiled.
-incremental = true
+# No incremental compilation: on a reused Docker cache mount its leftovers made the link fail with
+# "undefined reference to anon.*.llvm.*". The cached dependencies are what saves time.
+incremental = false
 
 # Optimise third-party crates even in dev/test builds: protocol parsing (imap-proto), password
 # hashing (argon2) and TLS are far too slow unoptimised and would make tests flaky.
