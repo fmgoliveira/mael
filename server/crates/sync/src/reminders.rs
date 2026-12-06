@@ -53,8 +53,10 @@ struct Reminder {
     due_at: i64,
 }
 
+type ReminderRow = (String, String, Option<String>, Option<String>, i64);
+
 async fn load(conn: &mut SqliteConnection, id: &str) -> Result<Option<Reminder>, Failure> {
-    let row: Option<(String, String, Option<String>, Option<String>, i64)> = sqlx::query_as(
+    let row: Option<ReminderRow> = sqlx::query_as(
         "SELECT id, user_id, account_id, msgid_header, due_at FROM reminder WHERE id = ?1",
     )
     .bind(id)

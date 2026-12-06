@@ -239,7 +239,7 @@ impl OpsEngine {
                     .await
             }
             Action::Label { mailbox_id } => {
-                self.label(s, user_id, &ids, &[mailbox_id.clone()], &[])
+                self.label(s, user_id, &ids, std::slice::from_ref(mailbox_id), &[])
                     .await
             }
             Action::SetCategory { category } => {
