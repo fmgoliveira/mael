@@ -62,6 +62,10 @@ import app.mael.ui.components.TouchTarget
 import app.mael.ui.theme.MaelRadius
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
+import app.mael.ui.nav.sharedThread
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,7 +84,7 @@ fun InboxScreen(
     var snoozing by remember { mutableStateOf<Collection<String>?>(null) }
 
     LaunchedEffect(vm) {
-        vm.toasts.collect { u ->
+        merge(vm.toasts, container.pendingToast.filterNotNull().onEach { container.pendingToast.value = null }).collect { u ->
             val r = snackbar.showSnackbar(u.message, actionLabel = "Undo", duration = SnackbarDuration.Short)
             if (r == SnackbarResult.ActionPerformed) vm.undo(u)
         }
@@ -181,7 +185,7 @@ private fun ThreadList(
                         config = state.prefs.swipe,
                         enabled = state.selected.isEmpty(),
                         onAction = { onSwipe(it, t.id) },
-                        modifier = Modifier.animateItem(),
+                        modifier = Modifier.animateItem().sharedThread(t.id),
                     ) {
                         MessageRow(
                             thread = t,

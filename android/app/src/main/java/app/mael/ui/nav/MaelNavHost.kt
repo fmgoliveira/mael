@@ -3,13 +3,18 @@ package app.mael.ui.nav
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Root navigation: login → inbox → thread → composer, plus settings. */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MaelNavHost(container: AppContainer) {
     // Decide the first screen from the stored session before drawing anything.
@@ -46,35 +52,45 @@ fun MaelNavHost(container: AppContainer) {
         }
     }
 
-    NavHost(navController = nav, startDestination = if (signedIn) Routes.Inbox else Routes.Login) {
-        composable<Routes.Login> {
-            LoginScreen(
-                container = container,
-                onSignedIn = { nav.navigate(Routes.Inbox) { popUpTo(Routes.Login) { inclusive = true } } },
-            )
-        }
-        composable<Routes.Inbox> {
-            InboxScreen(
-                container = container,
-                onOpenThread = { nav.navigate(Routes.Thread(it)) },
-                onCompose = { nav.navigate(Routes.Composer()) },
-                onSettings = { nav.navigate(Routes.Settings) },
-            )
-        }
-        composable<Routes.Thread> { entry ->
-            val route = entry.toRoute<Routes.Thread>()
-            ThreadScreen(
-                container = container,
-                threadId = route.threadId,
-                onBack = { nav.popBackStack() },
-                onCompose = { nav.navigate(it) },
-            )
-        }
-        composable<Routes.Composer> { entry ->
-            ComposerScreen(container = container, route = entry.toRoute(), onClose = { nav.popBackStack() })
-        }
-        composable<Routes.Settings> {
-            SettingsScreen(container = container, onBack = { nav.popBackStack() })
+    SharedTransitionLayout {
+        CompositionLocalProvider(LocalSharedTransition provides this) {
+            NavHost(navController = nav, startDestination = if (signedIn) Routes.Inbox else Routes.Login) {
+                screen<Routes.Login> {
+                    LoginScreen(
+                        container = container,
+                        onSignedIn = { nav.navigate(Routes.Inbox) { popUpTo(Routes.Login) { inclusive = true } } },
+                    )
+                }
+                screen<Routes.Inbox> {
+                    InboxScreen(
+                        container = container,
+                        onOpenThread = { nav.navigate(Routes.Thread(it)) },
+                        onCompose = { nav.navigate(Routes.Composer()) },
+                        onSettings = { nav.navigate(Routes.Settings) },
+                    )
+                }
+                screen<Routes.Thread> { entry ->
+                    ThreadScreen(
+                        container = container,
+                        threadId = entry.toRoute<Routes.Thread>().threadId,
+                        onBack = { nav.popBackStack() },
+                        onCompose = { nav.navigate(it) },
+                    )
+                }
+                screen<Routes.Composer> { entry ->
+                    ComposerScreen(container = container, route = entry.toRoute(), onClose = { nav.popBackStack() })
+                }
+                screen<Routes.Settings> {
+                    SettingsScreen(container = container, onBack = { nav.popBackStack() })
+                }
+            }
         }
     }
+}
+
+/** A destination whose content can take part in shared transitions (see [sharedThread]). */
+private inline fun <reified T : Any> NavGraphBuilder.screen(
+    crossinline content: @Composable (NavBackStackEntry) -> Unit,
+) = composable<T> { entry ->
+    CompositionLocalProvider(LocalNavAnimation provides this) { content(entry) }
 }

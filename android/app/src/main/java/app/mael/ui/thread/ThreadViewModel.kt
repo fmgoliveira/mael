@@ -1,0 +1,156 @@
+package app.mael.ui.thread
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.mael.AppContainer
+import app.mael.data.mail.Undoable
+import app.mael.data.net.ApiException
+import app.mael.data.net.normalizeServerUrl
+import app.mael.data.proto.Message
+import app.mael.data.proto.MessageBody
+import app.mael.data.proto.ThreadSummary
+import app.mael.data.settings.MarkReadMode
+import app.mael.data.settings.SyncedSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl
+
+/** A message body as the card sees it. */
+sealed interface BodyState {
+    data object Loading : BodyState
+    data class Ready(val body: MessageBody) : BodyState
+    data class Failed(val message: String) : BodyState
+}
+
+data class ThreadState(
+    val loaded: Boolean = false,
+    val thread: ThreadSummary? = null,
+    val messages: List<Message> = emptyList(),
+    val own: Set<String> = emptySet(),
+    val settings: SyncedSettings = SyncedSettings(),
+    /** Per-message override of the default (last or unread messages open). */
+    val toggled: Map<String, Boolean> = emptyMap(),
+    val bodies: Map<String, BodyState> = emptyMap(),
+    /** Messages whose remote images the person allowed this time. */
+    val imagesShown: Set<String> = emptySet(),
+) {
+    fun isOpen(m: Message, index: Int): Boolean = toggled[m.id] ?: (index == messages.lastIndex || !m.flags.seen)
+
+    fun imagesAllowed(m: Message): Boolean =
+        m.id in imagesShown || m.headers.from.any { it.email.lowercase() in settings.trustedImageSenders }
+
+    val last: Message? get() = messages.lastOrNull()
+}
+
+class ThreadViewModel(private val c: AppContainer, private val threadId: String) : ViewModel() {
+    private val toggled = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val bodies = MutableStateFlow<Map<String, BodyState>>(emptyMap())
+    private val imagesShown = MutableStateFlow<Set<String>>(emptySet())
+    private val refreshed = MutableStateFlow(false)
+    private var markReadJob: Job? = null
+
+    val state: StateFlow<ThreadState> = combine(
+        combine(c.mail.thread(threadId), c.mail.messages(threadId).map { it.sortedBy { m -> m.headers.date } }, refreshed, ::Triple),
+        c.mail.ownAddresses,
+        c.mail.settings,
+        combine(toggled, bodies, imagesShown, ::Triple),
+    ) { (thread, messages, done), own, settings, (tg, bd, img) ->
+        ThreadState(
+            loaded = done || messages.isNotEmpty(),
+            thread = thread,
+            messages = messages,
+            own = own,
+            settings = settings,
+            toggled = tg,
+            bodies = bd,
+            imagesShown = img,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadState())
+
+    /** The signed-in server, the base of reader pages. */
+    suspend fun server(): HttpUrl? = c.auth.session.first()?.serverUrl?.let(::normalizeServerUrl)
+
+    init {
+        viewModelScope.launch {
+            runCatching { c.mail.refreshThread(threadId) }
+            refreshed.value = true
+        }
+        // Mark read on open, following the synced setting.
+        markReadJob = viewModelScope.launch {
+            val t = c.mail.thread(threadId).first { it != null } ?: return@launch
+            val mode = c.mail.settings.first().markRead
+            if (!t.unread || mode == MarkReadMode.Manual) return@launch
+            if (mode == MarkReadMode.Delay) delay(1_000)
+            c.actions.markRead(listOf(t), read = true)
+        }
+    }
+
+    fun toggle(m: Message, index: Int) {
+        val open = state.value.isOpen(m, index)
+        toggled.update { it + (m.id to !open) }
+    }
+
+    /** Loads a body once (cache first); a failed load can be retried. */
+    fun loadBody(id: String) {
+        val now = bodies.value[id]
+        if (now is BodyState.Ready || now is BodyState.Loading) return
+        bodies.update { it + (id to BodyState.Loading) }
+        viewModelScope.launch {
+            val next = try {
+                BodyState.Ready(c.mail.body(id))
+            } catch (e: ApiException) {
+                BodyState.Failed(e.error?.message ?: "Couldn't load this message.")
+            } catch (_: Exception) {
+                BodyState.Failed("Couldn't load this message. Check your connection.")
+            }
+            bodies.update { it + (id to next) }
+        }
+    }
+
+    fun showImages(id: String) = imagesShown.update { it + id }
+
+    /** Always show remote images from this sender (synced `trustedImageSenders`). */
+    fun trustSender(email: String) {
+        val next = state.value.settings.trustedImageSenders + email.lowercase()
+        viewModelScope.launch { c.mail.setSetting("trustedImageSenders", JsonArray(next.sorted().map(::JsonPrimitive))) }
+    }
+
+    private fun current(): List<ThreadSummary> = listOfNotNull(state.value.thread)
+
+    /** Actions that take the thread out of view: the Undo toast is handed to the inbox. */
+    fun leaveWith(action: suspend (List<ThreadSummary>) -> Undoable?, then: () -> Unit) {
+        val ts = current()
+        if (ts.isEmpty()) return
+        viewModelScope.launch {
+            action(ts)?.let { c.pendingToast.value = it }
+            then()
+        }
+    }
+
+    fun done(then: () -> Unit) = leaveWith(c.actions::done, then)
+    fun trash(then: () -> Unit) = leaveWith(c.actions::trash, then)
+    fun snooze(at: Long, label: String, then: () -> Unit) = leaveWith({ c.actions.snooze(it, at, label) }, then)
+
+    fun pin() {
+        viewModelScope.launch { c.actions.pin(current()) }
+    }
+
+    fun markUnread(then: () -> Unit) {
+        markReadJob?.cancel()
+        viewModelScope.launch {
+            c.actions.markRead(current(), read = false)
+            then()
+        }
+    }
+}

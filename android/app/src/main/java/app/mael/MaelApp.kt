@@ -11,6 +11,7 @@ import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
 import app.mael.data.db.RoomMailCache
 import app.mael.data.mail.Actions
+import app.mael.data.mail.Undoable
 import app.mael.data.mail.MailRepository
 import app.mael.data.net.ApiClient
 import app.mael.data.net.normalizeServerUrl
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -79,6 +81,9 @@ class AppContainer(private val app: Application) {
     val mail: MailRepository by lazy { MailRepository(cache, api, queue) }
     val actions: Actions by lazy { Actions(mail) }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
+
+    /** An Undo toast raised on a screen that closes at once (the thread view); the inbox shows it. */
+    val pendingToast = MutableStateFlow<Undoable?>(null)
 
     @Volatile private var foreground = false
 
