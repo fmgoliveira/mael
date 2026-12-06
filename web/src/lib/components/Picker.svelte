@@ -66,8 +66,9 @@
   async function choose(row: Row | undefined) {
     if (!row || !picker) return;
     const target = ids;
+    const kind = picker.kind; // read before close(): it clears the picker
     close();
-    if (picker.kind === 'move') await actions.move(target, row.id);
+    if (kind === 'move') await actions.move(target, row.id);
     else await actions.label(target, row.checked ? [] : [row.id], row.checked ? [row.id] : []);
   }
 

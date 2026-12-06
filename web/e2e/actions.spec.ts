@@ -172,3 +172,26 @@ test('a shortcut acts on the row under the pointer, not the last one opened', as
   await page.keyboard.press('e');
   await expect.poll(() => JSON.stringify(server.opsReceived)).toContain(id!);
 });
+
+test('Move to applies the chosen folder: no script error, the conversation leaves the inbox', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/mail/all_inboxes');
+  const first = page.locator('[data-thread-id]').first();
+  const id = await first.getAttribute('data-thread-id');
+  await first.hover();
+  await page.keyboard.press('v');
+  await page.getByRole('dialog', { name: 'Move to' }).waitFor();
+  await page
+    .getByRole('option', { name: /Archive/ })
+    .first()
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
