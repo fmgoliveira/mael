@@ -6,6 +6,7 @@
   import { formatBytes } from '../format';
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
 
@@ -91,16 +92,17 @@
         {#if fromChoices(w.identityId).length > 1}
           <div class="field-row">
             <label class="lbl" for="from-{w.id}">From</label>
-            <select
+            <Dropdown
+              flat
               id="from-{w.id}"
-              class="from"
+              label="From"
               value={w.identityId}
-              onchange={(e) => composer.setIdentity(w.id, e.currentTarget.value)}
-            >
-              {#each fromChoices(w.identityId) as i (i.id)}
-                <option value={i.id}>{i.name ? `${i.name} <${i.email}>` : i.email}</option>
-              {/each}
-            </select>
+              options={fromChoices(w.identityId).map((i) => ({
+                value: i.id,
+                label: i.name ? `${i.name} <${i.email}>` : i.email,
+              }))}
+              onchange={(v) => composer.setIdentity(w.id, v)}
+            />
           </div>
         {/if}
         <div class="to">
@@ -219,30 +221,29 @@
 
       <footer>
         {#if library.signatures.length}
-          <select
-            class="pick"
-            aria-label="Signature"
+          <Dropdown
+            up
+            label="Signature"
             value={w.signatureId ?? ''}
-            onchange={(e) => composer.setSignature(w.id, e.currentTarget.value || null)}
-          >
-            <option value="">No signature</option>
-            {#each library.signatures as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-          </select>
+            options={[
+              { value: '', label: 'No signature' },
+              ...library.signatures.map((x) => ({ value: x.id, label: x.name })),
+            ]}
+            onchange={(v) => composer.setSignature(w.id, v || null)}
+          />
         {/if}
         {#if library.templates.length}
-          <select
-            class="pick"
-            aria-label="Insert template"
+          <Dropdown
+            up
+            label="Insert template"
             value=""
-            onchange={(e) => {
-              const t = library.templates.find((x) => x.id === e.currentTarget.value);
-              e.currentTarget.value = '';
+            placeholder="Template…"
+            options={library.templates.map((x) => ({ value: x.id, label: x.name }))}
+            onchange={(v) => {
+              const t = library.templates.find((x) => x.id === v);
               if (t) composer.applyTemplate(w.id, t);
             }}
-          >
-            <option value="">Template…</option>
-            {#each library.templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-          </select>
+          />
         {/if}
         {#if composer.problem(w) && w.touched}
           <span class="hint">{composer.problem(w)}</span>
@@ -360,7 +361,6 @@
     font-size: 12px;
     color: var(--ink-muted);
   }
-  .from,
   .subject {
     flex: 1;
     min-width: 0;
@@ -506,9 +506,5 @@
     background: none;
     color: var(--ink-muted);
     cursor: pointer;
-  }
-  .pick {
-    max-width: 140px;
-    font-size: 12px;
   }
 </style>
