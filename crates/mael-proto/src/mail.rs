@@ -22,13 +22,13 @@ pub enum Provider {
 pub struct Account {
     /// Account identifier.
     pub id: AccountId,
-    /// Display name chosen by the user.
+    /// Label chosen by the user, shown only to them.
     pub name: String,
     /// Primary email address.
     pub email: String,
     /// Provider family.
     pub provider: Provider,
-    /// Index 1..=6 into the `account-N` colour tokens.
+    /// Index 1..=12 into the `account-N` colour tokens.
     pub color: u8,
     /// Current sync health of the account.
     pub status: AccountStatus,
@@ -396,11 +396,14 @@ pub struct ImapSettings {
 pub struct CreateAccountRequest {
     /// Provider family. Only `imap` is accepted until the Gmail and Graph adapters land.
     pub provider: Provider,
-    /// Display name for the account.
+    /// Label of the account, shown only to its owner (sidebar, settings).
     pub name: String,
+    /// Name recipients see in `From`. Defaults to `name`.
+    #[serde(default)]
+    pub sender_name: Option<String>,
     /// Primary email address.
     pub email: String,
-    /// Colour index 1..=6; the server picks the next free one when absent.
+    /// Colour index 1..=12; the server picks the next free one when absent.
     pub color: Option<u8>,
     /// Required when `provider` is `imap`.
     pub imap: Option<ImapSettings>,
@@ -410,9 +413,9 @@ pub struct CreateAccountRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AccountPatch {
-    /// New display name.
+    /// New label.
     pub name: Option<String>,
-    /// New colour index 1..=6.
+    /// New colour index 1..=12.
     pub color: Option<u8>,
     /// Role changes for individual mailboxes (for example "this folder is the archive").
     pub role_overrides: Option<Vec<RoleOverride>>,

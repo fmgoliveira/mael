@@ -63,8 +63,8 @@
 <section>
   <h2 class="s-title">Addresses</h2>
   <p class="s-hint">
-    The addresses you can send from. Aliases found at Gmail or Outlook appear here by themselves.
-    Pick a signature for new messages and one for replies.
+    The addresses you can send from, and the name recipients see for each. Aliases found at Gmail or
+    Outlook appear here by themselves. Pick a signature for new messages and one for replies.
   </p>
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
 
@@ -73,8 +73,18 @@
       <li class="s-row item">
         <div class="head">
           <div class="who">
-            <strong>{i.name || i.email}</strong>
-            {#if i.name}<span class="sub">{i.email}</span>{/if}
+            <input
+              class="nm"
+              value={i.name}
+              placeholder="Name on sent mail"
+              aria-label="Name shown on mail sent from {i.email}"
+              onblur={(e) => {
+                const v = e.currentTarget.value.trim();
+                if (v !== i.name) void patch(i, { name: v });
+              }}
+              onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <span class="sub">{i.email}</span>
             <span class="sub">{accountName(i.account_id)}</span>
           </div>
           {#if i.is_default}
@@ -164,6 +174,21 @@
     flex-wrap: wrap;
     gap: 0 var(--space-2);
     align-items: baseline;
+  }
+  .nm {
+    min-width: 0;
+    width: 180px;
+    padding: 2px var(--space-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+  }
+  .nm:hover,
+  .nm:focus-visible {
+    background: var(--hover-fill);
   }
   .sub,
   .lbl {

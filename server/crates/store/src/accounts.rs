@@ -15,13 +15,13 @@ pub struct AccountRecord {
     pub id: String,
     /// Owner.
     pub user_id: String,
-    /// Display name.
+    /// Label shown only to the owner.
     pub name: String,
     /// Primary address.
     pub email: String,
     /// Provider family.
     pub provider: Provider,
-    /// Colour index 1..=6.
+    /// Colour index 1..=12.
     pub color: u8,
     /// Provider-specific connection settings (hosts, ports, usernames). Never holds secrets.
     pub config: serde_json::Value,

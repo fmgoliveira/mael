@@ -179,7 +179,7 @@ async fn rejects_bad_input() {
     assert_eq!(app.json(post(local)).await.0, StatusCode::CREATED);
 
     let mut colour = imap_body("c@d.e");
-    colour["color"] = json!(9);
+    colour["color"] = json!(13);
     assert_eq!(app.json(post(colour)).await.0, StatusCode::BAD_REQUEST);
 
     // Duplicate address.
@@ -187,4 +187,24 @@ async fn rejects_bad_input() {
         app.json(post(imap_body("a@b.c"))).await.0,
         StatusCode::CONFLICT
     );
+}
+
+#[tokio::test]
+async fn label_and_sender_name_are_separate_and_twelve_colours_exist() {
+    let app = TestApp::new().await;
+    let t = token(&app).await;
+    let mut body = imap_body("me@work.test");
+    body["name"] = json!("Work");
+    body["sender_name"] = json!("Ana Silva");
+    body["color"] = json!(12);
+    let (s, acc) = app
+        .json(authed("POST", "/api/v1/accounts", &t, Some(body)))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{acc}");
+    assert_eq!(acc["name"], "Work");
+    assert_eq!(acc["color"], 12);
+    let (_, ids) = app
+        .json(authed("GET", "/api/v1/identities", &t, None))
+        .await;
+    assert_eq!(ids[0]["name"], "Ana Silva", "{ids}");
 }

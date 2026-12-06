@@ -12,7 +12,7 @@ export type Account = {
  */
 id: AccountId, 
 /**
- * Display name chosen by the user.
+ * Label chosen by the user, shown only to them.
  */
 name: string, 
 /**
@@ -24,7 +24,7 @@ email: string,
  */
 provider: Provider, 
 /**
- * Index 1..=6 into the `account-N` colour tokens.
+ * Index 1..=12 into the `account-N` colour tokens.
  */
 color: number, 
 /**

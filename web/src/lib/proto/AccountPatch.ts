@@ -6,11 +6,11 @@ import type { RoleOverride } from "./RoleOverride";
  */
 export type AccountPatch = { 
 /**
- * New display name.
+ * New label.
  */
 name: string | null, 
 /**
- * New colour index 1..=6.
+ * New colour index 1..=12.
  */
 color: number | null, 
 /**

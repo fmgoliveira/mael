@@ -92,7 +92,8 @@
             <input
               class="name"
               value={a.name}
-              aria-label="Name of {a.email}"
+              aria-label="Label of {a.email}"
+              title="Label: only you see it. Sent mail uses the name under Addresses."
               onblur={(e) => rename(a, e)}
               onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
@@ -113,7 +114,7 @@
               </p>{/if}
           </div>
           <div class="colors" role="radiogroup" aria-label="Colour of {a.email}">
-            {#each [1, 2, 3, 4, 5, 6] as c (c)}
+            {#each Array.from({ length: 12 }, (_, i) => i + 1) as c (c)}
               <button
                 type="button"
                 role="radio"

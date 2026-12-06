@@ -22,7 +22,10 @@
   const CUSTOM = PRESETS[3]!;
   let preset = $state<Preset>(CUSTOM);
   let email = $state('');
+  /** What recipients see in From. */
   let name = $state('');
+  /** Only you see this: sidebar and settings. */
+  let label = $state('');
   let password = $state('');
   let imapHost = $state(CUSTOM.imapHost);
   let imapPort = $state(CUSTOM.imapPort);
@@ -101,7 +104,8 @@
     error = '';
     const body: CreateAccountRequest = {
       provider: 'imap',
-      name: name.trim(),
+      name: label.trim() || email.trim(),
+      sender_name: name.trim(),
       email: email.trim(),
       color: null,
       imap: {
@@ -204,7 +208,18 @@
         />
       </label>
       <label class="field">
-        <span>Your name</span><input bind:value={name} autocomplete="off" required />
+        <span>Your name <small>(shown on sent mail)</small></span><input
+          bind:value={name}
+          autocomplete="off"
+          required
+        />
+      </label>
+      <label class="field">
+        <span>Label <small>(only you see it, optional)</small></span><input
+          bind:value={label}
+          placeholder="Work, Personal, Newsletters…"
+          autocomplete="off"
+        />
       </label>
       <label class="field">
         <span>Password</span><input

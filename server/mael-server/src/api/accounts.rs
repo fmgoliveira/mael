@@ -41,10 +41,10 @@ fn is_loopback(host: &str) -> bool {
 }
 
 fn validate_color(c: u8) -> Result<(), ApiError> {
-    if (1..=6).contains(&c) {
+    if (1..=12).contains(&c) {
         Ok(())
     } else {
-        Err(ApiError::bad_request("color must be between 1 and 6"))
+        Err(ApiError::bad_request("color must be between 1 and 12"))
     }
 }
 
@@ -73,9 +73,9 @@ fn validate_imap(s: &ImapSettings) -> Result<(), ApiError> {
 
 /// The first colour no account uses yet, else cycle.
 pub(super) fn next_color(existing: &[AccountRecord]) -> u8 {
-    (1..=6u8)
+    (1..=12u8)
         .find(|c| existing.iter().all(|a| a.color != *c))
-        .unwrap_or((existing.len() % 6) as u8 + 1)
+        .unwrap_or((existing.len() % 12) as u8 + 1)
 }
 
 fn to_proto(a: &AccountRecord) -> Account {
@@ -120,6 +120,14 @@ async fn create(
         ));
     }
     let name = req.name.trim().to_owned();
+    // What recipients see; the label above is only for the person who owns the account.
+    let sender_name = req
+        .sender_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(&name)
+        .to_owned();
     let email = req.email.trim().to_owned();
     if name.is_empty() {
         return Err(ApiError::bad_request("name is required"));
@@ -182,7 +190,7 @@ async fn create(
         &Identity {
             id: IdentityId::new(new_id()),
             account_id: AccountId::new(id.clone()),
-            name,
+            name: sender_name,
             email,
             is_default: true,
             kind: Default::default(),
