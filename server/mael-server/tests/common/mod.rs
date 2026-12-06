@@ -24,6 +24,11 @@ pub struct TestApp {
 impl TestApp {
     /// Server with an owner already created.
     pub async fn new() -> Self {
+        Self::with_cors(vec![]).await
+    }
+
+    /// Same, with these origins allowed to call the API cross-origin.
+    pub async fn with_cors(cors_origins: Vec<String>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("t.db")).await.unwrap();
         let blobs = BlobStore::open(dir.path()).await.unwrap();
@@ -82,6 +87,7 @@ impl TestApp {
             img_allow_private: false,
             key,
             trust_proxy: true,
+            cors_origins,
             public_url: None,
         };
         let router = mael_server::api::router(state.clone());

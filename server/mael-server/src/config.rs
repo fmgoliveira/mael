@@ -26,6 +26,10 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Public HTTPS URL clients and OAuth redirects use (`MAEL_PUBLIC_URL`).
     pub public_url: Option<String>,
+    /// Origins allowed to call the API from another origin (`MAEL_CORS_ORIGINS`, comma-separated).
+    /// Empty by default: the web UI is served by this server and needs none. The Windows app's
+    /// webview is a different origin, so it lists `http://tauri.localhost` and `tauri://localhost`.
+    pub cors_origins: Vec<String>,
     /// Master key sealing secrets at rest (`MAEL_MASTER_KEY`, base64 of 32 bytes). Never logged.
     pub master_key: MasterKey,
     /// `tracing` filter directive (`MAEL_LOG`).
@@ -89,6 +93,29 @@ impl Config {
             None => None,
         };
 
+        let mut cors_origins = Vec::new();
+        for origin in get("MAEL_CORS_ORIGINS")
+            .iter()
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .filter(|o| !o.is_empty())
+        {
+            // An origin is scheme://host[:port] with no path; `*` is refused on purpose, the API is
+            // reached with a bearer token and should only be callable from places you name.
+            let ok = origin.contains("://")
+                && !origin.ends_with('/')
+                && origin.matches("://").count() == 1
+                && !origin.contains('*')
+                && !origin.contains(char::is_whitespace);
+            if !ok {
+                return Err(ConfigError::Invalid {
+                    var: "MAEL_CORS_ORIGINS",
+                    reason: format!("`{origin}` is not an origin like https://app.example.com"),
+                });
+            }
+            cors_origins.push(origin.to_owned());
+        }
+
         let master_key = get("MAEL_MASTER_KEY").ok_or(ConfigError::Missing("MAEL_MASTER_KEY"))?;
         let master_key = MasterKey::from_base64(&master_key).map_err(|e| ConfigError::Invalid {
             var: "MAEL_MASTER_KEY",
@@ -140,6 +167,7 @@ impl Config {
             bind,
             data_dir,
             public_url,
+            cors_origins,
             master_key,
             log_filter: get("MAEL_LOG").unwrap_or_else(|| "info".into()),
             log_format,
@@ -237,5 +265,28 @@ mod tests {
         .unwrap();
         assert_eq!(c.public_url.as_deref(), Some("https://mail.example.com"));
         assert!(c.trust_proxy);
+    }
+
+    #[test]
+    fn cors_origins_are_parsed_and_validated() {
+        let with = |v: &str| cfg(&[("MAEL_MASTER_KEY", KEY), ("MAEL_CORS_ORIGINS", v)]);
+        let ok = with("http://tauri.localhost, tauri://localhost ,").unwrap();
+        assert_eq!(
+            ok.cors_origins,
+            ["http://tauri.localhost", "tauri://localhost"]
+        );
+        assert!(cfg(&[("MAEL_MASTER_KEY", KEY)])
+            .unwrap()
+            .cors_origins
+            .is_empty());
+        for bad in [
+            "*",
+            "https://x.io/",
+            "x.io",
+            "https://*.x.io",
+            "https://a.io https://b.io",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
     }
 }

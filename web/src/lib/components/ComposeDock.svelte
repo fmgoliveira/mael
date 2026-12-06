@@ -6,6 +6,8 @@
   import { formatBytes } from '../format';
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
+  import { isDesktop } from '../platform';
+  import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import SendMenu from './SendMenu.svelte';
   import Icon from './Icon.svelte';
@@ -57,6 +59,22 @@
                 ? 'Draft saved'
                 : ''}
         </span>
+        {#if isDesktop() && !desktop.popout}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            title="Open in its own window"
+            aria-label="Open in its own window"
+            onclick={async () => {
+              await composer.save(w.id);
+              await desktop.popOutCompose(w.persisted ? w.id : null);
+              await composer.release(w.id);
+            }}
+          >
+            <Icon name="external-link" size={14} />
+          </Button>
+        {/if}
         <Button
           variant="ghost"
           size="sm"

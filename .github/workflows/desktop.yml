@@ -1,0 +1,78 @@
+name: Desktop
+
+# Builds the Windows app (Tauri) on a Windows runner: checks, tests, an unsigned installer and a
+# measurement of idle memory. Releases are built by release.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "web/**", "design/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", "web/**", "design/**", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - run: npm ci
+      # The page is embedded at compile time, so it has to exist before clippy and the tests.
+      - name: Build the web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Build the installers
+        run: npm run tauri build
+      - name: Idle memory
+        # Starts the app on the sign-in screen and adds up the app and its WebView2 processes.
+        # Informational: the target is below 150 MB once signed in (see docs/desktop.md).
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "target/release/mael.exe" -PassThru
+          Start-Sleep -Seconds 30
+          $procs = Get-Process | Where-Object { $_.Id -eq $p.Id -or $_.ProcessName -eq 'msedgewebview2' }
+          $private = ($procs | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+          $ws = ($procs | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+          $line = "Idle at sign-in: {0:N0} MB private, {1:N0} MB working set, {2} processes" -f $private, $ws, $procs.Count
+          Write-Output $line
+          Add-Content $env:GITHUB_STEP_SUMMARY $line
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mael-windows-unsigned
+          path: |
+            desktop/target/release/bundle/nsis/*.exe
+            desktop/target/release/bundle/msi/*.msi
+          if-no-files-found: error

@@ -5,16 +5,54 @@
   import Icon from '../../lib/components/Icon.svelte';
   import { auth } from '../../lib/auth/auth.svelte';
   import { loginErrorMessage } from '../../lib/auth/messages';
+  import {
+    checkServer,
+    forgetServer,
+    isDesktop,
+    needsServer,
+    normalizeServerUrl,
+    saveServer,
+    serverBase,
+  } from '../../lib/platform';
 
   let { onsuccess }: { onsuccess: () => void } = $props();
 
-  let step = $state<'password' | 'code'>('password');
+  let step = $state<'server' | 'password' | 'code'>(needsServer() ? 'server' : 'password');
+  let server = $state(serverBase());
+  const desktop = isDesktop();
   let email = $state('');
   let password = $state('');
   let code = $state('');
   let error = $state('');
   let busy = $state(false);
   let codeInput: HTMLInputElement | undefined = $state();
+
+  async function useServer(e: SubmitEvent) {
+    e.preventDefault();
+    const url = normalizeServerUrl(server);
+    if (!url) {
+      error = 'That does not look like a server address. Try https://mail.example.com.';
+      return;
+    }
+    busy = true;
+    error = '';
+    const ok = await checkServer(url);
+    busy = false;
+    if (!ok) {
+      error = 'No Mael server answered at that address. Check it and your connection.';
+      return;
+    }
+    saveServer(url);
+    server = url;
+    step = 'password';
+    await tick();
+  }
+
+  function changeServer() {
+    forgetServer();
+    error = '';
+    step = 'server';
+  }
 
   async function next(e: SubmitEvent) {
     e.preventDefault();
@@ -52,7 +90,26 @@
 <div class="screen">
   <div class="card">
     <h1 class="brand" aria-label="Mael"><Brand height={40} /></h1>
-    {#if step === 'password'}
+    {#if step === 'server'}
+      <p class="lead">Where is your Mael server?</p>
+      <form onsubmit={useServer}>
+        <label class="field">
+          <span>Server address</span>
+          <input
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="mail.example.com"
+            required
+            bind:value={server}
+          />
+        </label>
+        {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+        <Button variant="primary" type="submit" class="wide" disabled={busy}>
+          {busy ? 'Checking…' : 'Continue'}
+        </Button>
+      </form>
+    {:else if step === 'password'}
       <p class="lead">Sign in to your mail.</p>
       <form onsubmit={next}>
         <label class="field">
@@ -65,6 +122,11 @@
         </label>
         {#if error}<p class="field-error" role="alert">{error}</p>{/if}
         <Button variant="primary" type="submit" class="wide">Continue</Button>
+        {#if desktop}
+          <Button variant="ghost" class="wide" onclick={changeServer}>
+            Change server ({server.replace(/^https?:\/\//, '')})
+          </Button>
+        {/if}
       </form>
     {:else}
       <p class="lead">Enter the 6-digit code from your authenticator app.</p>

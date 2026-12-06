@@ -1,14 +1,28 @@
 import { api } from '../api';
 import type { MessageBody } from '../proto/MessageBody';
+import { mail } from '../sync/mail.svelte';
 
 const bodies = new Map<string, Promise<MessageBody>>();
 const MAX_CACHED = 100;
+
+/**
+ * Cache first (the Windows app keeps bodies on disk, so mail reads offline), then the server.
+ * A body that had to be fetched is written back to the cache.
+ */
+async function fetchBody(messageId: string): Promise<MessageBody> {
+  const store = mail.cache;
+  const cached = await store?.getBody?.(messageId).catch(() => undefined);
+  if (cached) return cached;
+  const body = await api.get<MessageBody>(`/messages/${encodeURIComponent(messageId)}/body`);
+  void store?.putBody?.(body).catch(() => {});
+  return body;
+}
 
 /** Message bodies, fetched once and kept for the session (the server caches them too). */
 export function loadBody(messageId: string): Promise<MessageBody> {
   let p = bodies.get(messageId);
   if (!p) {
-    p = api.get<MessageBody>(`/messages/${encodeURIComponent(messageId)}/body`);
+    p = fetchBody(messageId);
     bodies.set(messageId, p);
     // Failed fetches must not stick.
     p.catch(() => bodies.delete(messageId));

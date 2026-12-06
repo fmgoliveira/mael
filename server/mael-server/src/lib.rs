@@ -143,6 +143,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         img_allow_private: false,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,
+        cors_origins: config.cors_origins.clone(),
         public_url: config.public_url.clone(),
     })
 }

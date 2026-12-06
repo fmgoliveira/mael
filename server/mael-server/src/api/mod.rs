@@ -19,9 +19,10 @@ mod uploads;
 pub use auth::require_auth;
 pub use error::ApiError;
 
-use axum::http::{HeaderName, Request};
+use axum::http::{header, HeaderName, HeaderValue, Method, Request};
 use axum::middleware;
 use axum::Router;
+use tower_http::cors::CorsLayer;
 use tower_http::request_id::{
     MakeRequestId, PropagateRequestIdLayer, RequestId, SetRequestIdLayer,
 };
@@ -43,11 +44,38 @@ impl MakeRequestId for UuidRequestId {
     }
 }
 
+/// CORS for the API, only when `MAEL_CORS_ORIGINS` names origins (the Windows app's webview).
+/// The API uses bearer tokens, not cookies, so no credentials mode is needed.
+fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
+    let allowed: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+    if allowed.is_empty() {
+        return None;
+    }
+    Some(
+        CorsLayer::new()
+            .allow_origin(allowed)
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+            ])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, REQUEST_ID])
+            .expose_headers([header::RETRY_AFTER, REQUEST_ID, header::CONTENT_DISPOSITION])
+            .max_age(std::time::Duration::from_secs(600)),
+    )
+}
+
 /// Builds the full application router.
 ///
 /// Routes in the protected group require a bearer token (see [`require_auth`]).
 pub fn router(state: AppState) -> Router {
     let trust_proxy = state.trust_proxy;
+    let cors = cors_layer(&state.cors_origins);
     let protected = Router::new()
         .merge(auth::protected_routes())
         .merge(accounts::routes())
@@ -72,6 +100,11 @@ pub fn router(state: AppState) -> Router {
         .merge(oauth::public_routes())
         .merge(protected)
         .with_state(state);
+    // Outermost on the API so a preflight is answered before authentication.
+    let v1 = match cors {
+        Some(cors) => v1.layer(cors),
+        None => v1,
+    };
 
     Router::new()
         .nest("/api/v1", v1)

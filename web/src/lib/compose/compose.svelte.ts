@@ -16,6 +16,15 @@ import { ui, type ComposeRequest } from '../ui.svelte';
 import { toEmailHtml, toPlainText } from '../editor/serialize';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
 
+/** Plain text as editor paragraphs (a mailto: body). */
+function plainToHtml(text: string): string {
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text
+    .split('\n')
+    .map((l) => `<p>${esc(l)}</p>`)
+    .join('');
+}
+
 export type WindowMode = 'open' | 'min' | 'full';
 const AUTOSAVE_MS = 2000;
 const MAX_WINDOWS = 4;
@@ -112,7 +121,21 @@ class Composer {
       // Compose from the account of the current view when there is one, else the first default identity.
       base.identityId = pickIdentity(identities, undefined, undefined)?.id ?? '';
       this.useDefaultSignature(base, 'new');
-      if (req.to) base.to = [{ name: null, email: req.to }];
+      // `to`, `cc` and `bcc` may hold several comma-separated addresses (a mailto: link).
+      const addrs = (v: string | undefined) =>
+        (v ?? '')
+          .split(',')
+          .map((e) => e.trim())
+          .filter(Boolean)
+          .map((email) => ({ name: null, email }));
+      base.to = addrs(req.to);
+      base.cc = addrs(req.cc);
+      base.bcc = addrs(req.bcc);
+      base.showCc = base.cc.length > 0;
+      base.showBcc = base.bcc.length > 0;
+      if (req.subject) base.subject = req.subject;
+      if (req.body) base.editorHtml = plainToHtml(req.body) + base.editorHtml;
+      if (req.subject || req.body) base.touched = true;
       return base;
     }
     if (req.kind === 'draft') {
@@ -326,6 +349,15 @@ class Composer {
     } else if (w.persisted) {
       await mail.deleteDraft(id);
     }
+    this.remove(id);
+  }
+
+  /**
+   * Hands a window over to another place (a pop-out) without touching the draft: the timers stop
+   * and the window disappears here, the saved draft stays.
+   */
+  async release(id: string): Promise<void> {
+    await this.save(id);
     this.remove(id);
   }
 

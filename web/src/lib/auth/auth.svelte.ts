@@ -1,6 +1,7 @@
 import { api, ApiException, onSignedOut, tokenStore, sessionFromPair } from '../api';
 import type { LoginRequest } from '../proto/LoginRequest';
 import type { TokenPair } from '../proto/TokenPair';
+import { clientPlatform } from '../platform';
 import { router } from '../router.svelte';
 
 /** A short name for this browser, shown in Settings › Devices. */
@@ -52,7 +53,7 @@ class Auth {
       password,
       totp: totp.replace(/\s+/g, ''),
       device_name: deviceName(),
-      platform: 'web',
+      platform: clientPlatform(),
     };
     const pair = await api.anonymous<TokenPair>('POST', '/auth/login', body);
     tokenStore.save(sessionFromPair(pair));
