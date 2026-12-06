@@ -76,7 +76,7 @@ async fn list(
     let next_cursor = if rows.len() > PAGE_SIZE as usize {
         rows.truncate(PAGE_SIZE as usize);
         rows.last()
-            .map(|t| encode_cursor(&(t.last_date, t.id.clone())))
+            .map(|t| encode_cursor(&(t.sort_date(), t.id.clone())))
     } else {
         None
     };
@@ -167,6 +167,7 @@ async fn body(
         html: html.map(|h| sign_remote_images(&state.key, &h)),
         text,
         attachments: attachments.iter().map(info).collect(),
+        unsubscribe: state.ops.unsubscribe_info(&id).await,
     }))
 }
 

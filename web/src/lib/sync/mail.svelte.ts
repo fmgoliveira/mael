@@ -270,6 +270,15 @@ class MailState {
     await this.dispatch({ op: 'save_draft', draft });
   }
 
+  /**
+   * Takes a queued or scheduled message back: it is a draft again (shown in Drafts and open for
+   * editing). The ops go out in this order, so the server has the draft back before it is saved.
+   */
+  async takeBack(draft: Draft): Promise<void> {
+    await this.dispatch({ op: 'cancel_send', draft_id: draft.id });
+    await this.saveDraft(draft);
+  }
+
   /** Drops a draft locally without telling the server (it was just sent; the server owns it now). */
   async forgetDraft(id: string): Promise<void> {
     await this.store?.deleteDraft(id);
@@ -363,6 +372,10 @@ class MailState {
       u.signatures?.length ||
       u.templates?.length ||
       u.views?.length ||
+      u.rules?.length ||
+      u.outbox?.length ||
+      page.deletes.rules?.length ||
+      page.deletes.outbox?.length ||
       page.deletes.signatures?.length ||
       page.deletes.templates?.length ||
       page.deletes.views?.length

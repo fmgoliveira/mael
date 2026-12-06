@@ -11,6 +11,7 @@ pub mod img;
 mod library;
 mod oauth;
 mod ops;
+mod productivity;
 mod search;
 mod threads;
 mod uploads;
@@ -56,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .merge(threads::routes())
         .merge(uploads::routes())
         .merge(library::routes())
+        .merge(productivity::routes())
         .merge(search::routes())
         .merge(avatars::routes())
         .route_layer(middleware::from_fn_with_state(

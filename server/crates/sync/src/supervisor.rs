@@ -79,6 +79,8 @@ struct Inner {
     factory: Arc<dyn AdapterFactory>,
     config: SupervisorConfig,
     tasks: Mutex<HashMap<String, Handle>>,
+    /// Runs the hooks for new mail (rules, Gatekeeper, reminders); set once at start-up.
+    ops: std::sync::OnceLock<crate::ops::OpsEngine>,
 }
 
 impl Supervisor {
@@ -98,8 +100,16 @@ impl Supervisor {
                 factory,
                 config,
                 tasks: Mutex::new(HashMap::new()),
+                ops: std::sync::OnceLock::new(),
             }),
         }
+    }
+
+    /// Lets the sync passes run the hooks of [`OpsEngine::after_sync`] for new mail.
+    #[must_use]
+    pub fn with_ops(self, ops: crate::ops::OpsEngine) -> Self {
+        let _ = self.inner.ops.set(ops);
+        self
     }
 
     /// Starts a task for every stored account.
@@ -336,6 +346,9 @@ async fn run_session(
         )
         .await?;
         set_status(inner, &account.id, AccountStatus::Ok, None).await;
+        if let Some(ops) = inner.ops.get() {
+            ops.after_sync(account, report.arrivals.clone()).await;
+        }
         if report.bodies_remaining > 0 {
             // More bodies to download: go again at once, but stay responsive to new mail.
             set_status(inner, &account.id, AccountStatus::Syncing, None).await;

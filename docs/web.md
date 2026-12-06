@@ -36,11 +36,21 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 - **Contacts**: `RecipientField` asks `GET /contacts/suggest` and falls back to addresses in synced threads.
 - Signatures, templates and views are fetched over REST (`library.svelte.ts`) and refreshed on change pages; they are not in IndexedDB.
 
+## M4 additions
+
+- **Snooze**: `S` (`B` in the Gmail preset), the clock button on a row, the context menu or the dock opens `SnoozePicker` (quick times from `lib/schedule.ts`, or a date and time). The thread leaves the inbox at once (optimistic `snooze` op) and the toast offers Undo. Snoozed threads wait in the **Snoozed** view with an "Until …" chip; a thread that came back shows a "Snoozed" chip until it is read.
+- **Send later and undo send**: Send is a split button. The arrow (or `Ctrl+Shift+Enter`) opens `SendMenu`: quick times, a custom time and "Remind me if nobody answers" (1–14 days). Sending shows a toast whose Undo bar lasts the server's undo window (Settings → Sending & screening; with 0 there is no Undo). Undo sends `cancel_send` and reopens the message as a draft (`mail.takeBack`). **Scheduled** (sidebar, shown while something is waiting) lists mail from `GET /scheduled` with Edit, Send now and Retry for failures.
+- **Reminders**: on a thread whose last message is yours, a "Remind me if no reply…" menu; a "No reply yet" chip marks a thread that came back.
+- **Gatekeeper / New senders**: per-account switch in Settings → Sending & screening. Held threads show only in **New senders** (sidebar entry appears when the switch is on or something is held); allow or block from the context menu or the banner in the thread. Server-side preferences (`undo_seconds`, `gatekeeper.*`) are kept in `settings.prefs` (localStorage) and pushed with `set_setting`.
+- **Rules** (Settings → Rules): list with on/off, up/down order, edit, delete, and a form with "Try it" (`POST /rules/test`). Rules made from category corrections are listed but only deletable.
+- **Unsubscribe**: a banner on mailing-list threads (`MessageBody.unsubscribe`): Unsubscribe, or Unsubscribe and mark done; a `url` method opens the list's page in a new tab.
+- Scheduled mail and rules are fetched over REST (`library.svelte.ts`) and refreshed when a change page carries `outbox` or `rules`. Shell bundle: 78.4 KB gzip (73.8 before M4); the snooze dialog is a lazy chunk.
+
 ## Not available yet
 
 | Feature | Missing |
 |---|---|
-| Snooze, Send later | `snooze`, `send_at` and `cancel_send` ops (M4) |
+| Rescheduling a scheduled message from its row | Edit, then schedule again |
 | Signature image upload, rich signature editor | only HTML source for now |
 | Saved-view grouping (`group_by`) | stored, not rendered; only `sort` applies |
 | Search of mail not yet synced | no provider-side fallback search |

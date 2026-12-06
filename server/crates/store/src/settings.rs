@@ -94,3 +94,17 @@ pub async fn list_settings(conn: &mut SqliteConnection, user_id: &str) -> Result
         })
         .collect()
 }
+
+/// One live setting's value, if set.
+pub async fn get_value(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    key: &str,
+) -> Result<Option<serde_json::Value>> {
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT value FROM setting WHERE id = ?1 AND deleted = 0")
+            .bind(row_id(user_id, key))
+            .fetch_optional(conn)
+            .await?;
+    raw.map(|r| from_json(&r)).transpose()
+}

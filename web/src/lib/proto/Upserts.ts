@@ -3,6 +3,8 @@ import type { Account } from "./Account";
 import type { Identity } from "./Identity";
 import type { Mailbox } from "./Mailbox";
 import type { Message } from "./Message";
+import type { Rule } from "./Rule";
+import type { ScheduledSend } from "./ScheduledSend";
 import type { Setting } from "./Setting";
 import type { Signature } from "./Signature";
 import type { Template } from "./Template";
@@ -48,4 +50,12 @@ templates: Array<Template>,
 /**
  * Changed custom views.
  */
-views: Array<View>, };
+views: Array<View>, 
+/**
+ * Changed queued mail (scheduled sends and mail inside the undo window).
+ */
+outbox: Array<ScheduledSend>, 
+/**
+ * Changed rules.
+ */
+rules: Array<Rule>, };

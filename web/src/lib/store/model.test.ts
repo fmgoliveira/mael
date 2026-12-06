@@ -22,6 +22,25 @@ describe('views', () => {
     expect(inView(inbox, 'nonsense', mb)).toBe(false);
   });
 
+  it('screened threads wait in New senders, not in the inbox or categories', () => {
+    const held = thread('1', { screened: true });
+    expect(inView(held, 'all_inboxes', mb)).toBe(false);
+    expect(inView(held, 'category:people', mb)).toBe(false);
+    expect(inView(held, 'new_senders', mb)).toBe(true);
+    expect(inView(thread('2'), 'new_senders', mb)).toBe(false);
+  });
+
+  it('a reminder brings an archived thread back to the inbox', () => {
+    const t = thread('1', { labels: ['archive-a1'], wake_reason: 'reminder' });
+    expect(inView(t, 'all_inboxes', mb)).toBe(true);
+  });
+
+  it('sorts by the later of last date and the moment a snooze or reminder returned it', () => {
+    const old = thread('a', { last_date: 5, sort_date: 20 });
+    const fresh = thread('b', { last_date: 10, sort_date: 10 });
+    expect([fresh, old].sort(compareThreads).map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
   it('orders newest first and breaks ties by id', () => {
     const a = thread('a', { last_date: 5 });
     const b = thread('b', { last_date: 5 });
@@ -60,7 +79,40 @@ describe('optimistic ops', () => {
         mb,
       ).category,
     ).toBe('newsletters');
-    expect(applyOp(base, { op: 'snooze', thread_ids: ['1'], until: 1 }, mb)).toBe(base);
+  });
+
+  it('snooze takes a thread out of the inbox into Snoozed, unsnooze brings it back', () => {
+    const snoozed = applyOp(thread('1'), { op: 'snooze', thread_ids: ['1'], until: 5 }, mb);
+    expect(snoozed.snoozed_until).toBe(5);
+    expect(inView(snoozed, 'all_inboxes', mb)).toBe(false);
+    expect(inView(snoozed, 'snoozed', mb)).toBe(true);
+    expect(inView(snoozed, 'done', mb)).toBe(false);
+    const back = applyOp(snoozed, { op: 'unsnooze', thread_ids: ['1'] }, mb);
+    expect(back.snoozed_until).toBeNull();
+    expect(inView(back, 'all_inboxes', mb)).toBe(true);
+    expect(inView(back, 'snoozed', mb)).toBe(false);
+  });
+
+  it('archiving a snoozed thread ends the snooze', () => {
+    const snoozed = applyOp(thread('1'), { op: 'snooze', thread_ids: ['1'], until: 5 }, mb);
+    const done = applyOp(snoozed, { op: 'archive', thread_ids: ['1'] }, mb);
+    expect(done.snoozed_until).toBeNull();
+    expect(inView(done, 'done', mb)).toBe(true);
+  });
+
+  it('a reminder can be set and cleared', () => {
+    const set = applyOp(thread('1'), { op: 'remind', thread_ids: ['1'], after_days: 3 }, mb);
+    expect(set.reminder_at).toBeGreaterThan(Date.now() + 2 * 86_400_000);
+    expect(
+      applyOp(set, { op: 'remind', thread_ids: ['1'], after_days: null }, mb).reminder_at,
+    ).toBeNull();
+  });
+
+  it('reading clears the "came back" chip', () => {
+    const woke = thread('1', { unread: true, wake_reason: 'snooze' });
+    expect(
+      applyOp(woke, { op: 'mark_read', thread_ids: ['1'], read: true }, mb).wake_reason,
+    ).toBeNull();
   });
 
   it('trash leaves only the trash mailbox and unpins', () => {

@@ -52,7 +52,9 @@ string_id!(
 );
 
 /// Unix time in milliseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS,
+)]
 #[ts(export)]
 pub struct Timestamp(#[ts(type = "number")] pub i64);
 

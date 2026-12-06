@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mael_core::crypto::MasterKey;
+use mael_core::scheduler::{ManualClock, Scheduler, SchedulerConfig};
 use mael_proto::{
     AccountId, AccountStatus, Address, Category, Draft, DraftId, IdentityId, MailboxRole, Op,
     OpEnvelope, OpId, OpOutcome, Provider, ThreadId,
@@ -40,6 +41,7 @@ struct Env {
     blobs: BlobStore,
     server: FakeServer,
     ops: OpsEngine,
+    clock: ManualClock,
     account: AccountRecord,
 }
 
@@ -90,13 +92,21 @@ async fn env_with(extra_folders: bool) -> Env {
     .await
     .unwrap();
     drop(conn);
+    let clock = ManualClock::new(1_800_000_000_000);
     let ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         MasterKey::from_bytes([1; 32]),
         Arc::new(Factory(server.clone())),
-    );
+    )
+    .with_scheduler(Scheduler::with_clock(
+        store.clone(),
+        Arc::new(clock.clone()),
+        SchedulerConfig::default(),
+    ));
+    ops.register_jobs();
     Env {
+        clock,
         _dir: dir,
         store,
         blobs,
@@ -123,6 +133,32 @@ impl Env {
         )
         .await
         .unwrap();
+    }
+
+    /// A sync pass followed by the hooks for what arrived (what the supervisor does).
+    async fn sync_live(&self) {
+        let mut a = self.server.adapter();
+        a.connect().await.unwrap();
+        let report = sync_account(
+            &mut a,
+            &self.store,
+            &self.blobs,
+            &self.account,
+            &SyncPolicy::default(),
+            BodyPolicy {
+                since: 0,
+                batch: 50,
+            },
+        )
+        .await
+        .unwrap();
+        self.ops.after_sync(&self.account, report.arrivals).await;
+    }
+
+    /// Moves the clock on and runs whatever became due.
+    async fn pass(&self, secs: u64) -> usize {
+        self.clock.advance(std::time::Duration::from_secs(secs));
+        self.ops.scheduler().run_due().await.unwrap()
     }
 
     async fn run(&self, id: &str, op: Op) -> OpOutcome {
@@ -172,6 +208,10 @@ impl Env {
 
 fn applied(o: &OpOutcome) -> bool {
     matches!(o, OpOutcome::Applied)
+}
+
+fn pending(o: &OpOutcome) -> bool {
+    matches!(o, OpOutcome::Pending)
 }
 
 fn failed(o: &OpOutcome) -> &str {
@@ -498,10 +538,16 @@ async fn drafts_can_be_saved_sent_and_deleted() {
             Op::Send {
                 draft_id: DraftId::new("d1"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
-    assert!(applied(&out), "{out:?}");
+    assert!(pending(&out), "{out:?}");
+    assert!(
+        e.server.sent().is_empty(),
+        "nothing leaves inside the undo window"
+    );
+    assert_eq!(e.pass(11).await, 1);
     let sent = e.server.sent();
     assert_eq!(sent.len(), 1);
     let text = String::from_utf8_lossy(&sent[0]).to_lowercase();
@@ -513,35 +559,26 @@ async fn drafts_can_be_saved_sent_and_deleted() {
         .unwrap();
     assert_eq!(n, 0, "sent drafts are removed");
 
-    // A draft that does not exist, a scheduled send and a bad identity fail cleanly.
+    // A draft that does not exist and a bad identity fail cleanly.
     assert!(failed(
         &e.run(
             "send2",
             Op::Send {
                 draft_id: DraftId::new("nope"),
-                send_at: None
+                send_at: None,
+                remind_after_days: None
             }
         )
         .await
     )
     .contains("not found"));
-    let scheduled = e
-        .run(
-            "send3",
-            Op::Send {
-                draft_id: DraftId::new("d1"),
-                send_at: Some(mael_proto::Timestamp(1)),
-            },
-        )
-        .await;
-    assert!(failed(&scheduled).contains("scheduled"));
     let mut bad = draft("d9");
     bad.identity_id = IdentityId::new("ghost");
     assert!(failed(&e.run("s9", Op::SaveDraft { draft: bad }).await).contains("identity"));
 }
 
 #[tokio::test]
-async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
+async fn unknown_threads_fail_cleanly() {
     let e = env().await;
     let out = e
         .run(
@@ -567,11 +604,12 @@ async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
         .run(
             "c",
             Op::Unsubscribe {
+                mark_done: false,
                 thread_id: ThreadId::new("x"),
             },
         )
         .await;
-    assert!(failed(&out).contains("not available"));
+    assert!(failed(&out).contains("not found"));
 }
 
 #[tokio::test]
@@ -902,10 +940,12 @@ async fn sending_includes_uploaded_files_and_pasted_images() {
             Op::Send {
                 draft_id: DraftId::new("d1"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
-    assert!(applied(&out), "{out:?}");
+    assert!(pending(&out), "{out:?}");
+    e.pass(11).await;
     let raw = e.server.sent().remove(0);
     let parsed = mael_mime::parse(&raw);
     assert!(parsed
@@ -947,6 +987,7 @@ async fn sending_includes_uploaded_files_and_pasted_images() {
             Op::Send {
                 draft_id: DraftId::new("d2"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
@@ -1022,4 +1063,1355 @@ async fn provider_search_imports_matches_that_were_not_synced() {
     e.server.fail_next(ProviderError::Unsupported);
     let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
     assert_eq!(r.failed, 1);
+}
+
+// ---- Send later and undo send (#43) ----
+
+fn compose(id: &str) -> Draft {
+    Draft {
+        id: DraftId::new(id),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "friend@example.org".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: format!("Subject {id}"),
+        body_html: "<p>Hi</p>".into(),
+        body_text: "Hi".into(),
+        attachments: vec![],
+    }
+}
+
+fn send_op(id: &str, at: Option<i64>) -> Op {
+    Op::Send {
+        draft_id: DraftId::new(id),
+        send_at: at.map(mael_proto::Timestamp),
+        remind_after_days: None,
+    }
+}
+
+async fn outbox_states(e: &Env) -> Vec<String> {
+    mael_store::sqlx::query_scalar("SELECT state FROM outbox WHERE deleted = 0 ORDER BY send_at")
+        .fetch_all(e.store.pool())
+        .await
+        .unwrap()
+}
+
+async fn live_drafts(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::drafts::list_drafts(&mut conn, USER)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.draft.id.as_str().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn undo_within_the_window_prevents_sending_and_returns_the_draft() {
+    let e = env().await;
+    e.sync().await;
+    assert!(applied(
+        &e.run(
+            "s",
+            Op::SaveDraft {
+                draft: compose("d1")
+            }
+        )
+        .await
+    ));
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+
+    assert!(pending(&e.run("send", send_op("d1", None)).await));
+    assert!(
+        live_drafts(&e).await.is_empty(),
+        "a queued mail is not a draft"
+    );
+    assert_eq!(outbox_states(&e).await, vec!["queued"]);
+
+    e.pass(5).await;
+    let out = e
+        .run(
+            "undo",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+    assert!(outbox_states(&e).await.is_empty());
+    assert_eq!(e.pass(60).await, 0, "the job is gone");
+    assert!(e.server.sent().is_empty());
+
+    // Cancelling again is harmless; the draft can be sent for real afterwards.
+    assert!(applied(
+        &e.run(
+            "undo2",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1")
+            }
+        )
+        .await
+    ));
+    assert!(pending(&e.run("send2", send_op("d1", None)).await));
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn too_late_to_undo_once_it_has_gone_out() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.pass(11).await;
+    let out = e
+        .run(
+            "undo",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("already sent"));
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn the_undo_window_follows_the_setting() {
+    let e = env().await;
+    e.sync().await;
+    assert!(applied(
+        &e.run(
+            "set",
+            Op::SetSetting {
+                key: "undo_seconds".into(),
+                value: serde_json::json!(0),
+            }
+        )
+        .await
+    ));
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    assert_eq!(e.pass(0).await, 1, "no window: it goes at once");
+    assert_eq!(e.server.sent().len(), 1);
+
+    // Larger than the maximum is clamped to 30 s.
+    e.run(
+        "set2",
+        Op::SetSetting {
+            key: "undo_seconds".into(),
+            value: serde_json::json!(600),
+        },
+    )
+    .await;
+    e.run(
+        "s2",
+        Op::SaveDraft {
+            draft: compose("d2"),
+        },
+    )
+    .await;
+    e.run("send2", send_op("d2", None)).await;
+    assert_eq!(e.pass(29).await, 0);
+    assert_eq!(e.pass(2).await, 1);
+    assert_eq!(e.server.sent().len(), 2);
+}
+
+#[tokio::test]
+async fn a_scheduled_mail_goes_out_at_its_time_and_not_before() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let tomorrow = 1_800_000_000_000 + 86_400_000;
+    assert!(pending(&e.run("send", send_op("d1", Some(tomorrow))).await));
+    assert_eq!(outbox_states(&e).await, vec!["queued"]);
+    let scheduled: bool = mael_store::sqlx::query_scalar("SELECT scheduled FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(scheduled);
+
+    assert_eq!(e.pass(86_399).await, 0);
+    assert!(e.server.sent().is_empty());
+    assert_eq!(e.pass(1).await, 1);
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(e.server.list("Sent").len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+    assert!(live_drafts(&e).await.is_empty());
+    assert_eq!(e.pass(86_400).await, 0, "sent exactly once");
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn a_scheduled_mail_can_be_rescheduled_or_cancelled() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let t0 = 1_800_000_000_000;
+    e.run("send", send_op("d1", Some(t0 + 3_600_000))).await;
+    e.run("again", send_op("d1", Some(t0 + 7_200_000))).await;
+    assert_eq!(outbox_states(&e).await.len(), 1, "one entry per draft");
+    assert_eq!(e.pass(3_601).await, 0);
+    assert_eq!(e.pass(3_600).await, 1);
+    assert_eq!(e.server.sent().len(), 1);
+
+    e.run(
+        "s2",
+        Op::SaveDraft {
+            draft: compose("d2"),
+        },
+    )
+    .await;
+    e.run("send2", send_op("d2", Some(t0 + 10_000_000))).await;
+    assert!(applied(
+        &e.run(
+            "cancel",
+            Op::CancelSend {
+                draft_id: DraftId::new("d2")
+            }
+        )
+        .await
+    ));
+    assert_eq!(e.pass(100_000).await, 0);
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(live_drafts(&e).await, vec!["d2"]);
+}
+
+#[tokio::test]
+async fn a_queued_draft_cannot_be_edited_or_deleted() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    let edit = e
+        .run(
+            "edit",
+            Op::SaveDraft {
+                draft: compose("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&edit).contains("cancel"));
+    let del = e
+        .run(
+            "del",
+            Op::DeleteDraft {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&del).contains("cancel"));
+}
+
+#[tokio::test]
+async fn sending_needs_a_recipient() {
+    let e = env().await;
+    e.sync().await;
+    let mut d = compose("d1");
+    d.to.clear();
+    e.run("s", Op::SaveDraft { draft: d }).await;
+    assert!(failed(&e.run("send", send_op("d1", None)).await).contains("recipient"));
+}
+
+#[tokio::test]
+async fn a_provider_that_is_unreachable_is_retried_with_backoff() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.server
+        .fail_next(ProviderError::Offline("no network".into()));
+    assert_eq!(e.pass(11).await, 1);
+    assert!(e.server.sent().is_empty());
+    assert_eq!(
+        outbox_states(&e).await,
+        vec!["queued"],
+        "waits for the retry"
+    );
+    assert_eq!(e.pass(31).await, 1, "retried after the first backoff");
+    assert_eq!(e.server.sent().len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_mail_fails_visibly_and_keeps_the_draft() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.server
+        .fail_next_send(ProviderError::Rejected("recipient refused".into()));
+    e.pass(11).await;
+    assert_eq!(outbox_states(&e).await, vec!["failed"]);
+    let err: String = mael_store::sqlx::query_scalar("SELECT last_error FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(err.contains("recipient refused"));
+    assert_eq!(e.pass(86_400).await, 0, "no retry of a final failure");
+    // The person fixes it and sends again: the failed entry makes way.
+    assert!(pending(&e.run("again", send_op("d1", None)).await));
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_crash_while_sending_never_sends_twice() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    // The process died after it moved the entry to `sending`.
+    mael_store::sqlx::query("UPDATE outbox SET state = 'sending'")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    e.pass(11).await;
+    assert!(e.server.sent().is_empty());
+    assert_eq!(outbox_states(&e).await, vec!["failed"]);
+    let err: String = mael_store::sqlx::query_scalar("SELECT last_error FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(err.contains("Sent folder"));
+}
+
+#[tokio::test]
+async fn queued_mail_without_a_job_is_recovered_on_start() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    mael_store::sqlx::query("DELETE FROM job")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(e.ops.recover_outbox().await.unwrap(), 1);
+    assert_eq!(e.ops.recover_outbox().await.unwrap(), 0);
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn the_changes_feed_carries_queued_mail_and_its_removal() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let before = e.store.current_modseq().await.unwrap();
+    e.run("send", send_op("d1", Some(1_800_000_000_000 + 3_600_000)))
+        .await;
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let page = mael_store::changes::changes_since(&mut conn, USER, before, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.upserts.outbox.len(), 1);
+    let q = &page.upserts.outbox[0];
+    assert!(q.scheduled);
+    assert_eq!(q.draft.subject, "Subject d1");
+    let state = page.state.0;
+    drop(conn);
+    e.pass(3_601).await;
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let page = mael_store::changes::changes_since(&mut conn, USER, state, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.deletes.outbox.len(), 1);
+}
+
+// ---- Snooze (#44) ----
+
+async fn inbox_view(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::list_page(
+        &mut conn,
+        USER,
+        &mael_store::threads::View::AllInboxes,
+        None,
+        50,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|t| t.id)
+    .collect()
+}
+
+async fn thread_row(e: &Env, id: &ThreadId) -> mael_store::threads::ThreadRecord {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::get_thread(&mut conn, id.as_str())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn snooze_op(t: &ThreadId, until: i64) -> Op {
+    Op::Snooze {
+        thread_ids: vec![t.clone()],
+        until: mael_proto::Timestamp(until),
+    }
+}
+
+const NOW: i64 = 1_800_000_000_000;
+
+#[tokio::test]
+async fn snooze_hides_the_thread_and_brings_it_back_unread_at_the_top() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "old news"), true);
+    e.server
+        .add_message("INBOX", &sample_message(2, "fresh"), true);
+    e.sync().await;
+    let threads = e.thread_ids().await;
+    let t = e.thread_named("old news").await;
+    assert_eq!(threads.len(), 2);
+
+    let out = e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(&out), "{out:?}");
+    // Gone from the inbox here and at the provider, which now has a snooze folder.
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.server.list("INBOX").len(), 1);
+    assert_eq!(e.server.list("Mael Snoozed").len(), 1);
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.snoozed_until, Some(NOW + 3_600_000));
+    let role: String =
+        mael_store::sqlx::query_scalar("SELECT role FROM mailbox WHERE name = 'Mael Snoozed'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(role, "snoozed");
+    // A sync does not undo it.
+    e.sync().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(
+        thread_row(&e, &t).await.snoozed_until,
+        Some(NOW + 3_600_000)
+    );
+
+    assert_eq!(e.pass(3_599).await, 0);
+    assert_eq!(e.pass(1).await, 1);
+    assert_eq!(e.server.list("INBOX").len(), 2);
+    assert!(e.server.list("Mael Snoozed").is_empty());
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.snoozed_until, None);
+    assert!(row.unread, "it comes back unread");
+    assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Snooze));
+    assert!(
+        row.sort_date() >= NOW + 3_600_000,
+        "bumped above newer mail"
+    );
+    // Listed first although its mail is older.
+    assert_eq!(inbox_view(&e).await.first(), Some(&t.as_str().to_owned()));
+    assert_eq!(e.pass(86_400).await, 0, "wakes once");
+}
+
+#[tokio::test]
+async fn snooze_needs_a_future_time_and_known_threads() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    assert!(failed(&e.run("a", snooze_op(&t, NOW - 1)).await).contains("future"));
+    assert!(failed(
+        &e.run("b", snooze_op(&ThreadId::new("zz"), NOW + 1000))
+            .await
+    )
+    .contains("not found"));
+    assert_eq!(inbox_view(&e).await.len(), 1);
+}
+
+#[tokio::test]
+async fn marking_a_snoozed_thread_done_ends_the_snooze() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(
+        &e.run(
+            "done",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert_eq!(thread_row(&e, &t).await.snoozed_until, None);
+    assert_eq!(e.server.list("Archive").len(), 1);
+    assert_eq!(e.pass(7_200).await, 0, "the wake-up job is gone");
+    assert!(inbox_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn unsnooze_brings_it_back_at_once() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(
+        &e.run(
+            "un",
+            Op::Unsnooze {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.pass(7_200).await, 0);
+    // Unsnoozing something that is not snoozed is harmless.
+    assert!(applied(
+        &e.run(
+            "un2",
+            Op::Unsnooze {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+}
+
+#[tokio::test]
+async fn a_provider_failure_leaves_no_half_snoozed_thread() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.server.fail_next(ProviderError::Offline("down".into()));
+    let out = e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(matches!(out, OpOutcome::Failed { .. }), "{out:?}");
+    assert_eq!(thread_row(&e, &t).await.snoozed_until, None);
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.pass(7_200).await, 0);
+}
+
+#[tokio::test]
+async fn a_thread_that_was_already_done_returns_to_the_inbox() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run(
+        "done",
+        Op::Archive {
+            thread_ids: vec![t.clone()],
+        },
+    )
+    .await;
+    assert!(applied(&e.run("snz", snooze_op(&t, NOW + 1_000_000)).await));
+    assert_eq!(e.pass(1_000).await, 1);
+    assert_eq!(e.server.list("INBOX").len(), 1);
+    assert_eq!(inbox_view(&e).await.len(), 1);
+}
+
+// ---- Follow-up reminders (#45) and the hooks for new mail ----
+
+fn reply_mail(from: &str, subject: &str, in_reply_to: &str, date: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: Re: {subject}\r\nDate: {date}\r\nMessage-ID: <reply-{in_reply_to}>\r\nIn-Reply-To: <{in_reply_to}>\r\nReferences: <{in_reply_to}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nanswer\r\n"
+    )
+    .into_bytes()
+}
+
+/// The Message-ID of the one mail the server sent so far.
+fn sent_message_id(e: &Env) -> String {
+    let raw = e.server.sent().remove(0);
+    mael_mime::parse(&raw).headers.message_id.unwrap()
+}
+
+async fn send_with_reminder(e: &Env, days: u32) -> ThreadId {
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let out = e
+        .run(
+            "send",
+            Op::Send {
+                draft_id: DraftId::new("d1"),
+                send_at: None,
+                remind_after_days: Some(days),
+            },
+        )
+        .await;
+    assert!(pending(&out), "{out:?}");
+    e.pass(11).await;
+    e.sync_live().await;
+    e.thread_named("Subject d1").await
+}
+
+const REPLY_DATE: &str = "Sat, 16 Jan 2027 10:00:00 +0000";
+const DAY: u64 = 86_400;
+
+#[tokio::test]
+async fn a_reminder_brings_an_unanswered_mail_back_to_the_inbox() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 3).await;
+    let row = thread_row(&e, &t).await;
+    assert!(
+        row.reminder_at.is_some(),
+        "the thread knows it is being watched"
+    );
+    assert!(!inbox_view(&e).await.contains(&t.as_str().to_owned()));
+
+    assert_eq!(e.pass(3 * DAY - 20).await, 0);
+    assert_eq!(e.pass(30).await, 1);
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Reminder));
+    assert_eq!(row.reminder_at, None);
+    assert!(inbox_view(&e).await.contains(&t.as_str().to_owned()));
+    assert_eq!(e.pass(10 * DAY).await, 0, "fires once");
+
+    // Dealing with it removes it from the inbox again.
+    assert!(applied(
+        &e.run(
+            "done",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert!(!inbox_view(&e).await.contains(&t.as_str().to_owned()));
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reply_cancels_the_reminder() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 3).await;
+    let id = sent_message_id(&e);
+    e.server.add_message(
+        "INBOX",
+        &reply_mail("Ana <ana@friend.example>", "Subject d1", &id, REPLY_DATE),
+        false,
+    );
+    e.sync_live().await;
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.reminder_at, None);
+    let left: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM reminder")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(e.pass(5 * DAY).await, 0);
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reply_found_when_the_reminder_is_due_cancels_it_too() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 2).await;
+    let id = sent_message_id(&e);
+    // The reply reaches the server but no live pass saw it (for example after a restart).
+    e.server.add_message(
+        "INBOX",
+        &reply_mail("Ana <ana@friend.example>", "Subject d1", &id, REPLY_DATE),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.pass(2 * DAY + 20).await, 1);
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reminder_can_be_set_and_removed_on_a_sent_thread() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 5).await;
+    let remind = |_id: &str, days: Option<u32>| Op::Remind {
+        thread_ids: vec![t.clone()],
+        after_days: days,
+    };
+    assert!(applied(&e.run("r0", remind("x", None)).await));
+    assert_eq!(thread_row(&e, &t).await.reminder_at, None);
+    assert!(applied(&e.run("r1", remind("x", Some(2))).await));
+    let due = thread_row(&e, &t)
+        .await
+        .reminder_at
+        .expect("a reminder is set");
+    assert!(
+        (due - (NOW + 2 * DAY as i64 * 1000)).abs() < 60_000,
+        "two days from the clock"
+    );
+    assert!(failed(&e.run("r2", remind("x", Some(0))).await).contains("between"));
+    // Replacing it keeps a single reminder.
+    assert!(applied(&e.run("r3", remind("x", Some(4))).await));
+    let n: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM reminder")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    assert!(applied(&e.run("r4", remind("x", None)).await));
+    assert_eq!(e.pass(10 * DAY).await, 0);
+
+    // A conversation you never wrote in cannot be watched.
+    e.server
+        .add_message("INBOX", &sample_message(7, "from others"), true);
+    e.sync().await;
+    let other = e.thread_named("from others").await;
+    let out = e
+        .run(
+            "r5",
+            Op::Remind {
+                thread_ids: vec![other],
+                after_days: Some(3),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not sent"));
+}
+
+#[tokio::test]
+async fn a_reply_ends_a_snooze_early_unless_the_setting_says_otherwise() {
+    for keep in [false, true] {
+        let e = env().await;
+        e.server.add_message(
+            "INBOX",
+            &mail("Ana <ana@friend.example>", "plans", ""),
+            true,
+        );
+        e.sync().await;
+        let t = e.thread_named("plans").await;
+        assert!(applied(
+            &e.run("snz", snooze_op(&t, NOW + 7 * 86_400_000)).await
+        ));
+        if keep {
+            e.run(
+                "set",
+                Op::SetSetting {
+                    key: "unsnooze_on_reply".into(),
+                    value: serde_json::json!(false),
+                },
+            )
+            .await;
+        }
+        e.server.add_message(
+            "INBOX",
+            &reply_mail(
+                "Ana <ana@friend.example>",
+                "plans",
+                "plans-Ana <ana@friend.example>",
+                REPLY_DATE,
+            ),
+            false,
+        );
+        e.sync_live().await;
+        let row = thread_row(&e, &t).await;
+        if keep {
+            assert!(row.snoozed_until.is_some(), "stays snoozed");
+        } else {
+            assert_eq!(row.snoozed_until, None);
+            assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Snooze));
+            assert!(inbox_view(&e).await.contains(&t.as_str().to_owned()));
+        }
+    }
+}
+
+// ---- Gatekeeper (#46) ----
+
+async fn new_senders_view(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::list_page(
+        &mut conn,
+        USER,
+        &mael_store::threads::View::NewSenders,
+        None,
+        50,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|t| t.id)
+    .collect()
+}
+
+async fn gatekeeper_on(e: &Env) {
+    let out = e
+        .run(
+            "gk",
+            Op::SetSetting {
+                key: "gatekeeper.a1".into(),
+                value: serde_json::json!(true),
+            },
+        )
+        .await;
+    assert!(applied(&out));
+}
+
+#[tokio::test]
+async fn first_time_senders_wait_in_new_senders_and_history_is_not_screened() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Old Friend <old@friend.example>", "history", ""),
+        true,
+    );
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    // Mail that was already there is not screened.
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Old Friend <old@friend.example>", "second", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let stranger = e.thread_named("hello").await;
+    let friend = e.thread_named("second").await;
+    assert_eq!(
+        new_senders_view(&e).await,
+        vec![stranger.as_str().to_owned()]
+    );
+    let inbox = inbox_view(&e).await;
+    assert!(
+        inbox.contains(&friend.as_str().to_owned()),
+        "known senders get through"
+    );
+    assert!(!inbox.contains(&stranger.as_str().to_owned()));
+    assert!(thread_row(&e, &stranger).await.screened);
+
+    // Another conversation from the same stranger is held as well: the first one was never accepted.
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "again", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(new_senders_view(&e).await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_gatekeeper_is_off_unless_the_account_turns_it_on() {
+    let e = env().await;
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn accepting_a_sender_lets_their_mail_into_the_inbox_from_then_on() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let t = e.thread_named("hello").await;
+    assert!(inbox_view(&e).await.is_empty());
+
+    let out = e
+        .run(
+            "allow",
+            Op::AllowSender {
+                email: "Who@Stranger.example".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(inbox_view(&e).await, vec![t.as_str().to_owned()]);
+    assert!(new_senders_view(&e).await.is_empty());
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "later", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 2, "straight to the inbox");
+    assert!(new_senders_view(&e).await.is_empty());
+    assert!(failed(
+        &e.run(
+            "bad",
+            Op::AllowSender {
+                email: "nonsense".into()
+            }
+        )
+        .await
+    )
+    .contains("email"));
+}
+
+#[tokio::test]
+async fn blocking_a_sender_moves_their_mail_to_spam_now_and_later() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let out = e
+        .run(
+            "block",
+            Op::BlockSender {
+                email: "who@stranger.example".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert!(new_senders_view(&e).await.is_empty());
+    assert!(inbox_view(&e).await.is_empty());
+    assert_eq!(e.server.list("Spam").len(), 1);
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "more", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(e.server.list("Spam").len(), 2, "moved on arrival");
+    assert!(inbox_view(&e).await.is_empty());
+    assert!(new_senders_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn blocking_works_without_the_gatekeeper_and_can_go_to_trash() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Pest <pest@spam.example>", "buy now", ""),
+        true,
+    );
+    e.sync().await;
+    e.run(
+        "set",
+        Op::SetSetting {
+            key: "gatekeeper.block_action".into(),
+            value: serde_json::json!("trash"),
+        },
+    )
+    .await;
+    assert!(applied(
+        &e.run(
+            "block",
+            Op::BlockSender {
+                email: "pest@spam.example".into()
+            }
+        )
+        .await
+    ));
+    assert_eq!(e.server.list("Trash").len(), 1);
+    assert!(inbox_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn people_you_have_written_to_are_not_strangers() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    // Mail the user sent to Ana earlier.
+    let sent = "From: me@example.com\r\nTo: Ana <ana@friend.example>\r\nSubject: hi ana\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <sent-1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhello\r\n";
+    e.server.add_message("Sent", sent.as_bytes(), true);
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "re: lunch", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+}
+
+// ---- rules ----
+
+fn rule(
+    id: &str,
+    conditions: Vec<mael_proto::Condition>,
+    actions: Vec<mael_proto::Action>,
+) -> mael_proto::Rule {
+    mael_proto::Rule {
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        match_any: false,
+        conditions,
+        actions,
+        position: 0,
+        origin: None,
+    }
+}
+
+async fn put_rule_for_test(e: &Env, r: &mael_proto::Rule) {
+    let mut tx = e.store.begin().await.unwrap();
+    mael_store::rules::put_rule(&mut tx, USER, r).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rule_files_and_marks_new_mail_but_leaves_history_alone() {
+    use mael_proto::{Action, Condition};
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Shop <shop@store.example>", "old order", ""),
+        true,
+    );
+    e.sync().await;
+    let folder = e.mailbox_id("Archive").await;
+    put_rule_for_test(
+        &e,
+        &rule(
+            "r1",
+            vec![Condition::From {
+                value: "store.example".into(),
+            }],
+            vec![
+                Action::MarkRead,
+                Action::Move {
+                    mailbox_id: mael_proto::MailboxId::new(&folder),
+                },
+            ],
+        ),
+    )
+    .await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Shop <shop@store.example>", "new order", ""),
+        false,
+    );
+    e.server
+        .add_message("INBOX", &mail("Pal <pal@friend.example>", "hi", ""), false);
+    e.sync_live().await;
+    let moved = e.thread_named("new order").await;
+    assert_eq!(e.thread_boxes(&moved).await, vec!["Archive".to_owned()]);
+    let kept = e.thread_named("hi").await;
+    assert_eq!(e.thread_boxes(&kept).await, vec!["INBOX".to_owned()]);
+    let old = e.thread_named("old order").await;
+    assert_eq!(e.thread_boxes(&old).await, vec!["INBOX".to_owned()]);
+}
+
+#[tokio::test]
+async fn disabled_rules_and_match_any_follow_their_flags() {
+    use mael_proto::{Action, Condition};
+    let e = env().await;
+    e.sync().await;
+    let mut off = rule(
+        "off",
+        vec![Condition::SubjectContains {
+            value: "invoice".into(),
+        }],
+        vec![Action::Done],
+    );
+    off.enabled = false;
+    put_rule_for_test(&e, &off).await;
+    let mut any = rule(
+        "any",
+        vec![
+            Condition::SubjectContains {
+                value: "receipt".into(),
+            },
+            Condition::From {
+                value: "nobody@nowhere.example".into(),
+            },
+        ],
+        vec![Action::Done],
+    );
+    any.match_any = true;
+    any.position = 1;
+    put_rule_for_test(&e, &any).await;
+    e.server
+        .add_message("INBOX", &mail("A <a@a.example>", "your invoice", ""), false);
+    e.server
+        .add_message("INBOX", &mail("B <b@b.example>", "your receipt", ""), false);
+    e.sync_live().await;
+    let inbox = inbox_view(&e).await;
+    assert!(inbox.contains(&e.thread_named("your invoice").await.as_str().to_owned()));
+    assert!(!inbox.contains(&e.thread_named("your receipt").await.as_str().to_owned()));
+}
+
+#[tokio::test]
+async fn category_corrections_become_rules_and_deleting_one_forgets_the_sender() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("News <news@letter.example>", "issue 1", ""),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("issue 1").await;
+    assert!(applied(
+        &e.run(
+            "cat",
+            Op::SetCategory {
+                thread_ids: vec![t.clone()],
+                category: mael_proto::Category::Newsletters,
+                apply_to_sender: true,
+            }
+        )
+        .await
+    ));
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let rules = mael_store::rules::list_rules(&mut conn, USER)
+        .await
+        .unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].origin.as_deref(), Some("category"));
+    assert_eq!(
+        rules[0].id,
+        mael_sync::rules::category_rule_id("news@letter.example")
+    );
+}
+
+#[test]
+fn rule_validation_rejects_bad_shapes() {
+    use mael_proto::{Action, Condition};
+    let ok = rule(
+        "ok",
+        vec![Condition::From { value: "a".into() }],
+        vec![Action::Done],
+    );
+    assert!(mael_sync::rules::validate(&ok).is_ok());
+    let mut r = ok.clone();
+    r.name = "  ".into();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions.clear();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.actions.clear();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions = vec![Condition::From { value: " ".into() }];
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions = vec![Condition::From {
+        value: "x".repeat(201),
+    }];
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok;
+    r.actions = vec![
+        Action::Done,
+        Action::Move {
+            mailbox_id: mael_proto::MailboxId::new("m"),
+        },
+    ];
+    assert!(mael_sync::rules::validate(&r).is_err());
+}
+
+// ---- unsubscribe ----
+
+struct FakePoster(std::sync::Mutex<Vec<String>>, bool);
+
+#[async_trait::async_trait]
+impl mael_sync::unsubscribe::OneClickPoster for FakePoster {
+    async fn post(&self, url: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(url.to_owned());
+        if self.1 {
+            Ok(())
+        } else {
+            Err("status 500".into())
+        }
+    }
+}
+
+#[tokio::test]
+async fn unsubscribing_by_mail_sends_the_request_and_can_clear_the_sender() {
+    let e = env().await;
+    for s in ["one", "two"] {
+        e.server.add_message(
+            "INBOX",
+            &mail(
+                "News <news@brand.example>",
+                s,
+                "List-Unsubscribe: <mailto:leave@brand.example?subject=stop>, <https://brand.example/u>\r\n",
+            ),
+            true,
+        );
+    }
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("one").await;
+    let out = e
+        .run(
+            "u",
+            Op::Unsubscribe {
+                thread_id: t.clone(),
+                mark_done: true,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let sent = e.server.sent();
+    assert_eq!(sent.len(), 1);
+    let text = String::from_utf8_lossy(&sent[0]).into_owned();
+    assert!(text.contains("leave@brand.example"), "{text}");
+    assert!(text.contains("Subject: stop"), "{text}");
+    // Both conversations from that sender are Done; others stay.
+    let inbox = inbox_view(&e).await;
+    assert_eq!(
+        inbox,
+        vec![e.thread_named("lunch").await.as_str().to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn one_click_posts_to_the_list_and_reports_a_refusal() {
+    let mut e = env().await;
+    let ok = std::sync::Arc::new(FakePoster(Default::default(), true));
+    e.ops = e.ops.clone().with_poster(ok.clone());
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@brand.example>",
+            "weekly",
+            "List-Unsubscribe: <https://brand.example/u?t=1>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+        ),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("weekly").await;
+    let op = || Op::Unsubscribe {
+        thread_id: t.clone(),
+        mark_done: false,
+    };
+    assert!(applied(&e.run("u1", op()).await));
+    assert_eq!(
+        *ok.0.lock().unwrap(),
+        vec!["https://brand.example/u?t=1".to_owned()]
+    );
+    assert!(e.server.sent().is_empty());
+    assert_eq!(inbox_view(&e).await.len(), 1, "mark_done was off");
+
+    let bad = std::sync::Arc::new(FakePoster(Default::default(), false));
+    e.ops = e.ops.clone().with_poster(bad);
+    let out = e.run("u2", op()).await;
+    assert!(failed(&out).contains("did not accept"), "{out:?}");
+}
+
+#[tokio::test]
+async fn unsubscribe_fails_clearly_without_a_usable_option() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        true,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Web <w@web.example>",
+            "page only",
+            "List-Unsubscribe: <https://web.example/u>\r\n",
+        ),
+        true,
+    );
+    e.sync().await;
+    let none = e.thread_named("lunch").await;
+    let out = e
+        .run(
+            "a",
+            Op::Unsubscribe {
+                thread_id: none,
+                mark_done: false,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("no unsubscribe option"));
+    let page = e.thread_named("page only").await;
+    let out = e
+        .run(
+            "b",
+            Op::Unsubscribe {
+                thread_id: page,
+                mark_done: false,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("web page"));
+    assert!(e.server.sent().is_empty());
 }

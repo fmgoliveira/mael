@@ -104,6 +104,16 @@ pub enum Op {
         draft_id: DraftId,
         /// Schedule for later; `null` sends after the undo window.
         send_at: Option<Timestamp>,
+        /// Remind me when nobody answered after this many days.
+        #[serde(default)]
+        remind_after_days: Option<u32>,
+    },
+    /// Remind me when nobody has answered after `after_days`; `null` cancels the reminder.
+    Remind {
+        /// Threads (conversations whose newest message is yours).
+        thread_ids: Vec<ThreadId>,
+        /// Days to wait, 1 to 60.
+        after_days: Option<u32>,
     },
     /// Cancel a pending or scheduled send (undo send).
     CancelSend {
@@ -124,6 +134,9 @@ pub enum Op {
     Unsubscribe {
         /// Thread containing the list mail.
         thread_id: ThreadId,
+        /// Also mark every thread from the same sender Done.
+        #[serde(default)]
+        mark_done: bool,
     },
     /// Change a synced setting.
     SetSetting {

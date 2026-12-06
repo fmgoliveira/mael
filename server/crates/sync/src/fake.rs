@@ -34,6 +34,7 @@ struct State {
     sent: Vec<Vec<u8>>,
     /// The next provider call fails with this error.
     fail_next: Option<ProviderError>,
+    fail_send: Option<ProviderError>,
     connects: u32,
 }
 
@@ -133,7 +134,12 @@ impl FakeServer {
         self.lock().fail_next = Some(error);
     }
 
-    /// Messages "sent" through the adapter, raw.
+    /// Makes the next `send` (not the connect before it) fail with `error`.
+    pub fn fail_next_send(&self, error: ProviderError) {
+        self.lock().fail_send = Some(error);
+    }
+
+    /// Messages handed to `send`, oldest first.
     pub fn sent(&self) -> Vec<Vec<u8>> {
         self.lock().sent.clone()
     }
@@ -405,6 +411,23 @@ impl ProviderAdapter for FakeAdapter {
                 mb.expunged.push((modseq, uid));
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::CreateMailbox { name } => {
+                let hint = (name == crate::adapter::SNOOZED_MAILBOX_FLAT
+                    || name == crate::adapter::SNOOZED_MAILBOX)
+                    .then_some(MailboxRole::Snoozed);
+                st.mailboxes
+                    .entry(name.clone())
+                    .or_insert_with(|| FakeMailbox {
+                        role_hint: hint,
+                        messages: BTreeMap::new(),
+                        expunged: vec![],
+                        next_uid: 1,
+                        validity: 1,
+                    });
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(name.clone()),
+                })
+            }
             ProviderOp::Append {
                 mailbox,
                 raw,
@@ -468,6 +491,9 @@ impl ProviderAdapter for FakeAdapter {
 
     async fn send(&mut self, mime: &[u8], _identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
         let mut st = self.check()?;
+        if let Some(e) = st.fail_send.take() {
+            return Err(e);
+        }
         st.sent.push(mime.to_vec());
         Ok(SendOutcome {
             saved_to_sent: false,

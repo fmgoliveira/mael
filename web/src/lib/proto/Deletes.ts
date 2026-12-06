@@ -40,4 +40,12 @@ templates: Array<string>,
 /**
  * Deleted views.
  */
-views: Array<string>, };
+views: Array<string>, 
+/**
+ * Queue entries that were sent or cancelled.
+ */
+outbox: Array<string>, 
+/**
+ * Deleted rules.
+ */
+rules: Array<string>, };

@@ -61,6 +61,23 @@ export const SYNCED: readonly (keyof Settings)[] = [
 ];
 
 const KEY = 'mael.settings';
+const PREFS_KEY = 'mael.server-prefs';
+
+/** Settings the server itself acts on (not part of `Settings`): the undo window and the Gatekeeper. */
+export const UNDO_SECONDS = 'undo_seconds';
+export const BLOCK_ACTION = 'gatekeeper.block_action';
+export const gatekeeperKey = (accountId: string) => `gatekeeper.${accountId}`;
+const isPrefKey = (k: string) => k === UNDO_SECONDS || k.startsWith('gatekeeper.');
+
+function loadPrefs(): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    /* corrupt or unavailable */
+  }
+  return {};
+}
 export const LIST_MIN = 320;
 export const LIST_MAX = 520;
 
@@ -89,6 +106,33 @@ class SettingsStore {
     });
   }
 
+  /** Server-side preferences (see `isPrefKey`), kept on this device so they show before the first sync. */
+  prefs = $state<Record<string, unknown>>(loadPrefs());
+
+  /** Seconds a sent message can still be taken back (the server default is 10). */
+  get undoSeconds(): number {
+    const v = this.prefs[UNDO_SECONDS];
+    return typeof v === 'number' ? v : 10;
+  }
+  gatekeeperOn(accountId: string): boolean {
+    return this.prefs[gatekeeperKey(accountId)] === true;
+  }
+  get blockAction(): 'spam' | 'trash' {
+    return this.prefs[BLOCK_ACTION] === 'trash' ? 'trash' : 'spam';
+  }
+  setPref(key: string, value: unknown): void {
+    this.prefs = { ...this.prefs, [key]: value };
+    this.persistPrefs();
+    this.pushHook?.(key, value);
+  }
+  private persistPrefs(): void {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs));
+    } catch {
+      /* the choice lasts for this tab */
+    }
+  }
+
   /** Set while signed in: sends a synced setting to the server. */
   pushHook: ((key: string, value: unknown) => void) | null = null;
 
@@ -110,12 +154,23 @@ class SettingsStore {
   applyRemote(list: readonly { key: string; value: unknown }[]): void {
     const next = { ...this.value } as Record<string, unknown>;
     let changed = false;
+    const prefs = { ...this.prefs };
+    let prefsChanged = false;
     for (const { key, value } of list) {
+      if (isPrefKey(key) && JSON.stringify(prefs[key]) !== JSON.stringify(value)) {
+        prefs[key] = value;
+        prefsChanged = true;
+        continue;
+      }
       if (!(SYNCED as readonly string[]).includes(key)) continue;
       if (typeof value !== typeof (DEFAULTS as unknown as Record<string, unknown>)[key]) continue;
       if (JSON.stringify(next[key]) === JSON.stringify(value)) continue;
       next[key] = value;
       changed = true;
+    }
+    if (prefsChanged) {
+      this.prefs = prefs;
+      this.persistPrefs();
     }
     if (!changed) return;
     this.value = next as unknown as Settings;

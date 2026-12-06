@@ -18,6 +18,7 @@
   import { savedViewOf, search, searchOf, sortThreads } from '../../lib/search/search.svelte';
   import { mail } from '../../lib/sync/mail.svelte';
   import { ui } from '../../lib/ui.svelte';
+  import ScheduledList from './ScheduledList.svelte';
 
   let {
     view,
@@ -130,7 +131,11 @@
       ? 'Nothing left in your inbox.'
       : view === 'pinned'
         ? 'Pin a conversation to keep it on top.'
-        : undefined,
+        : view === 'snoozed'
+          ? 'Snoozed conversations wait here and come back at the time you chose.'
+          : view === 'new_senders'
+            ? 'Mail from people you have not heard from before will wait here.'
+            : undefined,
   );
 </script>
 
@@ -324,7 +329,9 @@
   {/if}
 {/snippet}
 
-{#if threads.length === 0 && !(view === 'drafts' && mail.drafts.length)}
+{#if view === 'scheduled'}
+  <ScheduledList />
+{:else if threads.length === 0 && !(view === 'drafts' && mail.drafts.length)}
   {#if remote}
     {#if search.loading}
       <div class="loading" aria-busy="true" aria-label="Searching"></div>
@@ -350,6 +357,11 @@
     </div>
   {/if}
 {:else}
+  {#if view === 'new_senders'}
+    <p class="note-bar">
+      First-time senders wait here. Allow one to let their mail into your inbox, or block them.
+    </p>
+  {/if}
   <SmartInbox {view} {threads} openId={threadId} />
   {#if remote && search.more}
     <div class="more">
@@ -362,6 +374,12 @@
 {/if}
 
 <style>
+  .note-bar {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
   .drafts {
     margin: 0;
     padding: 0 var(--space-2) var(--space-2);

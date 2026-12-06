@@ -56,6 +56,32 @@ pub struct MessageBody {
     pub text: Option<String>,
     /// Attachments and inline parts.
     pub attachments: Vec<AttachmentInfo>,
+    /// How to leave the mailing list this message came from, when it offers a way.
+    #[serde(default)]
+    pub unsubscribe: Option<UnsubscribeInfo>,
+}
+
+/// What a `List-Unsubscribe` header allows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UnsubscribeInfo {
+    /// Best method the server can carry out without a browser.
+    pub method: UnsubscribeMethod,
+    /// Web page to open when `method` is `url`.
+    pub url: Option<String>,
+}
+
+/// How an unsubscribe request is made, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UnsubscribeMethod {
+    /// RFC 8058: the server POSTs the request itself.
+    OneClick,
+    /// The server sends a mail to the list's unsubscribe address.
+    Mailto,
+    /// Only a web page exists; the client opens it.
+    Url,
 }
 
 /// `GET /api/v1/drafts`.

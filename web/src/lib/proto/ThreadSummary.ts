@@ -5,6 +5,7 @@ import type { Category } from "./Category";
 import type { MailboxId } from "./MailboxId";
 import type { ThreadId } from "./ThreadId";
 import type { Timestamp } from "./Timestamp";
+import type { WakeReason } from "./WakeReason";
 
 /**
  * One row of a message list: a conversation with its latest state.
@@ -57,4 +58,29 @@ has_attachments: boolean,
 /**
  * Number of messages in the thread.
  */
-message_count: number, };
+message_count: number, 
+/**
+ * Where the thread sorts in lists: the later of `last_date` and the moment it came back
+ * from a snooze or a follow-up reminder. Lists are ordered by it, newest first.
+ */
+sort_date: Timestamp, 
+/**
+ * When a snoozed thread returns; present only while it is snoozed.
+ */
+snoozed_until: Timestamp | null, 
+/**
+ * When the follow-up reminder fires, if one is waiting for a reply.
+ */
+reminder_at: Timestamp | null, 
+/**
+ * Why the thread came back to the top (shown as a chip until it is read).
+ */
+wake_reason: WakeReason | null, 
+/**
+ * Held in "New senders" by the Gatekeeper; not shown in the inbox.
+ */
+screened: boolean, 
+/**
+ * Notifications are muted for this thread (by a rule).
+ */
+muted: boolean, };

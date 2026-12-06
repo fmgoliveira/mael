@@ -43,6 +43,11 @@
 
 {#if auth.signedIn}
   <Picker />
+  {#if ui.snoozing}
+    {#await import('./lib/components/SnoozePicker.svelte') then { default: SnoozePicker }}
+      <SnoozePicker />
+    {/await}
+  {/if}
   {#if ui.paletteOpen}
     {#await import('./lib/components/CommandPalette.svelte') then { default: CommandPalette }}
       <CommandPalette />

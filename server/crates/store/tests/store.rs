@@ -68,6 +68,12 @@ fn thread(id: &str, account: &str, last_date: i64) -> ThreadRecord {
         labels: vec![],
         has_attachments: false,
         message_count: 1,
+        bumped_at: 0,
+        wake_reason: None,
+        snoozed_until: None,
+        reminder_at: None,
+        screened: false,
+        muted: false,
     }
 }
 

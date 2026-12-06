@@ -161,7 +161,7 @@
       {/if}
 
       {#if blocked > 0 && !showImages && !trusted}
-        <div class="banner" role="status">
+        <div class="banner m-banner" role="status">
           <Icon name="image" size={16} />
           <span>Images are hidden to protect your privacy.</span>
           <Button size="sm" onclick={() => (showImages = true)}>Show images</Button>
@@ -322,8 +322,6 @@
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    color: var(--accent-ink);
     font-size: 13px;
   }
   .banner span {

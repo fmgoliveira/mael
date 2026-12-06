@@ -1,5 +1,8 @@
 import type { BrowserContext, Page, Route } from '@playwright/test';
 import type { Account } from '../src/lib/proto/Account';
+import type { Draft } from '../src/lib/proto/Draft';
+import type { Rule } from '../src/lib/proto/Rule';
+import type { ScheduledSend } from '../src/lib/proto/ScheduledSend';
 import type { Mailbox } from '../src/lib/proto/Mailbox';
 import type { Message } from '../src/lib/proto/Message';
 import type { MessageBody } from '../src/lib/proto/MessageBody';
@@ -75,6 +78,13 @@ export class MockServer {
   refreshToken = 'r1';
   opsDelay = 0;
   failOps = new Set<string>();
+  drafts = new Map<string, Draft>();
+  /** Mail waiting to be sent (scheduled, in the undo window). */
+  scheduled: ScheduledSend[] = [];
+  rules: Rule[] = [];
+  rulesTested: Rule[] = [];
+  /** Set when rules or scheduled mail changed, so the next changes page announces it. */
+  libraryDirty = false;
   /** Simulates a dead network for API calls (the app shell still loads). */
   offline = false;
 
@@ -120,6 +130,12 @@ export class MockServer {
         labels: [`inbox-${acct}`],
         has_attachments: i % 7 === 0,
         message_count: 1 + (i % 3),
+        sort_date: NOW - i * 1800_000,
+        snoozed_until: null,
+        reminder_at: null,
+        wake_reason: null,
+        screened: false,
+        muted: false,
       };
       this.threads.set(id, t);
       this.messages.set(`m-${id}`, {
@@ -168,6 +184,7 @@ export class MockServer {
         results.push({ id, status: 'failed', reason: 'rejected by the mock' });
         continue;
       }
+      this.applyLibraryOp(op as Op);
       const ids = 'thread_ids' in op ? op.thread_ids : [];
       for (const tid of ids) {
         const t = this.threads.get(tid);
@@ -178,6 +195,53 @@ export class MockServer {
     this.state++;
     this.broadcast();
     return results;
+  }
+
+  /** Drafts, sending and scheduling the way the server keeps them. */
+  private applyLibraryOp(op: Op): void {
+    switch (op.op) {
+      case 'save_draft':
+        this.drafts.set(op.draft.id, op.draft);
+        break;
+      case 'delete_draft':
+        this.drafts.delete(op.draft_id);
+        break;
+      case 'send': {
+        const draft = this.drafts.get(op.draft_id);
+        if (!draft) break;
+        this.drafts.delete(op.draft_id);
+        const sendAt = op.send_at ?? Date.now() + 10_000;
+        this.scheduled = [
+          ...this.scheduled.filter((s) => s.draft.id !== op.draft_id),
+          {
+            id: `o-${op.draft_id}`,
+            account_id: 'a1',
+            draft,
+            send_at: sendAt,
+            scheduled: !!op.send_at && op.send_at > Date.now() + 10_000,
+            state: 'queued',
+            error: null,
+          },
+        ];
+        this.libraryDirty = true;
+        break;
+      }
+      case 'cancel_send': {
+        const o = this.scheduled.find((s) => s.draft.id === op.draft_id);
+        if (o) {
+          this.drafts.set(op.draft_id, o.draft);
+          this.scheduled = this.scheduled.filter((s) => s !== o);
+          this.libraryDirty = true;
+        }
+        break;
+      }
+    }
+  }
+
+  takeLibraryDirty(): boolean {
+    const d = this.libraryDirty;
+    this.libraryDirty = false;
+    return d;
   }
 
   broadcast(): void {
@@ -253,7 +317,14 @@ export async function installMock(
         return json(route, {
           state: server.state,
           has_more: false,
-          upserts: { accounts: [], identities: [], mailboxes: [], threads: all, messages: [] },
+          upserts: {
+            accounts: [],
+            identities: [],
+            mailboxes: [],
+            threads: all,
+            messages: [],
+            ...(server.takeLibraryDirty() ? { outbox: server.scheduled, rules: server.rules } : {}),
+          },
           deletes: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [] },
         });
       }
@@ -296,7 +367,37 @@ export async function installMock(
       server.broadcast();
       return json(route, a);
     }
-    if (path === '/drafts') return json(route, { drafts: [] });
+    if (path === '/drafts') return json(route, { drafts: [...server.drafts.values()] });
+    if (path === '/signatures' || path === '/templates' || path === '/views')
+      return json(route, []);
+    if (path === '/scheduled') return json(route, server.scheduled);
+    if (path === '/rules' && method === 'GET') return json(route, server.rules);
+    if (path === '/rules/order' && method === 'POST') {
+      const { ids } = req.postDataJSON() as { ids: string[] };
+      server.rules = ids.flatMap((id, position) => {
+        const r = server.rules.find((x) => x.id === id);
+        return r ? [{ ...r, position }] : [];
+      });
+      return route.fulfill({ status: 204 });
+    }
+    if (path === '/rules/test' && method === 'POST') {
+      server.rulesTested.push(req.postDataJSON() as Rule);
+      return json(route, { matches: 3 });
+    }
+    const ru = /^\/rules\/([^/]+)$/.exec(path);
+    if (ru && method === 'PUT') {
+      const r = req.postDataJSON() as Rule;
+      const old = server.rules.find((x) => x.id === r.id);
+      const saved = { ...r, position: old?.position ?? server.rules.length };
+      server.rules = [...server.rules.filter((x) => x.id !== r.id), saved].sort(
+        (a, b) => a.position - b.position,
+      );
+      return json(route, saved);
+    }
+    if (ru && method === 'DELETE') {
+      server.rules = server.rules.filter((x) => x.id !== ru[1]);
+      return route.fulfill({ status: 204 });
+    }
     const body = /^\/messages\/([^/]+)\/body$/.exec(path);
     if (body) {
       const b = server.bodies.get(body[1]!);

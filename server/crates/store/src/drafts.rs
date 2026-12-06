@@ -74,10 +74,13 @@ pub async fn get_draft(conn: &mut SqliteConnection, id: &str) -> Result<Option<D
     row.as_ref().map(from_row).transpose()
 }
 
-/// A user's live drafts, most recently edited first.
+/// A user's live drafts, most recently edited first. Drafts waiting in the outbox are not
+/// listed: they are on their way out until the send is cancelled.
 pub async fn list_drafts(conn: &mut SqliteConnection, user_id: &str) -> Result<Vec<DraftRecord>> {
     let rows = sqlx::query(
-        "SELECT * FROM draft WHERE user_id = ?1 AND deleted = 0 ORDER BY updated_at DESC, id",
+        "SELECT * FROM draft WHERE user_id = ?1 AND deleted = 0
+           AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = draft.id AND o.deleted = 0)
+         ORDER BY updated_at DESC, id",
     )
     .bind(user_id)
     .fetch_all(conn)

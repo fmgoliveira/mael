@@ -9,6 +9,7 @@ pub mod providers;
 pub mod proxy;
 pub mod state;
 pub mod static_files;
+pub mod unsub;
 
 use std::net::SocketAddr;
 
@@ -99,19 +100,24 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         store.clone(),
         config.master_key.clone(),
     ));
-    let supervisor = Supervisor::new(
-        store.clone(),
-        blobs.clone(),
-        config.master_key.clone(),
-        factory.clone(),
-        SupervisorConfig::default(),
-    );
     let ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         config.master_key.clone(),
+        factory.clone(),
+    )
+    .with_poster(Arc::new(unsub::HttpPoster {
+        allow_private: false,
+    }));
+    ops.register_jobs();
+    let supervisor = Supervisor::new(
+        store.clone(),
+        blobs.clone(),
+        config.master_key.clone(),
         factory,
-    );
+        SupervisorConfig::default(),
+    )
+    .with_ops(ops.clone());
     let index_dir = config.data_dir.join(INDEX_DIR);
     let search = mael_search::SearchIndex::open(&index_dir).map_err(|e| {
         anyhow::anyhow!(
@@ -151,6 +157,16 @@ pub async fn serve(
     let state = build_state(config).await?;
     state.supervisor.start_all().await?;
     state.indexer.clone().spawn();
+    if let Err(e) = state.ops.backfill_category_rules().await {
+        tracing::warn!(error = %e, "could not create rules for remembered categories");
+    }
+    match state.ops.recover_outbox().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(count = n, "queued mail without a job was scheduled again"),
+        Err(e) => tracing::warn!(error = %e, "could not check the outbox"),
+    }
+    // Catches up on everything that came due while the server was down, then keeps time.
+    let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();
     let app = api::router(state);
     axum::serve(
@@ -160,6 +176,7 @@ pub async fn serve(
     .with_graceful_shutdown(shutdown)
     .await?;
     supervisor.shutdown();
+    jobs.abort();
     tracing::info!("server stopped");
     Ok(())
 }

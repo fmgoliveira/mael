@@ -301,3 +301,24 @@ a {
   font-size: 13px;
   line-height: 18px;
 }
+
+/* Notice bars (images hidden, mailing list, new sender): text and buttons in full ink on the tinted bar. */
+.m-banner {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.m-banner .btn {
+  color: var(--ink);
+}
+.m-banner .btn.default {
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.m-banner .btn.ghost {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent);
+}
+.m-banner .btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.m-banner svg {
+  color: var(--accent-ink);
+}

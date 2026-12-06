@@ -118,6 +118,18 @@
               shortcut: 'E',
               run: () => void actions.done(ids),
             },
+        t.snoozed_until
+          ? {
+              label: `Back to the inbox${n}`,
+              icon: 'inbox',
+              run: () => void actions.unsnooze(ids),
+            }
+          : {
+              label: `Snooze…${n}`,
+              icon: 'clock',
+              shortcut: 'S',
+              run: () => ui.openSnooze(ids),
+            },
         {
           label: t.pinned ? `Unpin${n}` : `Pin${n}`,
           icon: 'pin',
@@ -130,6 +142,21 @@
           shortcut: 'U',
           run: () => void actions.markRead(ids, t.unread),
         },
+        ...(t.screened
+          ? [
+              { separator: true as const },
+              {
+                label: 'Allow sender',
+                icon: 'check' as const,
+                run: () => void actions.allowSender(t.participants[0]?.email ?? ''),
+              },
+              {
+                label: 'Block sender',
+                icon: 'alert' as const,
+                run: () => void actions.blockSender(t.participants[0]?.email ?? ''),
+              },
+            ]
+          : []),
         { separator: true },
         { heading: 'Move to category' },
         ...cats,
@@ -209,6 +236,10 @@
             ? actions.notDone([e.thread.id])
             : actions.done([e.thread.id]));
         else if (a === 'pin') void actions.pin([e.thread.id]);
+        else if (a === 'snooze')
+          void (e.thread.snoozed_until
+            ? actions.unsnooze([e.thread.id])
+            : ui.openSnooze([e.thread.id]));
       }}
     />
   {/if}
