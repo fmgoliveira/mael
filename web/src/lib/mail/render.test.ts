@@ -149,7 +149,7 @@ describe('opt-in inversion of styled mail', () => {
   it('inverts a white-only design in the dark theme and flips images back', () => {
     const r = renderHtml(styled, { allowImages: false, origin, theme: dark, invert: true });
     expect(r.inverted).toBe(true);
-    expect(r.srcdoc).toContain('background: #e3e3e4');
+    expect(r.srcdoc).toContain('html, body { margin: 0; padding: 0; background: transparent; }');
     expect(r.srcdoc).toContain('img { filter: invert(1) hue-rotate(180deg); }');
   });
   it('never inverts in the light theme or plain mail', () => {

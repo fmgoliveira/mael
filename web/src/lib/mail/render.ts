@@ -135,17 +135,16 @@ export function invertHex(hex: string): string {
 /** Extra rules of the inverted reader: page colours pre-inverted, images flipped back. */
 function invertCss(t: ReaderTheme): string {
   return `
-  html, body { background: ${invertHex(t.bg)}; }
   body { color: ${invertHex(t.ink)}; }
   img { filter: invert(1) hue-rotate(180deg); }
 `;
 }
 
-function baseCss(t: ReaderTheme, native: boolean): string {
+/** `bare`: no fill of its own, the message sits on the app's panel (always, except a white card in a dark app). */
+function baseCss(t: ReaderTheme, native: boolean, bare: boolean): string {
   return `
   :root { color-scheme: ${native && t.dark ? 'dark' : 'light'}; }
-  html, body { margin: 0; padding: 0; background: ${native ? 'transparent' : t.bg}; }
-  ${native ? 'body { padding: 12px 16px; }' : ''}
+  html, body { margin: 0; padding: 0; background: ${bare ? 'transparent' : t.bg}; }
   html { overflow-y: hidden; }
   body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; }
   body > * { max-width: 100%; }
@@ -301,7 +300,7 @@ function wrap(
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(readerCsp(origin))}">` +
     `<meta name="referrer" content="no-referrer"><base target="_blank">` +
-    `<style>${baseCss(native ? theme : LIGHT_READER, native)}${extraCss}</style></head><body>${bodyHtml}</body></html>`
+    `<style>${baseCss(native ? theme : LIGHT_READER, native, native || !theme.dark || extraCss.includes('invert'))}${extraCss}</style></head><body>${bodyHtml}</body></html>`
   );
 }
 

@@ -43,6 +43,11 @@
     forceCard = false;
   });
 
+  const appDark = $derived.by(() => {
+    void theme.mode;
+    return readerTheme().dark;
+  });
+
   const rendered = $derived.by(() => {
     if (!inline) return null;
     const origin = location.origin;
@@ -95,6 +100,7 @@
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
     class:native={rendered.native}
+    class:card={appDark && !rendered.native && !rendered.inverted}
     class:inverted={rendered.inverted}
     onload={attach}
   ></iframe>
@@ -107,17 +113,18 @@
     display: block;
     width: 100%;
     border: 0;
-    background: #fff;
+    background: transparent;
     border-radius: var(--radius-sm);
     color-scheme: light;
   }
+  /* Styled mail in a dark app sits on a white card; everywhere else it has no fill of its own. */
+  iframe.card {
+    background: #fff;
+  }
   iframe.inverted {
-    background: transparent;
     filter: invert(1) hue-rotate(180deg);
   }
-  /* Mail drawn in the app colours sits on a soft inset fill, like a quoted block. */
   iframe.native {
-    background: var(--bg-inset);
     color-scheme: normal;
   }
   .loading {

@@ -200,6 +200,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* Keep the column's centre where the dock's is, whether or not a scrollbar shows. */
+    scrollbar-gutter: stable both-edges;
     animation: m-rise var(--dur-fast) var(--ease-out);
   }
   .column {
