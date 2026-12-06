@@ -70,9 +70,12 @@ jobs:
           $version = $env:TAG.TrimStart('v')
           npm ci
           $cfg = '{"version":"' + $version + '","bundle":{"createUpdaterArtifacts":true}}'
-          npm run tauri build -- --config $cfg
+          # MSI versions cannot carry a pre-release label like -rc1, so a dry run builds the NSIS installer only.
+          $dry = $env:TAG -match '-'
+          if ($dry) { npm run tauri build -- --config $cfg --bundles nsis } else { npm run tauri build -- --config $cfg }
           $nsis = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          $msi = Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1
+          $assets = @($nsis.FullName, "$($nsis.FullName).sig", 'latest.json')
+          if (-not $dry) { $assets += (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName }
           $sig = (Get-Content "$($nsis.FullName).sig" -Raw).Trim()
           $latest = @{
             version  = $version
@@ -88,6 +91,5 @@ jobs:
           Set-Content -Path latest.json -Value $latest -Encoding utf8
           # A tag with a hyphen (v0.1.0-rc1) is a dry run: a prerelease never becomes "latest".
           $flags = @()
-          if ($env:TAG -match '-') { $flags += '--prerelease' }
-          gh release create $env:TAG --repo $env:REPO --title "Mael $version" --generate-notes @flags `
-            $nsis.FullName "$($nsis.FullName).sig" $msi.FullName latest.json
+          if ($dry) { $flags += '--prerelease' }
+          gh release create $env:TAG --repo $env:REPO --title "Mael $version" --generate-notes @flags @assets
