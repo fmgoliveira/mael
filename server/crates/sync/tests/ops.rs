@@ -1878,3 +1878,229 @@ async fn a_reply_ends_a_snooze_early_unless_the_setting_says_otherwise() {
         }
     }
 }
+
+// ---- Gatekeeper (#46) ----
+
+async fn new_senders_view(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::list_page(
+        &mut conn,
+        USER,
+        &mael_store::threads::View::NewSenders,
+        None,
+        50,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|t| t.id)
+    .collect()
+}
+
+async fn gatekeeper_on(e: &Env) {
+    let out = e
+        .run(
+            "gk",
+            Op::SetSetting {
+                key: "gatekeeper.a1".into(),
+                value: serde_json::json!(true),
+            },
+        )
+        .await;
+    assert!(applied(&out));
+}
+
+#[tokio::test]
+async fn first_time_senders_wait_in_new_senders_and_history_is_not_screened() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Old Friend <old@friend.example>", "history", ""),
+        true,
+    );
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    // Mail that was already there is not screened.
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Old Friend <old@friend.example>", "second", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let stranger = e.thread_named("hello").await;
+    let friend = e.thread_named("second").await;
+    assert_eq!(
+        new_senders_view(&e).await,
+        vec![stranger.as_str().to_owned()]
+    );
+    let inbox = inbox_view(&e).await;
+    assert!(
+        inbox.contains(&friend.as_str().to_owned()),
+        "known senders get through"
+    );
+    assert!(!inbox.contains(&stranger.as_str().to_owned()));
+    assert!(thread_row(&e, &stranger).await.screened);
+
+    // Another conversation from the same stranger is held as well: the first one was never accepted.
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "again", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(new_senders_view(&e).await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_gatekeeper_is_off_unless_the_account_turns_it_on() {
+    let e = env().await;
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn accepting_a_sender_lets_their_mail_into_the_inbox_from_then_on() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let t = e.thread_named("hello").await;
+    assert!(inbox_view(&e).await.is_empty());
+
+    let out = e
+        .run(
+            "allow",
+            Op::AllowSender {
+                email: "Who@Stranger.example".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(inbox_view(&e).await, vec![t.as_str().to_owned()]);
+    assert!(new_senders_view(&e).await.is_empty());
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "later", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 2, "straight to the inbox");
+    assert!(new_senders_view(&e).await.is_empty());
+    assert!(failed(
+        &e.run(
+            "bad",
+            Op::AllowSender {
+                email: "nonsense".into()
+            }
+        )
+        .await
+    )
+    .contains("email"));
+}
+
+#[tokio::test]
+async fn blocking_a_sender_moves_their_mail_to_spam_now_and_later() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "hello", ""),
+        false,
+    );
+    e.sync_live().await;
+    let out = e
+        .run(
+            "block",
+            Op::BlockSender {
+                email: "who@stranger.example".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert!(new_senders_view(&e).await.is_empty());
+    assert!(inbox_view(&e).await.is_empty());
+    assert_eq!(e.server.list("Spam").len(), 1);
+
+    e.server.add_message(
+        "INBOX",
+        &mail("Stranger <who@stranger.example>", "more", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(e.server.list("Spam").len(), 2, "moved on arrival");
+    assert!(inbox_view(&e).await.is_empty());
+    assert!(new_senders_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn blocking_works_without_the_gatekeeper_and_can_go_to_trash() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Pest <pest@spam.example>", "buy now", ""),
+        true,
+    );
+    e.sync().await;
+    e.run(
+        "set",
+        Op::SetSetting {
+            key: "gatekeeper.block_action".into(),
+            value: serde_json::json!("trash"),
+        },
+    )
+    .await;
+    assert!(applied(
+        &e.run(
+            "block",
+            Op::BlockSender {
+                email: "pest@spam.example".into()
+            }
+        )
+        .await
+    ));
+    assert_eq!(e.server.list("Trash").len(), 1);
+    assert!(inbox_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn people_you_have_written_to_are_not_strangers() {
+    let e = env().await;
+    e.sync().await;
+    gatekeeper_on(&e).await;
+    // Mail the user sent to Ana earlier.
+    let sent = format!(
+        "From: me@example.com\r\nTo: Ana <ana@friend.example>\r\nSubject: hi ana\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <sent-1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhello\r\n"
+    );
+    e.server.add_message("Sent", sent.as_bytes(), true);
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "re: lunch", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert!(new_senders_view(&e).await.is_empty());
+}

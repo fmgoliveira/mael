@@ -377,9 +377,9 @@ impl OpsEngine {
                 thread_ids,
                 after_days,
             } => self.remind(user_id, thread_ids, *after_days).await,
-            Op::BlockSender { .. } | Op::AllowSender { .. } | Op::Unsubscribe { .. } => {
-                Err("this operation is not available yet".into())
-            }
+            Op::AllowSender { email } => self.allow_sender(user_id, email).await,
+            Op::BlockSender { email } => self.block_sender(s, user_id, email).await,
+            Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
         }
     }
 

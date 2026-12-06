@@ -178,3 +178,22 @@ pub async fn is_known_sender(
     .await?;
     Ok(contact.is_some())
 }
+
+/// Threads the Gatekeeper holds back whose first message came from `email`.
+pub async fn screened_threads_from(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT t.id FROM thread t
+         WHERE t.user_id = ?1 AND t.deleted = 0 AND t.screened = 1 AND EXISTS (
+             SELECT 1 FROM message m WHERE m.thread_id = t.id AND m.deleted = 0
+               AND instr(lower(m.from_addrs), ?2) > 0)
+         ORDER BY t.last_date DESC",
+    )
+    .bind(user_id)
+    .bind(needle(email))
+    .fetch_all(conn)
+    .await?)
+}

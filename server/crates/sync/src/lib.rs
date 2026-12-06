@@ -5,6 +5,7 @@ pub mod categorize;
 pub mod conformance;
 pub mod engine;
 pub mod fake;
+pub mod gatekeeper;
 pub mod hooks;
 pub mod identity;
 pub mod ingest;
