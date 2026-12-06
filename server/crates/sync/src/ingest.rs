@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use mael_core::crypto::sha256_hex;
 use mael_mime::{parse, sanitize_html, ParsedMessage, SanitizeOptions};
-use mael_proto::Timestamp;
+use mael_proto::{MailboxRole, Timestamp};
 use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
@@ -14,9 +14,11 @@ use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
     remove_placement, set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
 };
-use mael_store::senders::{category_override, has_written_to};
+use mael_store::senders::{
+    category_override, has_written_to, is_known_sender, sender_policy, SenderPolicy,
+};
 use mael_store::sqlx::SqliteConnection;
-use mael_store::threads::{get_thread, set_category};
+use mael_store::threads::{get_thread, set_category, set_screened};
 use mael_store::{new_id, Store, StoreError};
 
 use crate::adapter::{
@@ -44,6 +46,27 @@ pub struct IngestCtx {
     pub account_id: String,
     /// Local id of the mailbox being synced.
     pub mailbox_id: String,
+    /// A mailbox that has been synced before: messages that appear now are mail that just
+    /// arrived, so rules, the Gatekeeper and reminders look at them. False during a first sync
+    /// (a year of old mail must not be "screened").
+    pub live: bool,
+    /// The account holds first-time senders back (the Gatekeeper setting).
+    pub gatekeeper: bool,
+}
+
+/// A message that appeared in a live sync. The hooks of [`crate::hooks`] work from these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    /// The stored message.
+    pub message_id: String,
+    /// Its conversation.
+    pub thread_id: String,
+    /// The conversation did not exist before this message.
+    pub new_thread: bool,
+    /// Role of the mailbox it arrived in.
+    pub role: MailboxRole,
+    /// The sender's policy says block: the hook moves it out of the way.
+    pub blocked: bool,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -148,6 +171,15 @@ pub async fn apply_delta(
     ctx: &IngestCtx,
     delta: MailboxDelta,
 ) -> Result<(usize, usize), StoreError> {
+    let (changed, removed, _) = apply_delta_with_arrivals(ctx, delta).await?;
+    Ok((changed, removed))
+}
+
+/// Like [`apply_delta`], and also reports the messages that are new (only when `ctx.live`).
+pub async fn apply_delta_with_arrivals(
+    ctx: &IngestCtx,
+    delta: MailboxDelta,
+) -> Result<(usize, usize, Vec<Arrival>), StoreError> {
     // Phase 1, no database lock held: parse and write blobs for fully fetched messages.
     struct Prepared {
         id: String,
@@ -215,6 +247,7 @@ pub async fn apply_delta(
     let mut touched: BTreeSet<String> = BTreeSet::new();
     // New conversations and the signals of their oldest message in this batch.
     let mut fresh: BTreeMap<String, (i64, Signals)> = BTreeMap::new();
+    let mut new_messages: Vec<(String, String)> = Vec::new();
     let mut changed = 0;
     for p in &prepared {
         let existing = get_message(&mut tx, &p.id).await?;
@@ -249,6 +282,9 @@ pub async fn apply_delta(
                 thread_id
             }
         };
+        if existing.is_none() {
+            new_messages.push((p.id.clone(), thread_id.clone()));
+        }
         let mut record = to_record(
             ctx,
             &p.id,
@@ -306,20 +342,42 @@ pub async fn apply_delta(
     for t in touched {
         recompute_thread(&mut tx, &ctx.user_id, &t).await?;
     }
-    categorize_new_threads(ctx, &mut tx, fresh).await?;
+    let role = get_mailbox(&mut tx, &ctx.mailbox_id)
+        .await?
+        .map_or(MailboxRole::Custom, |m| m.role);
+    let blocked = categorize_new_threads(ctx, &mut tx, fresh.clone(), role).await?;
+    let arrivals = if ctx.live {
+        new_messages
+            .into_iter()
+            .map(|(message_id, thread_id)| Arrival {
+                new_thread: fresh.contains_key(&thread_id),
+                blocked: blocked.contains(&thread_id),
+                message_id,
+                thread_id,
+                role,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
     ctx.store.announce().await;
-    Ok((changed, removed))
+    Ok((changed, removed, arrivals))
 }
 
 /// Gives every conversation created in this batch its Smart Inbox category.
+///
+/// With the Gatekeeper on, a new inbox conversation from somebody never seen before is held
+/// back ("New senders") until accepted. Returns the conversations whose sender is blocked.
 async fn categorize_new_threads(
     ctx: &IngestCtx,
     conn: &mut SqliteConnection,
     fresh: BTreeMap<String, (i64, Signals)>,
-) -> Result<(), StoreError> {
+    role: MailboxRole,
+) -> Result<BTreeSet<String>, StoreError> {
+    let mut blocked = BTreeSet::new();
     if fresh.is_empty() {
-        return Ok(());
+        return Ok(blocked);
     }
     let mut own: BTreeSet<String> = BTreeSet::new();
     if let Some(a) = get_account(conn, &ctx.account_id).await? {
@@ -334,10 +392,26 @@ async fn categorize_new_threads(
             from_self: own.contains(&signals.from),
             written_to: has_written_to(conn, &ctx.user_id, &signals.from).await?,
         };
+        let from_self = context.from_self;
         let category = categorize(&signals, &context);
         set_category(conn, &ctx.user_id, &thread_id, category).await?;
+        if ctx.live && role == MailboxRole::Inbox && !from_self && !signals.from.is_empty() {
+            match sender_policy(conn, &ctx.user_id, &signals.from).await? {
+                SenderPolicy::Block => {
+                    blocked.insert(thread_id);
+                }
+                SenderPolicy::Allow => {}
+                SenderPolicy::None => {
+                    if ctx.gatekeeper
+                        && !is_known_sender(conn, &ctx.user_id, &signals.from, &thread_id).await?
+                    {
+                        set_screened(conn, &ctx.user_id, &thread_id, true).await?;
+                    }
+                }
+            }
+        }
     }
-    Ok(())
+    Ok(blocked)
 }
 
 /// Stores the full raw message of an already known message: blobs, parsed body fields,
@@ -427,6 +501,8 @@ pub struct IngestSink {
     pub changed: usize,
     /// Messages removed so far.
     pub removed: usize,
+    /// Messages that arrived (live syncs only).
+    pub arrivals: Vec<Arrival>,
 }
 
 impl IngestSink {
@@ -436,6 +512,7 @@ impl IngestSink {
             ctx,
             changed: 0,
             removed: 0,
+            arrivals: Vec::new(),
         }
     }
 }
@@ -443,9 +520,12 @@ impl IngestSink {
 #[async_trait]
 impl DeltaSink for IngestSink {
     async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()> {
-        let (c, r) = apply_delta(&self.ctx, delta).await.map_err(store_err)?;
+        let (c, r, a) = apply_delta_with_arrivals(&self.ctx, delta)
+            .await
+            .map_err(store_err)?;
         self.changed += c;
         self.removed += r;
+        self.arrivals.extend(a);
         Ok(())
     }
 }

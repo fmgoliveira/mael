@@ -446,9 +446,9 @@ impl OpsEngine {
         Ok(())
     }
 
-    /// Follow-ups once a mail is out (reminders are added by `reminders.rs`).
-    async fn after_sent(&self, entry: &OutboxRecord, rec: &DraftRecord) {
-        let _ = (entry, rec);
+    /// Follow-ups once a mail is out.
+    async fn after_sent(&self, entry: &OutboxRecord, _rec: &DraftRecord) {
+        self.reminder_for_sent(entry).await;
     }
 }
 
@@ -479,6 +479,10 @@ impl OpsEngine {
     pub fn register_jobs(&self) {
         self.scheduler
             .register(SEND_JOB, Arc::new(SendJobs(self.clone())));
+        self.scheduler.register(
+            crate::reminders::REMINDER_JOB,
+            Arc::new(crate::reminders::ReminderJobs(self.clone())),
+        );
         self.scheduler.register(
             crate::snooze::UNSNOOZE_JOB,
             Arc::new(crate::snooze::UnsnoozeJobs(self.clone())),

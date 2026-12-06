@@ -8,6 +8,7 @@ use mael_store::mailboxes::{
     delete_mailbox, list_mailboxes, set_mailbox_cursor, upsert_mailbox, MailboxRecord,
 };
 use mael_store::messages::{count_missing_bodies, list_known_flags, list_missing_bodies};
+use mael_store::settings::get_value;
 use mael_store::{new_id, Store, StoreError};
 
 use async_trait::async_trait;
@@ -16,7 +17,9 @@ use mael_proto::MessageFlags;
 use crate::adapter::{
     KnownState, ProviderAdapter, ProviderError, ProviderResult, RemoteMailbox, SyncPolicy,
 };
-use crate::ingest::{clear_mailbox, refresh_mailbox_counts, store_body, IngestCtx, IngestSink};
+use crate::ingest::{
+    clear_mailbox, refresh_mailbox_counts, store_body, Arrival, IngestCtx, IngestSink,
+};
 use crate::roles::infer_role;
 
 /// A sync pass failed.
@@ -37,8 +40,10 @@ impl From<mael_store::sqlx::Error> for SyncError {
 }
 
 /// What one pass did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncReport {
+    /// Messages that arrived in this pass (mailboxes that were synced before).
+    pub arrivals: Vec<Arrival>,
     /// Messages inserted or changed.
     pub changed: usize,
     /// Messages removed.
@@ -90,12 +95,57 @@ pub async fn sync_mailbox(
     rm: &RemoteMailbox,
     lm: &MailboxRecord,
 ) -> Result<(usize, usize), SyncError> {
+    let (changed, removed, _) =
+        sync_mailbox_inner(adapter, store, blobs, account, policy, rm, lm, false).await?;
+    Ok((changed, removed))
+}
+
+/// Like [`sync_mailbox`] for the periodic pass: mail that is new since the last pass is
+/// reported as arrivals, for the rules, the Gatekeeper and the reminders.
+#[allow(clippy::too_many_arguments)]
+pub async fn sync_mailbox_live(
+    adapter: &mut dyn ProviderAdapter,
+    store: &Store,
+    blobs: &BlobStore,
+    account: &AccountRecord,
+    policy: &SyncPolicy,
+    rm: &RemoteMailbox,
+    lm: &MailboxRecord,
+) -> Result<(usize, usize, Vec<Arrival>), SyncError> {
+    sync_mailbox_inner(adapter, store, blobs, account, policy, rm, lm, true).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn sync_mailbox_inner(
+    adapter: &mut dyn ProviderAdapter,
+    store: &Store,
+    blobs: &BlobStore,
+    account: &AccountRecord,
+    policy: &SyncPolicy,
+    rm: &RemoteMailbox,
+    lm: &MailboxRecord,
+    live: bool,
+) -> Result<(usize, usize, Vec<Arrival>), SyncError> {
+    let gatekeeper = {
+        let mut conn = store.pool().acquire().await?;
+        get_value(
+            &mut conn,
+            &account.user_id,
+            &format!("gatekeeper.{}", account.id),
+        )
+        .await?
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    };
     let ctx = IngestCtx {
         store: store.clone(),
         blobs: blobs.clone(),
         user_id: account.user_id.clone(),
         account_id: account.id.clone(),
         mailbox_id: lm.id.clone(),
+        // Only a mailbox that was synced before has "new" mail; the first pass is history.
+        live: live && lm.cursor.is_some(),
+        gatekeeper,
     };
     let known = StoreKnown {
         store: store.clone(),
@@ -126,7 +176,7 @@ pub async fn sync_mailbox(
     )
     .await?;
     refresh_mailbox_counts(store, &lm.id).await?;
-    Ok((sink.changed, sink.removed))
+    Ok((sink.changed, sink.removed, sink.arrivals))
 }
 
 /// Syncs mailbox list, every mailbox, and a batch of bodies.
@@ -147,10 +197,11 @@ pub async fn sync_account(
         let Some(lm) = local.get(&rm.remote_id) else {
             continue;
         };
-        let (changed, removed) =
-            sync_mailbox(adapter, store, blobs, account, policy, rm, lm).await?;
+        let (changed, removed, arrivals) =
+            sync_mailbox_live(adapter, store, blobs, account, policy, rm, lm).await?;
         report.changed += changed;
         report.removed += removed;
+        report.arrivals.extend(arrivals);
     }
 
     // Background bodies, newest first.

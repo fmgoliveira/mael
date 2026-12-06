@@ -87,3 +87,94 @@ pub async fn threads_from_sender(
     .fetch_all(conn)
     .await?)
 }
+
+/// What the user decided about a sender in the Gatekeeper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SenderPolicy {
+    /// No decision.
+    None,
+    /// Accepted: mail goes to the inbox.
+    Allow,
+    /// Blocked: mail is moved out of the way.
+    Block,
+}
+
+/// The Gatekeeper decision for a sender.
+pub async fn sender_policy(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<SenderPolicy> {
+    let p: Option<String> = sqlx::query_scalar(
+        "SELECT policy FROM sender_policy WHERE user_id = ?1 AND email = ?2 AND deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .fetch_optional(conn)
+    .await?;
+    Ok(match p.as_deref() {
+        Some("allow") => SenderPolicy::Allow,
+        Some("block") => SenderPolicy::Block,
+        _ => SenderPolicy::None,
+    })
+}
+
+/// Records a Gatekeeper decision (keeps a category override the sender may also have).
+pub async fn set_sender_policy(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+    policy: SenderPolicy,
+) -> Result<()> {
+    let text = match policy {
+        SenderPolicy::None => "none",
+        SenderPolicy::Allow => "allow",
+        SenderPolicy::Block => "block",
+    };
+    sqlx::query(
+        "INSERT INTO sender_policy (user_id, email, policy) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id, email) DO UPDATE SET policy = excluded.policy, deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .bind(text)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether the user has dealt with this address before: it wrote to them in a conversation
+/// that was let in, they wrote to it, or it is a person from their address book. Conversations
+/// the Gatekeeper still holds back do not count, or a second mail would sneak past it.
+pub async fn is_known_sender(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+    except_thread: &str,
+) -> Result<bool> {
+    let email = email.to_ascii_lowercase();
+    let seen: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM message m JOIN thread t ON t.id = m.thread_id AND t.deleted = 0
+         WHERE m.user_id = ?1 AND m.deleted = 0 AND m.thread_id != ?3 AND t.screened = 0
+           AND (instr(lower(m.from_addrs), ?2) > 0 OR instr(lower(m.to_addrs), ?2) > 0
+                OR instr(lower(m.cc_addrs), ?2) > 0)
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(needle(&email))
+    .bind(except_thread)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if seen.is_some() {
+        return Ok(true);
+    }
+    let contact: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM contact WHERE user_id = ?1 AND lower(email) = ?2 AND deleted = 0
+           AND (sent_count > 0 OR source != 'history') LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(&email)
+    .fetch_optional(conn)
+    .await?;
+    Ok(contact.is_some())
+}
