@@ -59,6 +59,13 @@ function describe(op: Op): string {
   }
 }
 
+/** Accounts in the order the person set, so any update keeps the list steady. */
+function sortedAccounts(m: Map<string, Account>): Account[] {
+  return [...m.values()].sort(
+    (a, b) => a.position - b.position || (a.name < b.name ? -1 : 1) || (a.id < b.id ? -1 : 1),
+  );
+}
+
 /**
  * The reactive client state: what the server last told us (base), plus the ops the user did that
  * the server has not confirmed yet (overlay). Components read `view()` and friends; actions call `dispatch`.
@@ -82,6 +89,7 @@ class MailState {
   private accountMap = new Map<string, Account>();
   private identityMap = new Map<string, Identity>();
   private mailboxMap = new Map<string, Mailbox>();
+  private syncingOff: ReturnType<typeof setTimeout> | null = null;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = { threads: false, meta: false };
 
@@ -176,7 +184,7 @@ class MailState {
       onReset: () => this.resetMemory(),
       onAccountStatus: (id, s) => this.setAccountStatus(id, s),
       onRevoked: () => auth.endLocally(),
-      onSyncing: (s) => (this.syncing = s),
+      onSyncing: (s) => this.setSyncing(s),
       onOnline: (o) => {
         this.online = o;
         if (o) queue.retryNow();
@@ -325,7 +333,18 @@ class MailState {
     const a = this.accountMap.get(id);
     if (!a) return;
     this.accountMap.set(id, { ...a, status });
-    this.accounts = [...this.accountMap.values()];
+    this.accounts = sortedAccounts(this.accountMap);
+  }
+
+  /**
+   * "Syncing" turns on at once but stays on for a moment after the last round: while the server
+   * works, change notifications arrive back to back and the label would blink between the two states.
+   */
+  private setSyncing(on: boolean): void {
+    if (this.syncingOff) clearTimeout(this.syncingOff);
+    this.syncingOff = null;
+    if (on) this.syncing = true;
+    else this.syncingOff = setTimeout(() => (this.syncing = false), 1500);
   }
 
   /** Applies one `/changes` page to the in-memory copy. */
@@ -366,9 +385,7 @@ class MailState {
     if (this.commitTimer) clearTimeout(this.commitTimer);
     this.commitTimer = null;
     if (force || this.dirty.meta) {
-      this.accounts = [...this.accountMap.values()].sort(
-        (a, b) => a.position - b.position || (a.name < b.name ? -1 : 1),
-      );
+      this.accounts = sortedAccounts(this.accountMap);
       this.identities = [...this.identityMap.values()];
       this.mailboxes = [...this.mailboxMap.values()];
     }
