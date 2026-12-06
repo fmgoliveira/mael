@@ -1,0 +1,80 @@
+package app.mael.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
+import app.mael.AppContainer
+import app.mael.ui.composer.ComposerScreen
+import app.mael.ui.inbox.InboxScreen
+import app.mael.ui.login.LoginScreen
+import app.mael.ui.settings.SettingsScreen
+import app.mael.ui.theme.MaelTheme
+import app.mael.ui.thread.ThreadScreen
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+/** Root navigation: login → inbox → thread → composer, plus settings. */
+@Composable
+fun MaelNavHost(container: AppContainer) {
+    // Decide the first screen from the stored session before drawing anything.
+    val initial by produceState<Boolean?>(null) { value = container.auth.session.first() != null }
+    val signedIn = initial
+    if (signedIn == null) {
+        Box(Modifier.fillMaxSize().background(MaelTheme.colors.bg))
+        return
+    }
+    val nav = rememberNavController()
+    val signedInNow by remember { container.auth.session.map { it != null } }
+        .collectAsStateWithLifecycle(initialValue = signedIn)
+
+    // Signed out elsewhere (logout, refused refresh): go back to login and drop the back stack.
+    LaunchedEffect(signedInNow) {
+        if (!signedInNow && nav.currentDestination?.hasRoute(Routes.Login::class) == false) {
+            nav.navigate(Routes.Login) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
+    NavHost(navController = nav, startDestination = if (signedIn) Routes.Inbox else Routes.Login) {
+        composable<Routes.Login> {
+            LoginScreen(
+                container = container,
+                onSignedIn = { nav.navigate(Routes.Inbox) { popUpTo(Routes.Login) { inclusive = true } } },
+            )
+        }
+        composable<Routes.Inbox> {
+            InboxScreen(
+                container = container,
+                onOpenThread = { nav.navigate(Routes.Thread(it)) },
+                onCompose = { nav.navigate(Routes.Composer()) },
+                onSettings = { nav.navigate(Routes.Settings) },
+            )
+        }
+        composable<Routes.Thread> { entry ->
+            val route = entry.toRoute<Routes.Thread>()
+            ThreadScreen(
+                container = container,
+                threadId = route.threadId,
+                onBack = { nav.popBackStack() },
+                onCompose = { nav.navigate(it) },
+            )
+        }
+        composable<Routes.Composer> { entry ->
+            ComposerScreen(container = container, route = entry.toRoute(), onClose = { nav.popBackStack() })
+        }
+        composable<Routes.Settings> {
+            SettingsScreen(container = container, onBack = { nav.popBackStack() })
+        }
+    }
+}
