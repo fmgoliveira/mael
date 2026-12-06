@@ -240,6 +240,9 @@ test('on touch, pressing and holding an icon shows its tooltip and does not trig
   await page.locator('[data-thread-id]').first().click();
   const move = page.getByRole('button', { name: 'Move to folder' });
   await move.waitFor();
+  // The mouse stays where the row was clicked; keep it off the dock so only the touch shows a tip.
+  await page.mouse.move(2, 2);
+  await expect(page.getByRole('tooltip')).toBeHidden();
   const touch = (type: string) =>
     move.evaluate(
       (el, t) =>
