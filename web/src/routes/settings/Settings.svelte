@@ -81,7 +81,7 @@
 <style>
   .settings {
     display: flex;
-    height: 100dvh;
+    height: 100%;
   }
   nav {
     flex: none;

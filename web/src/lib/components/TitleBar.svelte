@@ -49,7 +49,7 @@
     top: 0;
     left: 0;
     right: 138px;
-    height: 24px;
+    height: var(--titlebar-h);
     z-index: 90;
   }
   .controls {
@@ -58,14 +58,14 @@
     right: 0;
     z-index: 91;
     display: flex;
-    height: 28px;
+    height: var(--titlebar-h);
   }
   button {
     display: grid;
     place-items: center;
     width: 46px;
-    height: 28px;
-    color: var(--ink-muted);
+    height: var(--titlebar-h);
+    color: var(--ink);
     transition:
       background-color var(--dur-instant) var(--ease-out),
       color var(--dur-instant) var(--ease-out);
