@@ -213,6 +213,8 @@
 
 <style>
   .card {
+    min-width: 0;
+    max-width: 100%;
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--ink) 3.5%, transparent);
     box-shadow: 0 0 0 1px var(--line);
@@ -223,6 +225,11 @@
   }
   .card.open {
     padding: 0 var(--space-5) var(--space-4);
+  }
+  @media (max-width: 719px) {
+    .card.open {
+      padding-inline: var(--space-3);
+    }
   }
   .head {
     display: flex;

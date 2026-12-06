@@ -247,4 +247,16 @@
     gap: var(--space-2);
     margin-top: var(--space-3);
   }
+  @media (max-width: 719px) {
+    .head {
+      flex-wrap: wrap;
+    }
+    .who {
+      flex: 1 1 100%;
+      flex-direction: column;
+    }
+    .nm {
+      width: 100%;
+    }
+  }
 </style>

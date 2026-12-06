@@ -140,13 +140,13 @@
 
   <div class="dock" role="toolbar" aria-label="Conversation actions">
     <button class="act" onclick={() => reply('reply')} title="Reply (R)">
-      <Icon name="reply" size={16} />Reply
+      <Icon name="reply" size={16} /><span class="lbl">Reply</span>
     </button>
     <button class="act" onclick={() => reply('reply_all')} title="Reply all (Shift+R)">
-      <Icon name="reply-all" size={16} />Reply all
+      <Icon name="reply-all" size={16} /><span class="lbl">Reply all</span>
     </button>
     <button class="act" onclick={() => reply('forward')} title="Forward (F)">
-      <Icon name="forward" size={16} />Forward
+      <Icon name="forward" size={16} /><span class="lbl">Forward</span>
     </button>
     <span class="sep" aria-hidden="true"></span>
     <button
@@ -229,6 +229,7 @@
     animation: m-rise var(--dur-fast) var(--ease-out);
   }
   .column {
+    min-width: 0;
     max-width: 760px;
     margin: 0 auto;
     /* The action dock floats over the bottom of the scroller; this keeps the last line above it. */
@@ -273,6 +274,8 @@
   }
   .messages {
     display: grid;
+    /* A wide message must not stretch the column past the screen. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
   .skeleton {
@@ -354,6 +357,31 @@
   @media (max-width: 719px) {
     .column {
       padding-inline: var(--space-4);
+      padding-bottom: calc(var(--space-8) + var(--space-12) * 2);
+    }
+    /* Thumb-sized buttons: the reply buttons keep only their icon and the row wraps onto a second line. */
+    .dock {
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-1);
+      overflow-x: visible;
+    }
+    .act {
+      height: 44px;
+    }
+    .act.ico {
+      width: 44px;
+    }
+    .lbl {
+      display: none;
+    }
+    .act:has(.lbl) {
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+    .sep {
+      display: none;
     }
   }
 </style>

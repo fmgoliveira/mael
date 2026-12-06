@@ -135,8 +135,6 @@
   @media (max-width: 719px) {
     .settings {
       flex-direction: column;
-      height: auto;
-      min-height: 100dvh;
     }
     nav {
       width: auto;
@@ -169,6 +167,8 @@
       padding: 0 10px;
     }
     main {
+      flex: 1;
+      min-height: 0;
       margin: 0;
       border-radius: 0;
     }

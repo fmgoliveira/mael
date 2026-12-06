@@ -315,6 +315,7 @@
     color: var(--danger);
   }
   .why {
+    overflow-wrap: anywhere;
     margin: var(--space-1) 0 0;
     font-size: 12px;
     color: var(--danger);
@@ -338,5 +339,23 @@
     box-shadow:
       0 0 0 2px var(--bg),
       0 0 0 4px var(--ink-muted);
+  }
+  @media (max-width: 719px) {
+    /* Grip, dot, name and the buttons share the first line; the colours get a line of their own. */
+    .s-row {
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+    }
+    .colors {
+      order: 10;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+    .colors button {
+      width: 22px;
+      height: 22px;
+    }
   }
 </style>
