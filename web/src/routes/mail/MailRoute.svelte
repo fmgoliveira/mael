@@ -87,7 +87,7 @@
     </aside>
   {/if}
 
-  <main class="panel" class:split>
+  <main class="panel">
     {#if split}
       <section class="list" aria-label="Messages">
         <ListPane {view} {threadId} {title} />

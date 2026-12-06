@@ -422,10 +422,6 @@
     padding: 0 var(--space-4) 0 var(--space-6);
     flex: none;
   }
-  /* Windows app: the window buttons sit in this row, so the row's own controls make room for them. */
-  :global(html[data-shell='desktop']) :global(.panel:not(.split)) .bar {
-    padding-right: calc(var(--space-4) + 112px);
-  }
   /* The search page's field sits in the middle of the pane, not stretched edge to edge. */
   .searchbox {
     flex: 1 1 auto;
