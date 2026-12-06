@@ -139,7 +139,22 @@ impl OpsEngine {
         };
         let mut results = Vec::with_capacity(ops.len());
         for env in ops {
+            let started = std::time::Instant::now();
             let outcome = self.execute_one(&mut session, user_id, &env).await;
+            // Operation names and reasons only, never mail content.
+            match &outcome {
+                OpOutcome::Failed { reason } => {
+                    tracing::warn!(op = env.id.as_str(), %reason, ms = started.elapsed().as_millis() as u64, "operation failed");
+                }
+                _ if started.elapsed().as_secs() >= 5 => {
+                    tracing::warn!(
+                        op = env.id.as_str(),
+                        ms = started.elapsed().as_millis() as u64,
+                        "operation was slow"
+                    );
+                }
+                _ => {}
+            }
             results.push(OpResult {
                 id: env.id,
                 outcome,
