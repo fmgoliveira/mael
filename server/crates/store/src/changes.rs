@@ -96,6 +96,18 @@ pub async fn changes_since(
                     upserts.messages.push(m.to_proto());
                 }
             }
+            ("outbox", true) => deletes.outbox.push(id),
+            ("outbox", false) => {
+                if let Some(x) = crate::outbox::scheduled_send_by_id(conn, &id).await? {
+                    upserts.outbox.push(x);
+                }
+            }
+            ("rule", true) => deletes.rules.push(id),
+            ("rule", false) => {
+                if let Some(x) = crate::rules::rule_by_id(conn, &id).await? {
+                    upserts.rules.push(x);
+                }
+            }
             ("signature", true) => deletes.signatures.push(id),
             ("template", true) => deletes.templates.push(id),
             ("view", true) => deletes.views.push(id),

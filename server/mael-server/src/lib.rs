@@ -112,6 +112,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         config.master_key.clone(),
         factory,
     );
+    ops.register_jobs();
     let index_dir = config.data_dir.join(INDEX_DIR);
     let search = mael_search::SearchIndex::open(&index_dir).map_err(|e| {
         anyhow::anyhow!(
@@ -151,6 +152,13 @@ pub async fn serve(
     let state = build_state(config).await?;
     state.supervisor.start_all().await?;
     state.indexer.clone().spawn();
+    match state.ops.recover_outbox().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(count = n, "queued mail without a job was scheduled again"),
+        Err(e) => tracing::warn!(error = %e, "could not check the outbox"),
+    }
+    // Catches up on everything that came due while the server was down, then keeps time.
+    let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();
     let app = api::router(state);
     axum::serve(
@@ -160,6 +168,7 @@ pub async fn serve(
     .with_graceful_shutdown(shutdown)
     .await?;
     supervisor.shutdown();
+    jobs.abort();
     tracing::info!("server stopped");
     Ok(())
 }

@@ -23,6 +23,8 @@ pub mod messages;
 mod migrate;
 pub mod oauth_state;
 pub mod oplog;
+pub mod outbox;
+pub mod rules;
 pub mod senders;
 pub mod settings;
 pub mod threads;

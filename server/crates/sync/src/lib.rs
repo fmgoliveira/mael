@@ -8,6 +8,7 @@ pub mod fake;
 pub mod identity;
 pub mod ingest;
 pub mod ops;
+pub mod outbox;
 pub mod profile;
 pub mod roles;
 pub mod supervisor;
