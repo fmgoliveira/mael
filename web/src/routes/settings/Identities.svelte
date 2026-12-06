@@ -85,8 +85,10 @@
               }}
               onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
-            <span class="sub">{i.email}</span>
-            <span class="sub">{accountName(i.account_id)}</span>
+            <div class="line">
+              <span class="sub">{i.email}</span>
+              <span class="sub">{accountName(i.account_id)}</span>
+            </div>
           </div>
           {#if i.is_default}
             <span class="badge">Default</span>
@@ -189,14 +191,22 @@
   }
   .who {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .line {
     display: flex;
     flex-wrap: wrap;
     gap: 0 var(--space-2);
-    align-items: baseline;
   }
   .nm {
     min-width: 0;
-    width: 180px;
+    width: 260px;
+    max-width: 100%;
+    /* The padding and border are pulled back out so the text lines up with the rows below. */
+    margin-left: calc(-1 * (var(--space-2) + 1px));
     padding: 2px var(--space-2);
     border: 1px solid transparent;
     border-radius: var(--radius-md);
@@ -253,10 +263,9 @@
     }
     .who {
       flex: 1 1 100%;
-      flex-direction: column;
     }
     .nm {
-      width: 100%;
+      width: calc(100% + var(--space-2) + 1px);
     }
   }
 </style>
