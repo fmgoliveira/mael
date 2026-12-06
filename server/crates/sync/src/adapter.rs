@@ -191,6 +191,13 @@ pub enum ProviderOp {
         /// Message id.
         remote_id: String,
     },
+    /// Create a mailbox (a label, a folder) and report its remote id in
+    /// [`ApplyOutcome::new_remote_id`]. Used once per account for the snooze mailbox.
+    CreateMailbox {
+        /// Display name, [`SNOOZED_MAILBOX`] for the snooze mailbox. Providers without nesting
+        /// use [`SNOOZED_MAILBOX_FLAT`] instead.
+        name: String,
+    },
     /// Store a new message (drafts, sent copies).
     Append {
         /// Destination mailbox.
@@ -203,6 +210,12 @@ pub enum ProviderOp {
         draft: bool,
     },
 }
+
+/// Name of the mailbox snoozed mail waits in (a nested label on Gmail).
+pub const SNOOZED_MAILBOX: &str = "Mael/Snoozed";
+
+/// The same mailbox where names cannot nest (Graph and IMAP folders).
+pub const SNOOZED_MAILBOX_FLAT: &str = "Mael Snoozed";
 
 /// Result of [`ProviderAdapter::apply`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -400,6 +400,22 @@ impl ProviderAdapter for ImapAdapter {
                 self.expunge(uid).await?;
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::CreateMailbox { name } => {
+                let sess = self.sess().await?;
+                match sess.create(name).await {
+                    Ok(()) => {}
+                    // Already there (made by an earlier attempt or by hand): fine.
+                    Err(ImapError::No(m)) if m.to_ascii_uppercase().contains("EXIST") => {}
+                    Err(ImapError::No(m)) => return Err(ProviderError::Rejected(m)),
+                    Err(e) => return Err(self.fail(e)),
+                }
+                // Some servers only list subscribed folders.
+                let sess = self.sess().await?;
+                let _ = sess.subscribe(name).await;
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(name.clone()),
+                })
+            }
             ProviderOp::Append {
                 mailbox,
                 raw,
