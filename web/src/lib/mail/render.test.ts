@@ -121,6 +121,23 @@ describe('plain mail', () => {
   });
 });
 
+describe('a message with its own dark theme', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eee', dark: true };
+  const body =
+    '<table><tr><td style="background:#fff;color:#000" class="a">x</td></tr></table>' +
+    '<style data-mael-dark>.a{background: #111 !important}</style>';
+  it('uses it in the dark theme', () => {
+    const r = renderHtml(body, { allowImages: false, origin, theme: dark });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('.a{background: #111 !important}');
+  });
+  it('ignores it in the light theme and keeps the white card', () => {
+    const r = renderHtml(body, { allowImages: false, origin });
+    expect(r.native).toBe(false);
+    expect(r.srcdoc).not.toContain('#111');
+  });
+});
+
 describe('renderText', () => {
   it('escapes markup and links URLs', () => {
     const r = renderText('<b>x</b> see https://example.com/a?b=1', { origin });

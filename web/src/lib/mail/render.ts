@@ -189,15 +189,19 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer nofollow');
   }
-  const native = isPlainHtml(doc);
+  // The message's own dark theme (the server keeps only its dark rules, cleaned) is used when the app is dark.
+  const darkCss = doc.querySelector('style[data-mael-dark]')?.textContent ?? '';
+  for (const st of doc.querySelectorAll('style')) st.remove();
+  const theme = o.theme ?? LIGHT_READER;
+  const ownDark = !!darkCss && theme.dark;
+  const native = ownDark || isPlainHtml(doc);
   if (native) {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
   const hasQuote = foldQuote(doc);
-  const theme = o.theme ?? LIGHT_READER;
   return {
-    srcdoc: wrap(doc.body.innerHTML, o.origin, theme, native),
+    srcdoc: wrap(doc.body.innerHTML, o.origin, theme, native, ownDark ? darkCss : ''),
     blockedImages: blocked,
     hasQuote,
     native,
@@ -252,11 +256,17 @@ export function readerCsp(origin: string): string {
   return `default-src 'none'; img-src data: ${origin}/api/v1/img; style-src 'unsafe-inline'; font-src data:`;
 }
 
-function wrap(bodyHtml: string, origin: string, theme: ReaderTheme, native: boolean): string {
+function wrap(
+  bodyHtml: string,
+  origin: string,
+  theme: ReaderTheme,
+  native: boolean,
+  extraCss = '',
+): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(readerCsp(origin))}">` +
     `<meta name="referrer" content="no-referrer"><base target="_blank">` +
-    `<style>${baseCss(theme, native)}</style></head><body>${bodyHtml}</body></html>`
+    `<style>${baseCss(theme, native)}${extraCss}</style></head><body>${bodyHtml}</body></html>`
   );
 }

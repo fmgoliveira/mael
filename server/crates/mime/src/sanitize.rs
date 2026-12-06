@@ -272,7 +272,136 @@ pub fn sanitize_html(html: &str, opts: &SanitizeOptions<'_>) -> String {
         });
     let cleaned = builder.clean(html).to_string();
     // Remote images: keep the URL but make the browser unable to fetch it.
-    defuse_remote_src(&cleaned)
+    let mut out = defuse_remote_src(&cleaned);
+    // Newsletters that ship their own dark theme keep it: only the dark rules, cleaned like inline styles.
+    if let Some(css) = dark_css(html) {
+        out.push_str("<style data-mael-dark>");
+        out.push_str(&css);
+        out.push_str("</style>");
+    }
+    out
+}
+
+/// Largest dark-theme style sheet kept.
+const MAX_DARK_CSS: usize = 20_000;
+
+fn strip_css_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(i) = rest.find("/*") {
+        out.push_str(&rest[..i]);
+        rest = match rest[i + 2..].find("*/") {
+            Some(j) => &rest[i + 2 + j + 2..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Index of the `}` that closes a block whose `{` was just consumed (`s` starts after it).
+fn block_end(s: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn safe_selector(sel: &str) -> bool {
+    let sel = sel.trim();
+    !sel.is_empty()
+        && sel.len() < 300
+        && sel.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    ' ' | '.'
+                        | '#'
+                        | ','
+                        | '>'
+                        | '+'
+                        | '~'
+                        | '*'
+                        | ':'
+                        | '-'
+                        | '_'
+                        | '['
+                        | ']'
+                        | '='
+                        | '"'
+                        | '\''
+                        | '('
+                        | ')'
+                        | '^'
+                        | '$'
+                        | '|'
+                )
+        })
+}
+
+/// The `@media (prefers-color-scheme: dark)` rules of the message's style sheets. Selectors are
+/// restricted to a plain character set and declarations go through [`clean_style`], so nothing in
+/// the result can load a resource or leave the message box. The `<style>` elements themselves are
+/// never kept.
+fn dark_css(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<style") {
+        let start = at + i;
+        let Some(gt) = lower[start..].find('>') else {
+            break;
+        };
+        let body_start = start + gt + 1;
+        let Some(end) = lower[body_start..].find("</style") else {
+            break;
+        };
+        let css = strip_css_comments(&html[body_start..body_start + end]);
+        at = body_start + end;
+        let mut rest = css.as_str();
+        while let Some(m) = rest.find("@media") {
+            let after = &rest[m + 6..];
+            let Some(brace) = after.find('{') else { break };
+            let cond = after[..brace].to_ascii_lowercase();
+            let inner = &after[brace + 1..];
+            let Some(close) = block_end(inner) else { break };
+            rest = &inner[close + 1..];
+            if !(cond.contains("prefers-color-scheme") && cond.contains("dark"))
+                || cond.contains("not ")
+            {
+                continue;
+            }
+            let mut rules = &inner[..close];
+            while let Some(open) = rules.find('{') {
+                let sel = &rules[..open];
+                let Some(c) = rules[open + 1..].find('}') else {
+                    break;
+                };
+                let decls = &rules[open + 1..open + 1 + c];
+                rules = &rules[open + 1 + c + 1..];
+                let sel = sel.trim();
+                if safe_selector(sel) {
+                    if let Some(d) = clean_style(decls) {
+                        out.push_str(&format!("{sel}{{{d}}}"));
+                    }
+                }
+                if out.len() > MAX_DARK_CSS {
+                    return None;
+                }
+            }
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// Renames `src="http..."` to `data-mael-src="http..."` inside tags only. ammonia escapes `<` in
@@ -303,6 +432,36 @@ mod tests {
 
     fn s(html: &str) -> String {
         sanitize_html(html, &SanitizeOptions { message_id: "m1" })
+    }
+
+    #[test]
+    fn a_dark_theme_of_the_message_is_kept_but_cleaned() {
+        let out = s(r#"<html><head><style>
+            .a { color: red }
+            @media (prefers-color-scheme: dark) {
+              body { background: #111 !important; color: #eee !important }
+              .a { background: url(https://e.com/x.png); color: #fff !important }
+              .b { position: fixed; top: 0 }
+              .c{} }
+            </style><script>1</script></head><body><p class="a">x</p></body></html>"#);
+        assert!(out.contains("<style data-mael-dark>"), "{out}");
+        assert!(
+            out.contains("body{background: #111 !important; color: #eee !important}"),
+            "{out}"
+        );
+        assert!(out.contains(".a{color: #fff !important}"), "{out}");
+        assert!(
+            !out.contains("url(") && !out.contains("fixed") && !out.contains("color: red"),
+            "{out}"
+        );
+        assert!(!out.contains("<script"), "{out}");
+    }
+
+    #[test]
+    fn selectors_cannot_break_out_of_the_style_element() {
+        let out = s("<style>@media (prefers-color-scheme: dark){ </style><script>x</script>{color:red} }</style><p>x</p>");
+        assert!(!out.contains("<script"), "{out}");
+        assert!(!out.contains("</style><"), "{out}");
     }
 
     #[test]

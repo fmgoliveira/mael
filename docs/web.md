@@ -51,3 +51,7 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 ## Checks
 
 `npm run lint && npm run check && npm test && npm run build` (CI job `check`), and `npm run e2e` (Playwright against an in-browser mock of the API, CI job `e2e`). Locally, point `PW_CHROMIUM` at an installed Chromium to skip `npx playwright install`.
+
+### Mail that has its own dark theme
+
+The server keeps the `@media (prefers-color-scheme: dark)` rules of a message's style sheets (selectors limited to a plain character set, declarations cleaned like inline styles, 20 KB at most) in a trailing `<style data-mael-dark>`. In a dark app theme the reader applies them and draws the message on the app background; in a light theme they are dropped. Mail without such rules keeps the white card (or the app colours when it has no styling at all). Bodies stored before this change get the rules the next time they are fetched.
