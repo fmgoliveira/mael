@@ -146,7 +146,7 @@
           run: () => ui.openPicker('label', ids),
         },
         { separator: true },
-        { label: `Delete${n}`, icon: 'trash', shortcut: '#', run: () => void actions.trash(ids) },
+        { label: `Delete${n}`, icon: 'trash', shortcut: 'Del', run: () => void actions.trash(ids) },
       ],
     };
   }

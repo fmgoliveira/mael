@@ -203,7 +203,7 @@
     <button
       class="act ico danger"
       aria-label="Delete"
-      title="Delete (#)"
+      title="Delete (Del)"
       onclick={() => actions.trash([threadId])}
     >
       <Icon name="trash" size={16} />

@@ -135,7 +135,7 @@ export const commands: Command[] = [
     group: 'Actions',
     icon: 'trash',
     needsThread: true,
-    keys: { default: ['#', 'Delete'], gmail: ['#'] },
+    keys: { default: ['Delete', '#'], gmail: ['#'] },
     run: () => actions.trash(),
   },
   {
