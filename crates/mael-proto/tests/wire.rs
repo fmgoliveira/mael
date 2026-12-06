@@ -93,10 +93,16 @@ fn all_ops() -> Vec<Op> {
         Op::Send {
             draft_id: DraftId::new("d1"),
             send_at: Some(Timestamp(1_800_000_000_000)),
+            remind_after_days: Some(3),
+        },
+        Op::Remind {
+            thread_ids: threads(),
+            after_days: None,
         },
         Op::Send {
             draft_id: DraftId::new("d1"),
             send_at: None,
+            remind_after_days: None,
         },
         Op::CancelSend {
             draft_id: DraftId::new("d1"),
@@ -109,6 +115,7 @@ fn all_ops() -> Vec<Op> {
         },
         Op::Unsubscribe {
             thread_id: ThreadId::new("t1"),
+            mark_done: true,
         },
         Op::SetSetting {
             key: "density".into(),
@@ -132,6 +139,7 @@ fn all_ops() -> Vec<Op> {
             | Op::Unsnooze { .. }
             | Op::SaveDraft { .. }
             | Op::Send { .. }
+            | Op::Remind { .. }
             | Op::CancelSend { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
@@ -234,6 +242,12 @@ fn changes_response_snapshot() {
                 labels: vec![MailboxId::new("inbox")],
                 has_attachments: true,
                 message_count: 3,
+                sort_date: Timestamp(1_796_000_000_000),
+                snoozed_until: None,
+                reminder_at: None,
+                wake_reason: None,
+                screened: false,
+                muted: false,
             }],
             ..Upserts::default()
         },
@@ -247,7 +261,7 @@ fn changes_response_snapshot() {
         "has_more": false,
         "upserts": {
             "accounts": [], "identities": [], "mailboxes": [], "messages": [], "settings": [],
-            "signatures": [], "templates": [], "views": [],
+            "signatures": [], "templates": [], "views": [], "outbox": [], "rules": [],
             "threads": [{
                 "id": "t1",
                 "account_id": "a1",
@@ -260,11 +274,17 @@ fn changes_response_snapshot() {
                 "category": "people",
                 "labels": ["inbox"],
                 "has_attachments": true,
-                "message_count": 3
+                "message_count": 3,
+                "sort_date": 1_796_000_000_000_i64,
+                "snoozed_until": null,
+                "reminder_at": null,
+                "wake_reason": null,
+                "screened": false,
+                "muted": false
             }]
         },
         "deletes": {"accounts": [], "identities": [], "mailboxes": [], "threads": [], "messages": ["m9"],
-            "signatures": [], "templates": [], "views": []}
+            "signatures": [], "templates": [], "views": [], "outbox": [], "rules": []}
     });
     assert_eq!(serde_json::to_value(&response).unwrap(), expected);
     round_trip(&response);

@@ -199,6 +199,36 @@ pub struct ThreadSummary {
     pub has_attachments: bool,
     /// Number of messages in the thread.
     pub message_count: u32,
+    /// Where the thread sorts in lists: the later of `last_date` and the moment it came back
+    /// from a snooze or a follow-up reminder. Lists are ordered by it, newest first.
+    #[serde(default)]
+    pub sort_date: Timestamp,
+    /// When a snoozed thread returns; present only while it is snoozed.
+    #[serde(default)]
+    pub snoozed_until: Option<Timestamp>,
+    /// When the follow-up reminder fires, if one is waiting for a reply.
+    #[serde(default)]
+    pub reminder_at: Option<Timestamp>,
+    /// Why the thread came back to the top (shown as a chip until it is read).
+    #[serde(default)]
+    pub wake_reason: Option<WakeReason>,
+    /// Held in "New senders" by the Gatekeeper; not shown in the inbox.
+    #[serde(default)]
+    pub screened: bool,
+    /// Notifications are muted for this thread (by a rule).
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// Why a thread returned to the top of the inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WakeReason {
+    /// Its snooze ended (or a reply arrived while snoozed).
+    Snooze,
+    /// Nobody answered a mail you asked to follow up on.
+    Reminder,
 }
 
 /// Parsed headers of a message.

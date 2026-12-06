@@ -114,7 +114,19 @@ draft_id: DraftId,
 /**
  * Schedule for later; `null` sends after the undo window.
  */
-send_at: Timestamp | null, } | { "op": "cancel_send", 
+send_at: Timestamp | null, 
+/**
+ * Remind me when nobody answered after this many days.
+ */
+remind_after_days: number | null, } | { "op": "remind", 
+/**
+ * Threads (conversations whose newest message is yours).
+ */
+thread_ids: Array<ThreadId>, 
+/**
+ * Days to wait, 1 to 60.
+ */
+after_days: number | null, } | { "op": "cancel_send", 
 /**
  * Draft whose send is cancelled.
  */
@@ -130,7 +142,11 @@ email: string, } | { "op": "unsubscribe",
 /**
  * Thread containing the list mail.
  */
-thread_id: ThreadId, } | { "op": "set_setting", 
+thread_id: ThreadId, 
+/**
+ * Also mark every thread from the same sender Done.
+ */
+mark_done: boolean, } | { "op": "set_setting", 
 /**
  * Setting key.
  */

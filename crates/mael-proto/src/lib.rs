@@ -12,6 +12,7 @@ mod ids;
 mod library;
 mod mail;
 mod ops;
+mod productivity;
 mod read;
 mod sync;
 
@@ -20,5 +21,6 @@ pub use ids::*;
 pub use library::*;
 pub use mail::*;
 pub use ops::*;
+pub use productivity::*;
 pub use read::*;
 pub use sync::*;
