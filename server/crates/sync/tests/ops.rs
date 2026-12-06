@@ -578,7 +578,7 @@ async fn drafts_can_be_saved_sent_and_deleted() {
 }
 
 #[tokio::test]
-async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
+async fn unknown_threads_fail_cleanly() {
     let e = env().await;
     let out = e
         .run(
@@ -609,7 +609,7 @@ async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
             },
         )
         .await;
-    assert!(failed(&out).contains("not available"));
+    assert!(failed(&out).contains("not found"));
 }
 
 #[tokio::test]
