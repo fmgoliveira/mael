@@ -34,6 +34,15 @@ test('the sidebar collapses to icons, remembers it, and shows a tooltip', async 
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect.poll(async () => (await nav.boundingBox())?.width).toBeLessThanOrEqual(64);
   await page.screenshot({ path: 'test-results/shell-collapsed.png' });
+  // Every icon button in the rail is centred on the same line.
+  const centre = async (name: string) => {
+    const b = await page.getByRole('button', { name, exact: true }).first().boundingBox();
+    return b!.x + b!.width / 2;
+  };
+  const compose = await centre('Compose');
+  for (const name of ['Search', 'Pinned', 'Sent']) {
+    expect(Math.abs((await centre(name)) - compose), name).toBeLessThan(1);
+  }
   await page.getByRole('button', { name: 'Pinned' }).hover();
   await expect(page.getByRole('tooltip')).toHaveText('Pinned');
   await page.reload();

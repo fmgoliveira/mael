@@ -9,6 +9,7 @@
   import { installKeys } from './lib/keys/engine';
   import Toast from './lib/components/Toast.svelte';
   import Tooltips from './lib/components/Tooltips.svelte';
+  import TitleBar from './lib/components/TitleBar.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { isDesktop } from './lib/platform';
   import { desktop } from './lib/platform/desktop.svelte';
@@ -80,6 +81,7 @@
     {/await}
   {/if}
 {/if}
+{#if isDesktop()}<TitleBar />{/if}
 {#if isDesktop() && !desktop.popout}<UpdateBanner />{/if}
 <Toast />
 <Tooltips />

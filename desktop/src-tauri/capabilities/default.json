@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The Mael UI: events and its own commands. No file system, shell or HTTP access from the page.",
   "windows": ["main", "popout-*"],
-  "permissions": ["core:event:default"]
+  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
 }

@@ -100,10 +100,18 @@ a {
   background: var(--accent-soft);
 }
 
-/* Thin, quiet scrollbars. */
+/* Scrollbars are thin and invisible until something scrolls (scrollbars.ts marks it for a moment). */
 * {
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+[data-scrolling] {
   scrollbar-color: var(--line-strong) transparent;
+}
+@media (hover: none) {
+  * {
+    scrollbar-color: var(--line-strong) transparent;
+  }
 }
 
 .m-kbd {

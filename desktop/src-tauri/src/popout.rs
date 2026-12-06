@@ -45,6 +45,7 @@ pub async fn open_popout(
         .title(title)
         .inner_size(w, h)
         .min_inner_size(420.0, 420.0)
+        .decorations(false)
         .disable_drag_drop_handler()
         .build()
         .map_err(|e| e.to_string())?;
@@ -57,6 +58,34 @@ pub fn close_window(window: WebviewWindow) {
     if window.label() != "main" {
         let _ = window.close();
     }
+}
+
+/// Minimises the window that asked (the page draws its own title bar).
+#[tauri::command]
+pub fn window_minimize(window: WebviewWindow) {
+    let _ = window.minimize();
+}
+
+/// Maximises or restores the window that asked.
+#[tauri::command]
+pub fn window_toggle_maximize(window: WebviewWindow) {
+    let _ = if window.is_maximized().unwrap_or(false) {
+        window.unmaximize()
+    } else {
+        window.maximize()
+    };
+}
+
+/// Closes the window that asked. The main window follows the close-to-tray setting.
+#[tauri::command]
+pub fn window_close(window: WebviewWindow) {
+    let _ = window.close();
+}
+
+/// Whether the window that asked is maximised.
+#[tauri::command]
+pub fn window_is_maximized(window: WebviewWindow) -> bool {
+    window.is_maximized().unwrap_or(false)
 }
 
 /// Shows the main window (a toast's Reply button).
