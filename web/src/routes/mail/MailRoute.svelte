@@ -242,6 +242,9 @@
     padding: 0;
     position: fixed;
     inset: 0;
+    /* A button does not stretch to its insets; without a size only a strip at the top caught taps. */
+    width: 100%;
+    height: 100%;
     background: var(--scrim);
     animation: m-fade var(--dur-fast) var(--ease-out);
     z-index: 20;

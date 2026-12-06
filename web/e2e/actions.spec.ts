@@ -214,3 +214,18 @@ test('buttons with a title get the app tooltip, with the key as a hint', async (
   await page.mouse.move(5, 5);
   await expect(tip).toBeHidden();
 });
+
+test('tapping outside the Move to picker closes it without opening what is underneath', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().hover();
+  await page.keyboard.press('v');
+  await page.getByRole('dialog', { name: 'Move to' }).waitFor();
+  await page.mouse.click(195, 760);
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+  await expect(page).toHaveURL(/all_inboxes$/);
+});

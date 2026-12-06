@@ -69,6 +69,9 @@
   .scrim {
     position: fixed;
     inset: 0;
+    /* A button does not stretch to its insets; without a size only a strip at the top caught taps. */
+    width: 100%;
+    height: 100%;
     border: 0;
     padding: 0;
     background: var(--scrim);
