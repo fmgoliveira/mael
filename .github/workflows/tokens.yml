@@ -8,6 +8,9 @@ on:
       - "web/src/styles/tokens.css"
       - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
       - "android/app/src/main/res/values*/mael_colors.xml"
+      - "android/app/src/main/java/app/mael/ui/components/MaelIcons.kt"
+      - "web/src/lib/components/icons.ts"
+      - "web/src/lib/brand.ts"
       - ".github/workflows/tokens.yml"
   pull_request:
     paths:
@@ -15,6 +18,9 @@ on:
       - "web/src/styles/tokens.css"
       - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
       - "android/app/src/main/res/values*/mael_colors.xml"
+      - "android/app/src/main/java/app/mael/ui/components/MaelIcons.kt"
+      - "web/src/lib/components/icons.ts"
+      - "web/src/lib/brand.ts"
       - ".github/workflows/tokens.yml"
 
 permissions:

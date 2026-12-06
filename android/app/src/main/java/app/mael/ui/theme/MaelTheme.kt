@@ -16,6 +16,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
 import app.mael.R
 
 /**
@@ -28,6 +35,11 @@ data class MaelColors(
     val bg: Color,
     val bgSidebar: Color,
     val bgCanvas: Color,
+    /** The floating main panel: slightly see-through so the canvas glow shows. */
+    val bgPanel: Color,
+    /** Corner glows of the canvas gradient (top left, bottom right). */
+    val glowA: Color,
+    val glowB: Color,
     val bgRaised: Color,
     val bgHover: Color,
     val bgSelected: Color,
@@ -55,13 +67,26 @@ data class MaelColors(
     /** `label-<hue>-ink`, same order as [labelBg]. */
     val labelInk: List<Color>,
 ) {
+    /** Neutral fills derived from `ink` like the web's `--hover-fill` (6%) and `--active-fill` (10%). */
+    val hoverFill: Color get() = ink.copy(alpha = 0.06f)
+    val activeFill: Color get() = ink.copy(alpha = 0.10f)
+
+    /** Soft cards (settings cards, message cards): `ink` at 3.5%. */
+    val softFill: Color get() = ink.copy(alpha = 0.035f)
+
+    /** `shadow-sm`, `shadow-pop`, `shadow-window` of this theme. */
+    val shadowSm: List<MaelShadowLayer> get() = if (isDark) MaelShadowLayersDark.shadowSm else MaelShadowLayersLight.shadowSm
+    val shadowPop: List<MaelShadowLayer> get() = if (isDark) MaelShadowLayersDark.shadowPop else MaelShadowLayersLight.shadowPop
+    val shadowWindow: List<MaelShadowLayer> get() = if (isDark) MaelShadowLayersDark.shadowWindow else MaelShadowLayersLight.shadowWindow
+
     /** Colour of an account by its position (0-based), wrapping after twelve. */
     fun account(index: Int): Color = accounts[Math.floorMod(index, accounts.size)]
 }
 
 private val LightColors = with(MaelColorsLight) {
     MaelColors(
-        isDark = false, bg = bg, bgSidebar = bgSidebar, bgCanvas = bgCanvas, bgRaised = bgRaised,
+        isDark = false, bg = bg, bgSidebar = bgSidebar, bgCanvas = bgCanvas, bgPanel = bgPanel,
+        glowA = glowA, glowB = glowB, bgRaised = bgRaised,
         bgHover = bgHover, bgSelected = bgSelected, bgInset = bgInset, line = line, lineStrong = lineStrong,
         ink = ink, inkMuted = inkMuted, inkSubtle = inkSubtle, accent = accent, onAccent = onAccent,
         accentSoft = accentSoft, accentInk = accentInk, snooze = snooze, snoozeSoft = snoozeSoft,
@@ -83,7 +108,8 @@ private val LightColors = with(MaelColorsLight) {
 
 private val DarkColors = with(MaelColorsDark) {
     MaelColors(
-        isDark = true, bg = bg, bgSidebar = bgSidebar, bgCanvas = bgCanvas, bgRaised = bgRaised,
+        isDark = true, bg = bg, bgSidebar = bgSidebar, bgCanvas = bgCanvas, bgPanel = bgPanel,
+        glowA = glowA, glowB = glowB, bgRaised = bgRaised,
         bgHover = bgHover, bgSelected = bgSelected, bgInset = bgInset, line = line, lineStrong = lineStrong,
         ink = ink, inkMuted = inkMuted, inkSubtle = inkSubtle, accent = accent, onAccent = onAccent,
         accentSoft = accentSoft, accentInk = accentInk, snooze = snooze, snoozeSoft = snoozeSoft,
@@ -146,20 +172,31 @@ private fun MaelColors.toScheme(): ColorScheme {
     )
 }
 
-/** Bricolage Grotesque for `display` and `title`; the rest uses the platform sans (Roboto). */
-val DisplayFamily = FontFamily(Font(R.font.bricolage_grotesque))
+/** Bricolage Grotesque for `display`, `title` and page titles (the web's `--font-display`). */
+val DisplayFamily = FontFamily(
+    Font(R.font.bricolage_grotesque, FontWeight.Normal),
+    Font(R.font.bricolage_grotesque, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.bricolage_grotesque, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
+
+/** UI text (the web's `--font-sans`). */
+val SansFamily: FontFamily = FontFamily.Default
 
 /** Mael type styles with the theme's font families applied. */
 @Immutable
 data class MaelTypography(
     val display: TextStyle = MaelType.display.copy(fontFamily = DisplayFamily),
     val title: TextStyle = MaelType.title.copy(fontFamily = DisplayFamily),
-    val heading: TextStyle = MaelType.heading,
-    val body: TextStyle = MaelType.body,
-    val bodyStrong: TextStyle = MaelType.bodyStrong,
-    val reading: TextStyle = MaelType.reading,
-    val label: TextStyle = MaelType.label,
-    val caption: TextStyle = MaelType.caption,
+    val heading: TextStyle = MaelType.heading.copy(fontFamily = SansFamily),
+    val body: TextStyle = MaelType.body.copy(fontFamily = SansFamily),
+    val bodyStrong: TextStyle = MaelType.bodyStrong.copy(fontFamily = SansFamily),
+    val reading: TextStyle = MaelType.reading.copy(fontFamily = SansFamily),
+    val label: TextStyle = MaelType.label.copy(fontFamily = SansFamily),
+    val caption: TextStyle = MaelType.caption.copy(fontFamily = SansFamily),
+    /** Settings and page titles (web `.s-title`: display family, 24/32, 650, -0.02em). */
+    val pageTitle: TextStyle = MaelType.display.copy(fontFamily = DisplayFamily, fontSize = 24.sp, lineHeight = 32.sp),
+    /** Small uppercase section label (web `.s-label`: 12/16, 600, 0.06em). */
+    val sectionLabel: TextStyle = MaelType.caption.copy(fontFamily = SansFamily, fontWeight = FontWeight(600), letterSpacing = 0.06.em),
     val code: TextStyle = MaelType.code.copy(fontFamily = FontFamily.Monospace),
 )
 
@@ -189,7 +226,11 @@ private val MaelShapes = Shapes(
     extraLarge = RoundedCornerShape(MaelRadius.radiusLg),
 )
 
+/** Theme choice of this device (web: Settings › Appearance › Theme). */
+enum class ThemeMode { System, Light, Dark }
+
 private val LocalMaelColors = staticCompositionLocalOf { LightColors }
+private val LocalReducedMotion = staticCompositionLocalOf { false }
 private val LocalMaelTypography = staticCompositionLocalOf { MaelTypography() }
 
 /**
@@ -199,7 +240,16 @@ private val LocalMaelTypography = staticCompositionLocalOf { MaelTypography() }
 fun MaelTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val colors = if (darkTheme) DarkColors else LightColors
     val type = MaelTypography()
-    CompositionLocalProvider(LocalMaelColors provides colors, LocalMaelTypography provides type) {
+    val context = LocalContext.current
+    // Android's "Remove animations" (animator scale 0) is the platform's reduced-motion setting.
+    val reduced = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    CompositionLocalProvider(
+        LocalMaelColors provides colors,
+        LocalMaelTypography provides type,
+        LocalReducedMotion provides reduced,
+    ) {
         MaterialTheme(
             colorScheme = colors.toScheme(),
             typography = type.toMaterial(),
@@ -215,4 +265,16 @@ object MaelTheme {
         @Composable get() = LocalMaelColors.current
     val type: MaelTypography
         @Composable get() = LocalMaelTypography.current
+
+    /** True when the person turned animations off: replace movement with a short fade. */
+    val reducedMotion: Boolean
+        @Composable get() = LocalReducedMotion.current
+}
+
+/** Whether the app is dark for [mode], given the system setting. */
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.System -> isSystemInDarkTheme()
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
 }

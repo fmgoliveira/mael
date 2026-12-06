@@ -109,10 +109,10 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { vm.close(onClose) }) { Icon(MaelIcons.Close, contentDescription = "Close and keep draft") }
+                    IconButton(onClick = { vm.close(onClose) }) { Icon(MaelIcons.X, contentDescription = "Close and keep draft") }
                 },
                 actions = {
-                    IconButton(onClick = { pick.launch("*/*") }) { Icon(MaelIcons.Attach, contentDescription = "Attach files") }
+                    IconButton(onClick = { pick.launch("*/*") }) { Icon(MaelIcons.Paperclip, contentDescription = "Attach files") }
                     IconButton(onClick = { vm.send(null, onClose) }, enabled = !state.sending && !state.loading) {
                         Icon(MaelIcons.Send, contentDescription = "Send", tint = colors.accentInk)
                     }
@@ -121,12 +121,12 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.bgRaised) {
                             DropdownMenuItem(
                                 text = { Text("Send later", style = MaelTheme.type.body) },
-                                leadingIcon = { Icon(MaelIcons.Snooze, null) },
+                                leadingIcon = { Icon(MaelIcons.Clock, null) },
                                 onClick = { more = false; scheduling = true },
                             )
                             DropdownMenuItem(
                                 text = { Text("Discard draft", style = MaelTheme.type.body, color = colors.danger) },
-                                leadingIcon = { Icon(MaelIcons.Delete, null, tint = colors.danger) },
+                                leadingIcon = { Icon(MaelIcons.Trash, null, tint = colors.danger) },
                                 onClick = { more = false; vm.discard(onClose) },
                             )
                         }
@@ -274,7 +274,7 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
                     .padding(start = MaelSpacing.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(MaelIcons.Attach, null, tint = colors.inkMuted, modifier = Modifier.size(MaelSpacing.space4))
+                Icon(MaelIcons.Paperclip, null, tint = colors.inkMuted, modifier = Modifier.size(MaelSpacing.space4))
                 Text(
                     "${a.filename} · ${formatBytes(a.size)}",
                     style = MaelTheme.type.caption,
@@ -283,7 +283,7 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
                     modifier = Modifier.padding(horizontal = MaelSpacing.space1),
                 )
                 IconButton(onClick = { onRemove(a.id) }) {
-                    Icon(MaelIcons.Close, contentDescription = "Remove ${a.filename}", tint = colors.inkSubtle)
+                    Icon(MaelIcons.X, contentDescription = "Remove ${a.filename}", tint = colors.inkSubtle)
                 }
             }
         }
@@ -299,8 +299,8 @@ private val TOOLS = listOf(
     Tool(MaelIcons.Bold, "Bold", EditorCommand.Bold, "bold"),
     Tool(MaelIcons.Italic, "Italic", EditorCommand.Italic, "italic"),
     Tool(MaelIcons.Underline, "Underline", EditorCommand.Underline, "underline"),
-    Tool(MaelIcons.ListBullet, "Bulleted list", EditorCommand.BulletList, "bulletList"),
-    Tool(MaelIcons.ListNumber, "Numbered list", EditorCommand.OrderedList, "orderedList"),
+    Tool(MaelIcons.List, "Bulleted list", EditorCommand.BulletList, "bulletList"),
+    Tool(MaelIcons.ListOrdered, "Numbered list", EditorCommand.OrderedList, "orderedList"),
     Tool(MaelIcons.Quote, "Quote", EditorCommand.Blockquote, "blockquote"),
     Tool(MaelIcons.Link, "Link", EditorCommand.Link, "link"),
 )

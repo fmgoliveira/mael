@@ -82,7 +82,7 @@ fun MessageRow(
             Box(Modifier.padding(top = MaelSpacing.space1)) {
                 if (selected) {
                     Box(Modifier.size(MaelSize.sizeControl).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(MaelIcons.Done, contentDescription = null, tint = colors.onAccent)
+                        Icon(MaelIcons.Check, contentDescription = null, tint = colors.onAccent)
                     }
                 } else {
                     Avatar(thread.participants.firstOrNull { it.email.lowercase() !in own } ?: thread.participants.firstOrNull())
@@ -146,7 +146,7 @@ private fun RowMeta(thread: ThreadSummary, time: String) {
     val colors = MaelTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
         if (thread.pinned) Icon(MaelIcons.Pin, contentDescription = "Pinned", tint = colors.accentInk, modifier = Modifier.size(MaelSpacing.space4))
-        if (thread.hasAttachments) Icon(MaelIcons.Attach, contentDescription = "Has attachments", tint = colors.inkSubtle, modifier = Modifier.size(MaelSpacing.space4))
+        if (thread.hasAttachments) Icon(MaelIcons.Paperclip, contentDescription = "Has attachments", tint = colors.inkSubtle, modifier = Modifier.size(MaelSpacing.space4))
         if (thread.messageCount > 1) {
             Text(
                 thread.messageCount.toString(),

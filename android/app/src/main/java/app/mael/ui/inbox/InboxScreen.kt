@@ -121,7 +121,7 @@ fun InboxScreen(
                     containerColor = colors.accent,
                     contentColor = colors.onAccent,
                     shape = RoundedCornerShape(MaelRadius.radiusPill),
-                ) { Icon(MaelIcons.Compose, contentDescription = "Compose") }
+                ) { Icon(MaelIcons.Pencil, contentDescription = "Compose") }
             }
         },
         snackbarHost = {
@@ -278,8 +278,8 @@ private fun StackRow(s: Entry.Stack, onClick: () -> Unit, modifier: Modifier) {
 }
 
 private fun groupIcon(g: Group) = when (g) {
-    Group.Invitations -> MaelIcons.Snooze
-    Group.Notifications -> MaelIcons.Read
+    Group.Invitations -> MaelIcons.Clock
+    Group.Notifications -> MaelIcons.MailOpen
     Group.Newsletters -> MaelIcons.Quote
     Group.Pinned -> MaelIcons.Pin
     Group.People -> MaelIcons.Reply
@@ -315,7 +315,7 @@ private fun InboxTopBar(state: InboxState, offline: Boolean, onView: (String) ->
             }
         },
         actions = {
-            IconButton(onClick = onSettings) { Icon(MaelIcons.Settings, contentDescription = "Settings", tint = colors.inkSubtle) }
+            IconButton(onClick = onSettings) { Icon(MaelIcons.Sliders, contentDescription = "Settings", tint = colors.inkSubtle) }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bgSidebar),
     )
@@ -327,13 +327,13 @@ private fun SelectionBar(count: Int, onClose: () -> Unit, onAction: (SwipeAction
     val colors = MaelTheme.colors
     TopAppBar(
         title = { Text("$count selected", style = MaelTheme.type.heading) },
-        navigationIcon = { IconButton(onClick = onClose) { Icon(MaelIcons.Close, contentDescription = "Clear selection") } },
+        navigationIcon = { IconButton(onClick = onClose) { Icon(MaelIcons.X, contentDescription = "Clear selection") } },
         actions = {
-            IconButton(onClick = { onAction(SwipeAction.Done) }) { Icon(MaelIcons.Done, contentDescription = "Mark as done", tint = colors.done) }
-            IconButton(onClick = { onAction(SwipeAction.Snooze) }) { Icon(MaelIcons.Snooze, contentDescription = "Snooze", tint = colors.snooze) }
+            IconButton(onClick = { onAction(SwipeAction.Done) }) { Icon(MaelIcons.Check, contentDescription = "Mark as done", tint = colors.done) }
+            IconButton(onClick = { onAction(SwipeAction.Snooze) }) { Icon(MaelIcons.Clock, contentDescription = "Snooze", tint = colors.snooze) }
             IconButton(onClick = { onAction(SwipeAction.Pin) }) { Icon(MaelIcons.Pin, contentDescription = "Pin", tint = colors.accentInk) }
-            IconButton(onClick = { onAction(SwipeAction.MarkRead) }) { Icon(MaelIcons.Read, contentDescription = "Mark read or unread", tint = colors.inkSubtle) }
-            IconButton(onClick = { onAction(SwipeAction.Delete) }) { Icon(MaelIcons.Delete, contentDescription = "Delete", tint = colors.danger) }
+            IconButton(onClick = { onAction(SwipeAction.MarkRead) }) { Icon(MaelIcons.MailOpen, contentDescription = "Mark read or unread", tint = colors.inkSubtle) }
+            IconButton(onClick = { onAction(SwipeAction.Delete) }) { Icon(MaelIcons.Trash, contentDescription = "Delete", tint = colors.danger) }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bgSelected),
     )

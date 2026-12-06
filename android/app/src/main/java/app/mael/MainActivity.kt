@@ -14,6 +14,16 @@ import androidx.lifecycle.lifecycleScope
 import app.mael.ui.nav.MaelNavHost
 import app.mael.ui.nav.routeFor
 import app.mael.ui.theme.MaelTheme
+import app.mael.ui.theme.ThemeMode
+import app.mael.ui.theme.isDark
+import app.mael.ui.components.Canvas
+import android.graphics.Color
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -28,8 +38,18 @@ class MainActivity : ComponentActivity() {
         val container = (application as MaelApp).container
         if (savedInstanceState == null) links.value = routeFor(intent, packageName)
         setContent {
-            MaelTheme {
-                MaelNavHost(container, links)
+            val prefs by container.prefs.prefs.collectAsStateWithLifecycle(initialValue = null)
+            val mode = prefs?.theme ?: ThemeMode.System
+            val dark = mode.isDark()
+            // Status and navigation bar icons follow the app's theme, not only the system's.
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            MaelTheme(darkTheme = dark) {
+                Canvas(Modifier.fillMaxSize()) {
+                    MaelNavHost(container, links)
+                }
             }
         }
         // Push is on (the build has a Firebase project): ask to notify once signed in.

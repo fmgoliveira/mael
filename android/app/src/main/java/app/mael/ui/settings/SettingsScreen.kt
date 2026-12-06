@@ -41,7 +41,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Settings", style = MaelTheme.type.title) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(MaelIcons.Back, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(MaelIcons.ChevronLeft, contentDescription = "Back") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bgSidebar),
             )

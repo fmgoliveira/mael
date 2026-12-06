@@ -89,7 +89,7 @@ fun ThreadScreen(
         topBar = {
             TopAppBar(
                 title = {},
-                navigationIcon = { IconButton(onClick = onBack) { Icon(MaelIcons.Back, contentDescription = "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(MaelIcons.ChevronLeft, contentDescription = "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bg),
             )
         },
@@ -218,7 +218,7 @@ private fun MessageCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (message.hasAttachments && !open) Icon(MaelIcons.Attach, contentDescription = "Has attachments", tint = colors.inkSubtle)
+            if (message.hasAttachments && !open) Icon(MaelIcons.Paperclip, contentDescription = "Has attachments", tint = colors.inkSubtle)
             Text(
                 if (open) fullTime(message.headers.date) else listTime(message.headers.date),
                 style = MaelTheme.type.caption,
@@ -295,7 +295,7 @@ private fun ReadyBody(
                         .padding(MaelSpacing.space2),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(MaelIcons.Attach, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(MaelSpacing.space4))
+                    Icon(MaelIcons.Paperclip, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(MaelSpacing.space4))
                     Text(
                         a.filename ?: "Attachment",
                         style = MaelTheme.type.label,
@@ -339,8 +339,8 @@ private fun ActionsBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BarAction(MaelIcons.Done, "Done", onDone)
-            BarAction(MaelIcons.Snooze, "Snooze", onSnooze)
+            BarAction(MaelIcons.Check, "Done", onDone)
+            BarAction(MaelIcons.Clock, "Snooze", onSnooze)
             BarAction(MaelIcons.Pin, if (pinned) "Unpin" else "Pin", onPin, active = pinned)
             BarAction(MaelIcons.Reply, "Reply", onReply)
             BarAction(MaelIcons.ReplyAll, "Reply all", onReplyAll)
@@ -350,12 +350,12 @@ private fun ActionsBar(
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.bgRaised) {
                     DropdownMenuItem(
                         text = { Text("Mark as unread", style = MaelTheme.type.body) },
-                        leadingIcon = { Icon(MaelIcons.Unread, null) },
+                        leadingIcon = { Icon(MaelIcons.Mail, null) },
                         onClick = { more = false; onMarkUnread() },
                     )
                     DropdownMenuItem(
                         text = { Text("Delete", style = MaelTheme.type.body, color = colors.danger) },
-                        leadingIcon = { Icon(MaelIcons.Delete, null, tint = colors.danger) },
+                        leadingIcon = { Icon(MaelIcons.Trash, null, tint = colors.danger) },
                         onClick = { more = false; onDelete() },
                     )
                 }

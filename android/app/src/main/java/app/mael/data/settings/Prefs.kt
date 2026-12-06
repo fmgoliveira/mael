@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.mael.ui.inbox.SwipeAction
+import app.mael.ui.theme.ThemeMode
 import app.mael.ui.inbox.SwipeConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,7 @@ enum class Density { Compact, Cozy, Comfortable }
 
 /** Preferences of this device only. */
 data class DevicePrefs(
+    val theme: ThemeMode = ThemeMode.System,
     val density: Density = Density.Comfortable,
     val swipe: SwipeConfig = SwipeConfig(),
 )
@@ -28,6 +30,7 @@ class PrefsRepository(context: Context) {
     val prefs: Flow<DevicePrefs> = store.data.map { p ->
         val d = DevicePrefs()
         DevicePrefs(
+            theme = p[THEME]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: d.theme,
             density = p[DENSITY]?.let { v -> Density.entries.firstOrNull { it.name == v } } ?: d.density,
             swipe = SwipeConfig(
                 rightShort = p.action(RIGHT_SHORT) ?: d.swipe.rightShort,
@@ -36,6 +39,10 @@ class PrefsRepository(context: Context) {
                 leftLong = p.action(LEFT_LONG) ?: d.swipe.leftLong,
             ),
         )
+    }
+
+    suspend fun setTheme(mode: ThemeMode) {
+        store.edit { it[THEME] = mode.name }
     }
 
     suspend fun setDensity(density: Density) {
@@ -55,6 +62,7 @@ class PrefsRepository(context: Context) {
         this[key]?.let { v -> SwipeAction.entries.firstOrNull { it.name == v } }
 
     private companion object {
+        val THEME = stringPreferencesKey("theme")
         val DENSITY = stringPreferencesKey("density")
         val RIGHT_SHORT = stringPreferencesKey("swipe.right_short")
         val RIGHT_LONG = stringPreferencesKey("swipe.right_long")

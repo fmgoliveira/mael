@@ -8,9 +8,11 @@
 //   web/src/styles/tokens.css
 //   android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt
 //   android/app/src/main/res/values/mael_colors.xml (+ values-night): window colours before Compose draws
+//   android/app/src/main/java/app/mael/ui/components/MaelIcons.kt: the web icon set and logo (icons.mjs)
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBrand, loadIcons, renderIconsKotlin } from './icons.mjs';
 
 const HEADER = 'Generated from design/tokens.json — do not edit';
 
@@ -19,6 +21,13 @@ export const OUTPUTS = {
   kotlin: 'android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt',
   androidColors: 'android/app/src/main/res/values/mael_colors.xml',
   androidColorsNight: 'android/app/src/main/res/values-night/mael_colors.xml',
+  icons: 'android/app/src/main/java/app/mael/ui/components/MaelIcons.kt',
+};
+
+/** Web sources the Android icons are generated from. */
+export const ICON_SOURCES = {
+  icons: 'web/src/lib/components/icons.ts',
+  brand: 'web/src/lib/brand.ts',
 };
 
 /** "bg-sidebar" -> "bgSidebar", "account-1" -> "account1". */
@@ -99,6 +108,17 @@ function kotlinColors(tokens, theme) {
   return rows.join('\n');
 }
 
+/** "0 0 0 1px #0000000D, 0 8px 24px #00000014" -> layers (x, y, blur, spread in px; #RRGGBBAA colour). */
+export function shadowLayers(value) {
+  return value.split(',').map((part) => {
+    const bits = part.trim().split(/\s+/);
+    const color = bits.pop();
+    if (!/^#[0-9a-fA-F]{6,8}$/.test(color) || bits.length < 2 || bits.length > 4) throw new Error(`Unsupported shadow ${value}`);
+    const [x, y, blur = '0', spread = '0'] = bits.map((b) => String(px(b)));
+    return { x, y, blur, spread, color };
+  });
+}
+
 function bezier(value) {
   const m = /cubic-bezier\(([^)]+)\)/.exec(value);
   if (!m) throw new Error(`Unsupported easing ${value}`);
@@ -116,6 +136,7 @@ export function renderKotlin(tokens) {
     'import androidx.compose.ui.graphics.Color',
     'import androidx.compose.ui.text.TextStyle',
     'import androidx.compose.ui.text.font.FontWeight',
+    'import androidx.compose.ui.unit.Dp',
     'import androidx.compose.ui.unit.dp',
     'import androidx.compose.ui.unit.em',
     'import androidx.compose.ui.unit.sp',
@@ -130,6 +151,22 @@ export function renderKotlin(tokens) {
     const name = theme[0].toUpperCase() + theme.slice(1);
     L.push(`object MaelShadows${name} {`);
     for (const t of tokens.shadow.tokens) L.push(`    const val ${camel(t.name)} = "${t.value[theme]}"`);
+    L.push('}', '');
+  }
+  L.push(
+    '/** One layer of a CSS box-shadow: offset, blur and spread in dp. */',
+    'data class MaelShadowLayer(val x: Dp, val y: Dp, val blur: Dp, val spread: Dp, val color: Color)',
+    '',
+  );
+  for (const theme of ['light', 'dark']) {
+    const name = theme[0].toUpperCase() + theme.slice(1);
+    L.push(`/** Shadow tokens as layers, ${theme} theme (drawn with Modifier.dropShadow, first layer on top). */`, `object MaelShadowLayers${name} {`);
+    for (const t of tokens.shadow.tokens) {
+      const layers = shadowLayers(t.value[theme]).map(
+        (l) => `MaelShadowLayer(${l.x}.dp, ${l.y}.dp, ${l.blur}.dp, ${l.spread}.dp, Color(${argb(l.color)}))`,
+      );
+      L.push(`    val ${camel(t.name)} = listOf(${layers.join(', ')})`);
+    }
     L.push('}', '');
   }
   L.push('/** Font family stacks (CSS strings); the theme maps them to bundled fonts. */', 'object MaelFontFamilies {');
@@ -194,6 +231,9 @@ function main(argv) {
   const root = resolve(here, '..');
   const tokens = JSON.parse(readFileSync(join(here, 'tokens.json'), 'utf8'));
   const files = generate(tokens);
+  const icons = loadIcons(readFileSync(join(root, ICON_SOURCES.icons), 'utf8'));
+  const brand = loadBrand(readFileSync(join(root, ICON_SOURCES.brand), 'utf8'));
+  files[OUTPUTS.icons] = renderIconsKotlin(icons, brand);
   const check = argv.includes('--check');
   const stale = [];
   for (const [rel, content] of Object.entries(files)) {
