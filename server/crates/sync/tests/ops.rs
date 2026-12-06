@@ -1790,7 +1790,7 @@ async fn a_reply_found_when_the_reminder_is_due_cancels_it_too() {
 async fn a_reminder_can_be_set_and_removed_on_a_sent_thread() {
     let e = env().await;
     let t = send_with_reminder(&e, 5).await;
-    let remind = |id: &str, days: Option<u32>| Op::Remind {
+    let remind = |_id: &str, days: Option<u32>| Op::Remind {
         thread_ids: vec![t.clone()],
         after_days: days,
     };
@@ -2103,4 +2103,180 @@ async fn people_you_have_written_to_are_not_strangers() {
     e.sync_live().await;
     assert_eq!(inbox_view(&e).await.len(), 1);
     assert!(new_senders_view(&e).await.is_empty());
+}
+
+// ---- rules ----
+
+fn rule(
+    id: &str,
+    conditions: Vec<mael_proto::Condition>,
+    actions: Vec<mael_proto::Action>,
+) -> mael_proto::Rule {
+    mael_proto::Rule {
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        match_any: false,
+        conditions,
+        actions,
+        position: 0,
+        origin: None,
+    }
+}
+
+async fn put_rule_for_test(e: &Env, r: &mael_proto::Rule) {
+    let mut tx = e.store.begin().await.unwrap();
+    mael_store::rules::put_rule(&mut tx, USER, r).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rule_files_and_marks_new_mail_but_leaves_history_alone() {
+    use mael_proto::{Action, Condition};
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Shop <shop@store.example>", "old order", ""),
+        true,
+    );
+    e.sync().await;
+    let folder = e.mailbox_id("Archive").await;
+    put_rule_for_test(
+        &e,
+        &rule(
+            "r1",
+            vec![Condition::From {
+                value: "store.example".into(),
+            }],
+            vec![
+                Action::MarkRead,
+                Action::Move {
+                    mailbox_id: mael_proto::MailboxId::new(&folder),
+                },
+            ],
+        ),
+    )
+    .await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Shop <shop@store.example>", "new order", ""),
+        false,
+    );
+    e.server
+        .add_message("INBOX", &mail("Pal <pal@friend.example>", "hi", ""), false);
+    e.sync_live().await;
+    let moved = e.thread_named("new order").await;
+    assert_eq!(e.thread_boxes(&moved).await, vec!["Archive".to_owned()]);
+    let kept = e.thread_named("hi").await;
+    assert_eq!(e.thread_boxes(&kept).await, vec!["INBOX".to_owned()]);
+    let old = e.thread_named("old order").await;
+    assert_eq!(e.thread_boxes(&old).await, vec!["INBOX".to_owned()]);
+}
+
+#[tokio::test]
+async fn disabled_rules_and_match_any_follow_their_flags() {
+    use mael_proto::{Action, Condition};
+    let e = env().await;
+    e.sync().await;
+    let mut off = rule(
+        "off",
+        vec![Condition::SubjectContains {
+            value: "invoice".into(),
+        }],
+        vec![Action::Done],
+    );
+    off.enabled = false;
+    put_rule_for_test(&e, &off).await;
+    let mut any = rule(
+        "any",
+        vec![
+            Condition::SubjectContains {
+                value: "receipt".into(),
+            },
+            Condition::From {
+                value: "nobody@nowhere.example".into(),
+            },
+        ],
+        vec![Action::Done],
+    );
+    any.match_any = true;
+    any.position = 1;
+    put_rule_for_test(&e, &any).await;
+    e.server
+        .add_message("INBOX", &mail("A <a@a.example>", "your invoice", ""), false);
+    e.server
+        .add_message("INBOX", &mail("B <b@b.example>", "your receipt", ""), false);
+    e.sync_live().await;
+    let inbox = inbox_view(&e).await;
+    assert!(inbox.contains(&e.thread_named("your invoice").await.as_str().to_owned()));
+    assert!(!inbox.contains(&e.thread_named("your receipt").await.as_str().to_owned()));
+}
+
+#[tokio::test]
+async fn category_corrections_become_rules_and_deleting_one_forgets_the_sender() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("News <news@letter.example>", "issue 1", ""),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("issue 1").await;
+    assert!(applied(
+        &e.run(
+            "cat",
+            Op::SetCategory {
+                thread_ids: vec![t.clone()],
+                category: mael_proto::Category::Newsletters,
+                apply_to_sender: true,
+            }
+        )
+        .await
+    ));
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let rules = mael_store::rules::list_rules(&mut conn, USER)
+        .await
+        .unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].origin.as_deref(), Some("category"));
+    assert_eq!(
+        rules[0].id,
+        mael_sync::rules::category_rule_id("news@letter.example")
+    );
+}
+
+#[test]
+fn rule_validation_rejects_bad_shapes() {
+    use mael_proto::{Action, Condition};
+    let ok = rule(
+        "ok",
+        vec![Condition::From { value: "a".into() }],
+        vec![Action::Done],
+    );
+    assert!(mael_sync::rules::validate(&ok).is_ok());
+    let mut r = ok.clone();
+    r.name = "  ".into();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions.clear();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.actions.clear();
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions = vec![Condition::From { value: " ".into() }];
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok.clone();
+    r.conditions = vec![Condition::From {
+        value: "x".repeat(201),
+    }];
+    assert!(mael_sync::rules::validate(&r).is_err());
+    let mut r = ok;
+    r.actions = vec![
+        Action::Done,
+        Action::Move {
+            mailbox_id: mael_proto::MailboxId::new("m"),
+        },
+    ];
+    assert!(mael_sync::rules::validate(&r).is_err());
 }

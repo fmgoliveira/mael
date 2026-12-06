@@ -46,6 +46,20 @@ pub async fn set_category_override(
     Ok(())
 }
 
+/// Forgets the category the user chose for a sender.
+pub async fn clear_category_override(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<()> {
+    sqlx::query("UPDATE sender_policy SET category = NULL WHERE user_id = ?1 AND email = ?2")
+        .bind(user_id)
+        .bind(email.to_ascii_lowercase())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Whether the user ever sent mail (to or cc) to this address, judged by their Sent mailboxes.
 pub async fn has_written_to(
     conn: &mut SqliteConnection,

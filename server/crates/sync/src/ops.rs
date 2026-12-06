@@ -470,7 +470,7 @@ impl OpsEngine {
 
     /// Moves threads to a category. With `apply_to_sender`, remembers the choice for the sender
     /// of each thread's first message and moves that sender's other recent threads as well.
-    async fn set_category(
+    pub(crate) async fn set_category(
         &self,
         user_id: &str,
         thread_ids: &[mael_proto::ThreadId],
@@ -502,6 +502,8 @@ impl OpsEngine {
                 set_category_override(&mut tx, user_id, &sender, category)
                     .await
                     .map_err(db)?;
+                self.put_category_rule(&mut tx, user_id, &sender, category)
+                    .await?;
                 targets.extend(
                     threads_from_sender(&mut tx, user_id, &sender, SENDER_RECENT_THREADS)
                         .await
@@ -819,7 +821,7 @@ impl OpsEngine {
 
     /// Adds and removes labels. Labels are mailboxes of the same account: providers with real
     /// labels (Gmail) tag the message, folder providers keep a copy per label.
-    async fn label(
+    pub(crate) async fn label(
         &self,
         s: &mut Session<'_>,
         user_id: &str,

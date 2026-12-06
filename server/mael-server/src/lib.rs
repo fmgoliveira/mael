@@ -153,6 +153,9 @@ pub async fn serve(
     let state = build_state(config).await?;
     state.supervisor.start_all().await?;
     state.indexer.clone().spawn();
+    if let Err(e) = state.ops.backfill_category_rules().await {
+        tracing::warn!(error = %e, "could not create rules for remembered categories");
+    }
     match state.ops.recover_outbox().await {
         Ok(0) => {}
         Ok(n) => tracing::info!(count = n, "queued mail without a job was scheduled again"),
