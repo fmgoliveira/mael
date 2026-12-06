@@ -63,6 +63,49 @@
     glide = false;
   }
 
+  // Touch: press and hold an icon to read its tooltip. The tap that ends the press is swallowed.
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  let startX = 0;
+  let startY = 0;
+
+  function press(e: PointerEvent) {
+    if (e.pointerType !== 'touch') return hide();
+    hide();
+    const el = find(e.target);
+    if (!el) return;
+    adopt(el);
+    if (!el.dataset.tip) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    hold = setTimeout(() => {
+      held = true;
+      target = el;
+      void show(el);
+    }, 450);
+  }
+  function move(e: PointerEvent) {
+    if (hold && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+      clearTimeout(hold);
+      hold = undefined;
+    }
+  }
+  function release() {
+    clearTimeout(hold);
+    hold = undefined;
+    if (held) {
+      setTimeout(hide, 1400);
+      // The click that ends the press arrives at once; a press that ended elsewhere must not eat a later tap.
+      setTimeout(() => (held = false), 600);
+    }
+  }
+  function swallow(e: Event) {
+    if (!held) return;
+    held = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   function enter(e: Event, byKeyboard: boolean) {
     const el = find(e.target);
     if (el === target) return;
@@ -82,7 +125,12 @@
   onpointerover={(e) => e.pointerType !== 'touch' && enter(e, false)}
   onfocusin={(e) => find(e.target)?.matches(':focus-visible') && enter(e, true)}
   onfocusout={hide}
-  onpointerdown={hide}
+  onpointerdown={press}
+  onpointermove={move}
+  onpointerup={release}
+  onpointercancel={release}
+  onclickcapture={swallow}
+  oncontextmenu={(e) => held && e.preventDefault()}
   onkeydown={(e) => e.key !== 'Shift' && hide()}
   onscrollcapture={hide}
   onblur={hide}

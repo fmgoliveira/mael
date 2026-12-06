@@ -229,3 +229,28 @@ test('tapping outside the Move to picker closes it without opening what is under
   await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
   await expect(page).toHaveURL(/all_inboxes$/);
 });
+
+test('on touch, pressing and holding an icon shows its tooltip and does not trigger it', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().click();
+  const move = page.getByRole('button', { name: 'Move to folder' });
+  await move.waitFor();
+  const touch = (type: string) =>
+    move.evaluate(
+      (el, t) =>
+        el.dispatchEvent(
+          new PointerEvent(t, { pointerType: 'touch', bubbles: true, cancelable: true }),
+        ),
+      type,
+    );
+  await touch('pointerdown');
+  await expect(page.getByRole('tooltip')).toContainText('Move to');
+  await touch('pointerup');
+  await move.evaluate((el) => (el as HTMLElement).click());
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+});
