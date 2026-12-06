@@ -366,6 +366,15 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         }
     }
 
+    private var sharedAttached = false
+
+    /** Uploads the files another app shared into this message, once (the screen may be recreated). */
+    fun attachShared(resolver: ContentResolver) {
+        if (sharedAttached || route.attachments.isEmpty()) return
+        sharedAttached = true
+        attach(resolver, route.attachments.map(Uri::parse))
+    }
+
     fun removeAttachment(id: String) {
         _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == id }) }
         changed()

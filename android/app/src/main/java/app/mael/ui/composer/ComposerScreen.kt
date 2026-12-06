@@ -87,6 +87,7 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
     }
 
     LaunchedEffect(colors.isDark) { vm.setDark(colors.isDark) }
+    LaunchedEffect(vm) { vm.attachShared(context.contentResolver) }
     LaunchedEffect(vm) { vm.notices.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(state.problem) { state.problem?.let { snackbar.showSnackbar(it) } }
     BackHandler { vm.close(onClose) }

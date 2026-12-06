@@ -12,7 +12,8 @@ object Routes {
 
     /**
      * Composer; [mode] is `new`, `reply`, `reply_all` or `forward` (with [threadId] and [messageId]), or
-     * `draft` with [draftId]. A new message may come prefilled (a share or a mailto: link).
+     * `draft` with [draftId]. A new message may come prefilled (a share or a mailto: link); [attachments]
+     * are `content:` URIs another app shared, uploaded when the composer opens.
      */
     @Serializable
     data class Composer(
@@ -25,6 +26,7 @@ object Routes {
         val bcc: String? = null,
         val subject: String? = null,
         val body: String? = null,
+        val attachments: List<String> = emptyList(),
     )
 
     @Serializable data object Settings

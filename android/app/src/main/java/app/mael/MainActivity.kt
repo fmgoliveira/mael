@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as MaelApp).container
-        if (savedInstanceState == null) links.value = routeFor(intent)
+        if (savedInstanceState == null) links.value = routeFor(intent, packageName)
         setContent {
             MaelTheme {
                 MaelNavHost(container, links)
@@ -47,6 +47,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        routeFor(intent)?.let { links.value = it }
+        routeFor(intent, packageName)?.let { links.value = it }
     }
 }
