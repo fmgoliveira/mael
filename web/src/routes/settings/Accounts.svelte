@@ -163,18 +163,14 @@
           </button>
           <span class="dot" style:background="var(--account-{a.color})" aria-hidden="true"></span>
           <div class="meta">
-            <span class="namewrap">
-              <input
-                class="name"
-                value={a.name}
-                placeholder="Label"
-                aria-label="Label of {a.email}"
-                title="Label: only you see it. Sent mail uses the name under Addresses."
-                onblur={(e) => rename(a, e)}
-                onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              />
-              <Icon name="pencil" size={13} />
-            </span>
+            <input
+              class="name"
+              value={a.name}
+              aria-label="Label of {a.email}"
+              title="Label: only you see it. Sent mail uses the name under Addresses."
+              onblur={(e) => rename(a, e)}
+              onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
             <div class="sub">
               {a.email}
               <span class="st" class:bad={st.tone === 'bad'} class:ok={st.tone === 'ok'}>
@@ -285,23 +281,12 @@
     flex: 1;
     min-width: 0;
   }
-  .namewrap {
-    position: relative;
-    display: block;
-    color: var(--ink-subtle);
-  }
-  .namewrap :global(svg) {
-    position: absolute;
-    right: var(--space-2);
-    top: 50%;
-    transform: translateY(-50%);
-    pointer-events: none;
-  }
   .name {
     width: 100%;
-    height: 28px;
-    padding: 0 var(--space-6) 0 var(--space-2);
-    border: 1px solid var(--line);
+    height: 26px;
+    padding: 0 var(--space-1);
+    margin-left: calc(var(--space-1) * -1);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     background: transparent;
     font-weight: 500;
