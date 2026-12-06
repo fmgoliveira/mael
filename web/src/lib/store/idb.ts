@@ -2,6 +2,7 @@ import type { ChangesResponse } from '../proto/ChangesResponse';
 import type { Draft } from '../proto/Draft';
 import type { Message } from '../proto/Message';
 import type { ThreadSummary } from '../proto/ThreadSummary';
+import { isDesktop, serverBase } from '../platform';
 import type { QueuedOp, Snapshot, Store } from './types';
 
 const DB_VERSION = 1;
@@ -195,6 +196,15 @@ export class IdbStore implements Store {
 
 /** Opens IndexedDB, or a memory store when the browser refuses (private mode, no storage). */
 export async function openStore(name?: string): Promise<Store> {
+  if (isDesktop()) {
+    // The Windows app keeps its cache in SQLite on the Rust side; fall back to IndexedDB if that fails.
+    try {
+      const { TauriStore } = await import('./tauri');
+      return await TauriStore.open(serverBase() || 'default');
+    } catch {
+      /* fall through */
+    }
+  }
   try {
     return await IdbStore.open(name);
   } catch {

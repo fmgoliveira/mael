@@ -1,8 +1,10 @@
-name: Release image
+name: Release
 
-# Publishes the server image for a finished release (a `v*` tag), and only then.
-# Pull requests and main only build it (docker.yml). Uses the Docker CLI and the built-in token:
-# no extra actions.
+# A finished release (a `v*` tag), and only then:
+#  - publishes the server image to GHCR (pull requests and main only build it, see docker.yml);
+#  - builds the Windows app, signs the update artifacts and publishes them to GitHub Releases
+#    together with `latest.json`, which installed apps poll to update themselves.
+# Uses the Docker CLI, the `gh` CLI and the built-in token: no extra actions.
 
 on:
   push:
@@ -29,3 +31,70 @@ jobs:
           docker build -f deploy/Dockerfile --build-arg PROFILE=release -t "$image:$TAG" -t "$image:latest" .
           docker push "$image:$TAG"
           docker push "$image:latest"
+
+  desktop:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Build, sign and publish
+        shell: pwsh
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater key pair: `npx tauri signer generate`. The private key stays in repo secrets;
+          # the public key is not secret and is compiled into the app.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MAEL_UPDATER_PUBKEY: ${{ vars.MAEL_UPDATER_PUBKEY }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY -or -not $env:MAEL_UPDATER_PUBKEY) {
+            throw "Set the TAURI_SIGNING_PRIVATE_KEY secret and the MAEL_UPDATER_PUBKEY variable first (docs/desktop.md)."
+          }
+          $version = $env:TAG.TrimStart('v')
+          npm ci
+          # The bundler validates plugins.updater.pubkey from the config, which is empty in the repo.
+          $cfg = @{
+            version = $version
+            bundle  = @{ createUpdaterArtifacts = $true }
+            plugins = @{ updater = @{ pubkey = $env:MAEL_UPDATER_PUBKEY } }
+          } | ConvertTo-Json -Depth 5 -Compress
+          # MSI versions cannot carry a pre-release label like -rc1, so a dry run builds the NSIS installer only.
+          $dry = $env:TAG -match '-'
+          if ($dry) { npm run tauri build -- --config $cfg --bundles nsis } else { npm run tauri build -- --config $cfg }
+          $nsis = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $assets = @($nsis.FullName, "$($nsis.FullName).sig", 'latest.json')
+          if (-not $dry) { $assets += (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName }
+          $sig = (Get-Content "$($nsis.FullName).sig" -Raw).Trim()
+          $latest = @{
+            version  = $version
+            notes    = "Mael $version"
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{
+                signature = $sig
+                url       = "https://github.com/$env:REPO/releases/download/$env:TAG/$($nsis.Name)"
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          Set-Content -Path latest.json -Value $latest -Encoding utf8
+          # A tag with a hyphen (v0.1.0-rc1) is a dry run: a prerelease never becomes "latest".
+          $flags = @()
+          if ($dry) { $flags += '--prerelease' }
+          gh release create $env:TAG --repo $env:REPO --title "Mael $version" --generate-notes @flags @assets

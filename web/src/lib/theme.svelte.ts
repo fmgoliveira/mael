@@ -1,3 +1,6 @@
+import { isDesktop } from './platform';
+import { invoke } from './platform/tauri';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 const KEY = 'mael.theme';
 
@@ -18,6 +21,8 @@ class Theme {
     const el = document.documentElement;
     if (this.mode === 'system') delete el.dataset.theme;
     else el.dataset.theme = this.mode;
+    // The Windows app colours its native title bar to match.
+    if (isDesktop()) void invoke('set_theme', { theme: this.mode }).catch(() => {});
   }
 
   set(mode: ThemeMode): void {

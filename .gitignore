@@ -32,3 +32,6 @@ desktop/src-tauri/gen/
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+desktop/target/
+desktop/node_modules/
+desktop/src-tauri/gen/

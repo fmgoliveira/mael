@@ -22,6 +22,8 @@ pub struct AppState {
     pub key: MasterKey,
     /// Whether `X-Forwarded-*` headers are trusted.
     pub trust_proxy: bool,
+    /// Origins allowed to call the API cross-origin (empty: none).
+    pub cors_origins: Vec<String>,
     /// Public URL of the server, when configured.
     pub public_url: Option<String>,
     /// Per-account sync tasks.

@@ -70,3 +70,7 @@ written together, so expect lower on real mail; add misses to
 - `PUT /accounts/order` with `{ "ids": [...] }` stores the person's account order (`Account.position`); the web no longer sorts accounts by colour.
 - `view=spam` and `view=trash` list threads in the Spam and Trash mailboxes.
 - Gmail calls share one rate budget per account (80 units/s), so sync, send, search and pictures together stay under Google's per-user quota.
+
+## M5: Windows app
+
+- `MAEL_CORS_ORIGINS` (comma-separated origins, empty by default) makes the API answer cross-origin requests from those origins only: preflight `OPTIONS` before authentication, `Access-Control-Allow-Origin` echoing the matching origin, `Authorization`/`Content-Type`/`X-Request-Id` allowed, `Retry-After`/`X-Request-Id`/`Content-Disposition` exposed. No credentials mode (the API uses bearer tokens). The Windows app's window is `http://tauri.localhost`. See `docs/desktop.md`.

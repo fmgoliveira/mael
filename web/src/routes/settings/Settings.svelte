@@ -10,6 +10,8 @@
   import Identities from './Identities.svelte';
   import Signatures from './Signatures.svelte';
   import Templates from './Templates.svelte';
+  import Desktop from './Desktop.svelte';
+  import { isDesktop } from '../../lib/platform';
 
   let { section }: { section: string } = $props();
 
@@ -22,6 +24,7 @@
     { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
+    ...(isDesktop() ? [{ id: 'desktop', label: 'Windows app', icon: 'monitor' as const }] : []),
   ];
   const backToMail = () => router.go({ name: 'mail', view: 'all_inboxes', threadId: null });
   function onkeydown(e: KeyboardEvent) {
@@ -67,6 +70,7 @@
           {:else if current === 'templates'}<Templates />
           {:else if current === 'rules'}<Rules />
           {:else if current === 'productivity'}<Productivity />
+          {:else if current === 'desktop'}<Desktop />
           {:else}<Devices />{/if}
         </div>
       </div>
@@ -77,7 +81,7 @@
 <style>
   .settings {
     display: flex;
-    height: 100dvh;
+    height: 100%;
   }
   nav {
     flex: none;

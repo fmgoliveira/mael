@@ -47,7 +47,8 @@ export function sessionFromPair(pair: TokenPair, now = Date.now()): Session {
 
 export interface ClientOptions {
   store: TokenStore;
-  baseUrl?: string;
+  /** Server origin; a function is re-read on every call (the desktop app lets you change server). */
+  baseUrl?: string | (() => string);
   fetch?: typeof fetch;
   /** Called once when the session can no longer be refreshed (revoked or expired). */
   onSignedOut?: () => void;
@@ -66,7 +67,7 @@ export function webLock<T>(fn: () => Promise<T>): Promise<T> {
 
 export class ApiClient {
   private readonly store: TokenStore;
-  private readonly base: string;
+  private readonly base: () => string;
   private readonly doFetch: typeof fetch;
   private readonly onSignedOut: () => void;
   private readonly withLock: <T>(fn: () => Promise<T>) => Promise<T>;
@@ -75,7 +76,8 @@ export class ApiClient {
 
   constructor(opts: ClientOptions) {
     this.store = opts.store;
-    this.base = opts.baseUrl ?? '';
+    const b = opts.baseUrl ?? '';
+    this.base = typeof b === 'function' ? b : () => b;
     this.doFetch = opts.fetch ?? ((...a) => fetch(...a));
     this.onSignedOut = opts.onSignedOut ?? (() => {});
     this.withLock = opts.withLock ?? ((fn) => fn());
@@ -87,7 +89,7 @@ export class ApiClient {
   }
 
   url(path: string): string {
-    return `${this.base}/api/v1${path}`;
+    return `${this.base()}/api/v1${path}`;
   }
 
   /** Calls the API with the bearer token, refreshing it once on 401. */

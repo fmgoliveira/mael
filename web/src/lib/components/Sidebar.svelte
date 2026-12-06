@@ -300,6 +300,10 @@
     overflow-y: auto;
     overflow-x: hidden;
   }
+  /* In a short window the column scrolls; its children keep their size (Compose was squashed). */
+  .sidebar > :global(*) {
+    flex-shrink: 0;
+  }
   .rail {
     align-items: center;
     padding-inline: var(--space-2);
@@ -374,6 +378,11 @@
     gap: var(--space-1);
     width: 100%;
   }
+  /* Icons-only column: each 38px button sits in the middle, like Compose and the account dots. */
+  .rail .group li {
+    display: flex;
+    justify-content: center;
+  }
   .folders {
     margin: 2px 0 var(--space-1) var(--space-5);
     width: auto;
@@ -381,10 +390,13 @@
   .row {
     display: flex;
     align-items: center;
+    position: relative;
   }
   .row .item {
     flex: 1;
     min-width: 0;
+    /* Room for the folder arrow, which sits inside the row's highlight. */
+    padding-right: 34px;
   }
   .item {
     display: flex;
@@ -472,6 +484,10 @@
     display: inline-flex;
   }
   .chev {
+    position: absolute;
+    right: var(--space-1);
+    top: 50%;
+    translate: 0 -50%;
     display: grid;
     place-items: center;
     width: 24px;

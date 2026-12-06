@@ -1,0 +1,138 @@
+import { auth } from '../auth/auth.svelte';
+import { ui } from '../ui.svelte';
+import { mail } from '../sync/mail.svelte';
+import { isDesktop } from './index';
+import { parseMailto } from './mailto';
+import { toastsFor, type ToastRequest } from './notify';
+import { invoke, listen } from './tauri';
+
+/** Settings kept by the Windows shell itself (the Rust side applies them). */
+export interface DesktopPrefs {
+  close_to_tray: boolean;
+  autostart: boolean;
+  notifications: boolean;
+  /** Budget for cached message bodies, in MB. */
+  cache_cap_mb: number;
+}
+
+export type UpdateState =
+  | { kind: 'none' }
+  | { kind: 'available'; version: string }
+  | { kind: 'installing'; version: string }
+  | { kind: 'ready'; version: string };
+
+/** Everything specific to the Windows app. In a browser every method is a no-op. */
+class Desktop {
+  prefs = $state<DesktopPrefs | null>(null);
+  update = $state<UpdateState>({ kind: 'none' });
+  /** Bytes of message bodies in the offline cache. */
+  cacheBytes = $state(0);
+  /** True in a pop-out window (composer or conversation), which has no sidebar or list. */
+  readonly popout = new URLSearchParams(location.search).get('popout');
+
+  private links: string[] = [];
+  private started = false;
+
+  /** Wires the shell's events to the UI. Safe to call once at start-up. */
+  async init(): Promise<void> {
+    if (!isDesktop() || this.started) return;
+    this.started = true;
+    this.prefs = await invoke<DesktopPrefs>('desktop_prefs_get');
+    await listen<string>('mael://link', (url) => this.openLink(url));
+    await listen<ToastAction>('mael://toast-action', (a) => void this.toastAction(a));
+    await listen<string>('mael://update', (v) => (this.update = { kind: 'available', version: v }));
+    for (const url of await invoke<string[]>('take_pending_links')) this.openLink(url);
+    // The main window owns notifications and the tray; pop-outs only read and write.
+    if (!this.popout) {
+      mail.onNewMail = (threads) => void this.notify(threads);
+      void invoke<string | null>('update_status').then((v) => {
+        if (v) this.update = { kind: 'available', version: v };
+      });
+    }
+  }
+
+  /** A `mailto:` link arrived (or was waiting): open the composer once signed in. */
+  openLink(url: string): void {
+    this.links.push(url);
+    this.flushLinks();
+  }
+
+  /** Called when mail state becomes ready, so links that arrived at launch are not lost. */
+  flushLinks(): void {
+    if (!auth.signedIn || !mail.ready) return;
+    for (const url of this.links.splice(0)) {
+      const req = parseMailto(url);
+      if (req) ui.compose(req);
+    }
+  }
+
+  private async notify(threads: Parameters<typeof toastsFor>[0]): Promise<void> {
+    if (!this.prefs?.notifications || document.hasFocus()) return;
+    const toasts: ToastRequest[] = toastsFor(threads, (e) => mail.own.has(e.toLowerCase()));
+    for (const t of toasts) await invoke('toast_show', { toast: t }).catch(() => {});
+  }
+
+  private async toastAction(a: ToastAction): Promise<void> {
+    const ids = [a.thread_id];
+    if (a.action === 'done') await mail.dispatch({ op: 'archive', thread_ids: ids });
+    else if (a.action === 'read')
+      await mail.dispatch({ op: 'mark_read', thread_ids: ids, read: true });
+    else if (a.action === 'reply') {
+      await invoke('show_main');
+      ui.compose({ kind: 'reply', threadId: a.thread_id, messageId: '' });
+    }
+  }
+
+  /** Reports the unread count to the tray badge. */
+  setUnread(n: number): void {
+    if (isDesktop() && !this.popout) void invoke('set_unread', { count: n }).catch(() => {});
+  }
+
+  async setPrefs(patch: Partial<DesktopPrefs>): Promise<void> {
+    if (!this.prefs) return;
+    this.prefs = await invoke<DesktopPrefs>('desktop_prefs_set', {
+      prefs: { ...this.prefs, ...patch },
+    });
+  }
+
+  async refreshCacheSize(): Promise<void> {
+    if (isDesktop()) this.cacheBytes = await invoke<number>('cache_body_bytes');
+  }
+
+  async installUpdate(): Promise<void> {
+    if (this.update.kind !== 'available') return;
+    const { version } = this.update;
+    this.update = { kind: 'installing', version };
+    try {
+      await invoke('update_install');
+      this.update = { kind: 'ready', version };
+    } catch {
+      this.update = { kind: 'available', version };
+    }
+  }
+
+  restart(): Promise<void> {
+    return invoke('restart_app');
+  }
+
+  /** Opens a conversation in its own window. */
+  popOutThread(threadId: string): void {
+    void invoke('open_popout', { kind: 'thread', id: threadId });
+  }
+
+  /** Opens the composer for `draftId` (or a blank one) in its own window. */
+  popOutCompose(draftId: string | null): Promise<void> {
+    return invoke('open_popout', { kind: 'compose', id: draftId });
+  }
+
+  closeWindow(): void {
+    void invoke('close_window');
+  }
+}
+
+interface ToastAction {
+  action: 'done' | 'read' | 'reply';
+  thread_id: string;
+}
+
+export const desktop = new Desktop();

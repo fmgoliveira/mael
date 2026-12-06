@@ -9,6 +9,8 @@
   import type { UnsubscribeInfo } from '../proto/UnsubscribeInfo';
   import { whenText } from '../schedule';
   import Button from './Button.svelte';
+  import { isDesktop } from '../platform';
+  import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import EmptyState from './EmptyState.svelte';
   import Icon from './Icon.svelte';
@@ -310,6 +312,16 @@
     >
       <Icon name="tag" size={16} />
     </button>
+    {#if isDesktop() && !desktop.popout}
+      <button
+        class="act ico"
+        aria-label="Open in its own window"
+        title="Open in its own window"
+        onclick={() => desktop.popOutThread(threadId)}
+      >
+        <Icon name="external-link" size={16} />
+      </button>
+    {/if}
     <button
       class="act ico danger"
       aria-label="Delete"

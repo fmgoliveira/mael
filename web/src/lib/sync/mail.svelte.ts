@@ -1,4 +1,5 @@
 import { ownAddresses } from '../format';
+import { isNewMail } from '../platform/notify';
 import { auth } from '../auth/auth.svelte';
 import { api, ApiException, webLock } from '../api';
 import type { Account } from '../proto/Account';
@@ -81,7 +82,14 @@ class MailState {
   private base = $state.raw<ThreadSummary[]>([]);
   private queued = $state.raw<QueuedOp[]>([]);
 
+  /** Told about threads that just got new unread mail (not during the first sync). */
+  onNewMail: ((threads: ThreadSummary[]) => void) | null = null;
+
   private store: Store | null = null;
+  /** The persistent cache, for modules that keep their own data in it (message bodies). */
+  get cache(): Store | null {
+    return this.store;
+  }
   private engine: SyncEngine | null = null;
   private queue: OpQueue | null = null;
   private channel: BroadcastChannel | null = null;
@@ -362,7 +370,12 @@ class MailState {
     for (const a of u.accounts) this.accountMap.set(a.id, a);
     for (const a of u.identities) this.identityMap.set(a.id, a);
     for (const a of u.mailboxes) this.mailboxMap.set(a.id, a);
-    for (const t of u.threads) this.threadMap.set(t.id, t);
+    const fresh: ThreadSummary[] = [];
+    for (const t of u.threads) {
+      if (!initial && this.onNewMail && isNewMail(this.threadMap.get(t.id), t)) fresh.push(t);
+      this.threadMap.set(t.id, t);
+    }
+    if (fresh.length) this.onNewMail?.(fresh);
     for (const id of page.deletes.accounts) this.accountMap.delete(id);
     for (const id of page.deletes.identities) this.identityMap.delete(id);
     for (const id of page.deletes.mailboxes) this.mailboxMap.delete(id);
