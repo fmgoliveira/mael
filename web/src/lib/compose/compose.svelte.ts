@@ -8,6 +8,7 @@ import { library } from '../library/library.svelte';
 import { assemble, extractSignature, signatureText, wrapSignature } from '../library/signature';
 import { fill } from '../library/templates';
 import { settings } from '../settings.svelte';
+import { whenText } from '../schedule';
 import { loadBody } from '../mail/bodies';
 import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
@@ -48,6 +49,8 @@ export interface ComposeWindow {
   persisted: boolean;
   status: 'idle' | 'saving' | 'saved';
   sending: boolean;
+  /** Remind me when nobody answered after this many days (null: no reminder). */
+  remindDays: number | null;
 }
 
 /** Window state is reactive; this class owns the autosave timers and the send/discard flow. */
@@ -102,6 +105,7 @@ class Composer {
       persisted: false,
       status: 'idle',
       sending: false,
+      remindDays: null,
     };
     const identities = mail.identities;
     if (req.kind === 'new') {
@@ -348,23 +352,50 @@ class Composer {
     return null;
   }
 
-  async send(id: string): Promise<boolean> {
+  /**
+   * Queues the message. Without `at` it goes out after the undo window; with `at` (epoch ms) it
+   * waits for that time. Either way Undo takes it back into a draft and reopens the window.
+   */
+  async send(id: string, at: number | null = null): Promise<boolean> {
     const w = this.get(id);
     if (!w || w.sending || this.problem(w)) return false;
     w.sending = true;
     try {
       w.touched = true;
       clearTimeout(this.timers.get(id));
-      await mail.saveDraft(await this.toDraft(w));
-      await mail.dispatch({ op: 'send', draft_id: id, send_at: null });
+      const draft = await this.toDraft(w);
+      await mail.saveDraft(draft);
+      await mail.dispatch({
+        op: 'send',
+        draft_id: id,
+        send_at: at,
+        remind_after_days: w.remindDays,
+      });
       await mail.forgetDraft(id);
       this.remove(id);
-      toasts.show('Message sent');
+      const window = at ? 0 : settings.undoSeconds;
+      toasts.show(at ? `Scheduled for ${whenText(at)}` : 'Message sent', {
+        // With the undo window turned off a plain send cannot be taken back.
+        action:
+          at || window > 0 ? { label: 'Undo', run: () => void this.takeBack(draft) } : undefined,
+        duration: at ? 10_000 : window > 0 ? window * 1000 : 4000,
+      });
       return true;
     } catch {
       w.sending = false;
       toasts.show('Could not queue the message. It is saved as a draft.', { tone: 'error' });
       return false;
+    }
+  }
+
+  /** Undo for a send: the message is a draft again and its window opens. */
+  private async takeBack(draft: Draft): Promise<void> {
+    try {
+      await mail.takeBack(draft);
+      await this.open({ kind: 'draft', draftId: draft.id });
+      toasts.show('Message not sent. It is open as a draft.');
+    } catch {
+      toasts.show('Could not take the message back.', { tone: 'error' });
     }
   }
 }

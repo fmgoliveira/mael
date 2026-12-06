@@ -5,6 +5,8 @@
   import Accounts from './Accounts.svelte';
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
+  import Productivity from './Productivity.svelte';
+  import Rules from './Rules.svelte';
   import Identities from './Identities.svelte';
   import Signatures from './Signatures.svelte';
   import Templates from './Templates.svelte';
@@ -16,6 +18,8 @@
     { id: 'addresses', label: 'Addresses', icon: 'user' },
     { id: 'signatures', label: 'Signatures', icon: 'pencil' },
     { id: 'templates', label: 'Templates', icon: 'file' },
+    { id: 'rules', label: 'Rules', icon: 'layers' },
+    { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
   ];
@@ -61,6 +65,8 @@
           {:else if current === 'addresses'}<Identities />
           {:else if current === 'signatures'}<Signatures />
           {:else if current === 'templates'}<Templates />
+          {:else if current === 'rules'}<Rules />
+          {:else if current === 'productivity'}<Productivity />
           {:else}<Devices />{/if}
         </div>
       </div>

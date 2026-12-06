@@ -3,6 +3,7 @@ import type { Op } from '../proto/Op';
 import type { ThreadSummary } from '../proto/ThreadSummary';
 import { list } from '../list.svelte';
 import { mail } from '../sync/mail.svelte';
+import { whenText } from '../schedule';
 import { toasts } from '../toast.svelte';
 
 /** Runs `op`, then offers Undo. Undo withdraws the op if it has not left yet, otherwise sends the inverse. */
@@ -148,6 +149,75 @@ export async function setCategory(ids: string[] | undefined, category: Category)
     { op: 'set_category', thread_ids: ts.map((t) => t.id), category, apply_to_sender: true },
     `Moved to ${category[0]!.toUpperCase()}${category.slice(1)}. Future mail from this sender goes there too.`,
     inverse,
+  );
+}
+
+/** Snooze: gone from the inbox until `at` (epoch ms). */
+export async function snooze(ids: string[] | undefined, at: number): Promise<void> {
+  const ts = resolve(ids);
+  if (!ts.length) return;
+  const tids = ts.map((t) => t.id);
+  list.settleAfterRemoval(tids);
+  await perform({ op: 'snooze', thread_ids: tids, until: at }, `Snoozed until ${whenText(at)}`, [
+    { op: 'unsnooze', thread_ids: tids },
+  ]);
+}
+
+/** Bring snoozed conversations back to the inbox now. */
+export async function unsnooze(ids?: string[]): Promise<void> {
+  const ts = resolve(ids);
+  if (!ts.length) return;
+  const tids = ts.map((t) => t.id);
+  list.settleAfterRemoval(tids);
+  await perform(
+    { op: 'unsnooze', thread_ids: tids },
+    plural(ts.length, 'Back in the inbox', '{n} conversations back in the inbox'),
+    ts
+      .filter((t) => t.snoozed_until)
+      .map((t) => ({ op: 'snooze', thread_ids: [t.id], until: t.snoozed_until! })),
+  );
+}
+
+/** Set (or with `null` clear) the "nobody answered" reminder on conversations whose last message is yours. */
+export async function remind(ids: string[] | undefined, days: number | null): Promise<void> {
+  const ts = resolve(ids);
+  if (!ts.length) return;
+  const tids = ts.map((t) => t.id);
+  await perform(
+    { op: 'remind', thread_ids: tids, after_days: days },
+    days
+      ? `We will remind you in ${days} ${days === 1 ? 'day' : 'days'} if nobody answers.`
+      : 'Reminder removed',
+    ts.map((t) => ({
+      op: 'remind',
+      thread_ids: [t.id],
+      after_days:
+        t.reminder_at && t.reminder_at > Date.now()
+          ? Math.max(1, Math.round((t.reminder_at - Date.now()) / 86_400_000))
+          : null,
+    })),
+  );
+}
+
+/** Let a sender in from "New senders" (their mail reaches the inbox from now on). */
+export async function allowSender(email: string): Promise<void> {
+  await perform({ op: 'allow_sender', email }, `Allowed ${email}. Their mail goes to your inbox.`, [
+    { op: 'block_sender', email },
+  ]);
+}
+
+/** Block a sender: their mail is moved to Spam (or Trash, see Settings → Gatekeeper). */
+export async function blockSender(email: string): Promise<void> {
+  await perform({ op: 'block_sender', email }, `Blocked ${email}`, [{ op: 'allow_sender', email }]);
+}
+
+/** Leave the mailing list this conversation came from. */
+export async function unsubscribe(threadId: string, markDone: boolean): Promise<void> {
+  list.settleAfterRemoval(markDone ? [threadId] : []);
+  await perform(
+    { op: 'unsubscribe', thread_id: threadId, mark_done: markDone },
+    markDone ? 'Unsubscribed. Mail from this sender is marked done.' : 'Unsubscribed',
+    [],
   );
 }
 

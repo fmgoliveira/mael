@@ -18,7 +18,7 @@ export function isTextTarget(t: EventTarget | null): boolean {
 }
 
 function overlayOpen(): boolean {
-  return ui.paletteOpen || ui.cheatSheetOpen || ui.picker !== null;
+  return ui.paletteOpen || ui.cheatSheetOpen || ui.picker !== null || ui.snoozing !== null;
 }
 
 interface Matchers {

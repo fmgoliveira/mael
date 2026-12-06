@@ -40,7 +40,17 @@ export class MailboxIndex {
 
 /** Newest first, ties broken by id, exactly like the server's paging order. */
 export function compareThreads(a: ThreadSummary, b: ThreadSummary): number {
-  return b.last_date - a.last_date || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  return sortDate(b) - sortDate(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+/** Where a thread sorts: its last message, or later when a snooze or reminder brought it back. */
+export function sortDate(t: ThreadSummary): number {
+  return Math.max(t.last_date, t.sort_date ?? 0);
+}
+
+/** Is the thread in the inbox for display? A reminder brings an answered-or-archived thread back. */
+function inInbox(t: ThreadSummary, mb: MailboxIndex): boolean {
+  return !t.screened && (mb.hasRole(t, 'inbox') || t.wake_reason === 'reminder');
 }
 
 /** Does `t` belong in `view`? Mirrors `mael_store::threads::list_page`. */
@@ -50,7 +60,11 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
   const arg = sep < 0 ? '' : view.slice(sep + 1);
   switch (head) {
     case 'all_inboxes':
-      return mb.hasRole(t, 'inbox');
+      return inInbox(t, mb);
+    case 'snoozed':
+      return t.snoozed_until != null;
+    case 'new_senders':
+      return !!t.screened && mb.hasRole(t, 'inbox');
     case 'account':
       return t.account_id === arg;
     case 'mailbox':
@@ -64,6 +78,7 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
     case 'done':
       // Filed away (archive or a folder of its own), nothing left in the inbox.
       return (
+        t.snoozed_until == null &&
         (mb.hasRole(t, 'archive') || mb.hasRole(t, 'custom')) &&
         !mb.hasRole(t, 'inbox') &&
         !mb.hasRole(t, 'spam') &&
@@ -74,7 +89,7 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
     case 'trash':
       return mb.hasRole(t, 'trash');
     case 'category':
-      return t.category === arg && mb.hasRole(t, 'inbox');
+      return t.category === arg && inInbox(t, mb);
     default:
       return false;
   }
@@ -90,6 +105,12 @@ export function viewTitle(view: ViewId, accounts: Account[], mailboxes: MailboxI
       return 'All inboxes';
     case 'pinned':
       return 'Pinned';
+    case 'snoozed':
+      return 'Snoozed';
+    case 'scheduled':
+      return 'Scheduled';
+    case 'new_senders':
+      return 'New senders';
     case 'drafts':
       return 'Drafts';
     case 'sent':
@@ -130,7 +151,7 @@ export function applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex): ThreadSumma
       const inbox = t.labels.filter((l) => mb.roleOf(l) !== 'inbox');
       const archive = mb.find(t.account_id, 'archive');
       if (archive && !inbox.includes(archive)) inbox.push(archive);
-      return { ...t, labels: inbox };
+      return { ...t, labels: inbox, snoozed_until: null, wake_reason: null };
     }
     case 'undone': {
       const labels = t.labels.filter((l) => mb.roleOf(l) !== 'archive');
@@ -141,17 +162,45 @@ export function applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex): ThreadSumma
     case 'trash':
     case 'spam': {
       const target = mb.find(t.account_id, op.op === 'trash' ? 'trash' : 'spam');
-      return { ...t, labels: target ? [target] : [], pinned: false };
+      return {
+        ...t,
+        labels: target ? [target] : [],
+        pinned: false,
+        snoozed_until: null,
+        wake_reason: null,
+      };
     }
     case 'move':
-      return { ...t, labels: [op.mailbox_id] };
+      return { ...t, labels: [op.mailbox_id], snoozed_until: null, wake_reason: null };
     case 'label': {
       const labels = t.labels.filter((l) => !op.remove.includes(l));
       for (const a of op.add) if (!labels.includes(a)) labels.push(a);
       return { ...t, labels };
     }
     case 'mark_read':
-      return t.unread === !op.read ? t : { ...t, unread: !op.read };
+      return t.unread === !op.read && !(op.read && t.wake_reason)
+        ? t
+        : { ...t, unread: !op.read, wake_reason: op.read ? null : t.wake_reason };
+    case 'snooze':
+      return {
+        ...t,
+        labels: t.labels.filter((l) => mb.roleOf(l) !== 'inbox'),
+        snoozed_until: op.until,
+        wake_reason: null,
+      };
+    case 'unsnooze': {
+      const inbox = mb.find(t.account_id, 'inbox');
+      return {
+        ...t,
+        labels: inbox && !t.labels.includes(inbox) ? [...t.labels, inbox] : t.labels,
+        snoozed_until: null,
+      };
+    }
+    case 'remind':
+      return {
+        ...t,
+        reminder_at: op.after_days ? Date.now() + op.after_days * 86_400_000 : null,
+      };
     case 'pin':
       return t.pinned === op.pinned ? t : { ...t, pinned: op.pinned };
     case 'set_category':

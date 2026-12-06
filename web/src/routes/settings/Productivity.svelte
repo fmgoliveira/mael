@@ -1,0 +1,79 @@
+<script lang="ts">
+  import Dropdown from '../../lib/components/Dropdown.svelte';
+  import { settings, BLOCK_ACTION, UNDO_SECONDS, gatekeeperKey } from '../../lib/settings.svelte';
+  import { mail } from '../../lib/sync/mail.svelte';
+
+  const windows = [0, 5, 10, 20, 30].map((s) => ({
+    value: String(s),
+    label: s === 0 ? 'Off' : `${s} seconds`,
+  }));
+</script>
+
+<section>
+  <h2 class="s-title">Sending and screening</h2>
+  <p class="s-hint">
+    These are kept on your Mael server, so they apply to every device and to mail that arrives while
+    no window is open.
+  </p>
+
+  <h3 class="s-label">Sending</h3>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Undo send</div>
+        <div class="sub">
+          Messages wait this long before they leave, so you can take them back. Scheduled messages
+          wait for their time.
+        </div>
+      </div>
+      <Dropdown
+        label="Undo send window"
+        value={String(settings.undoSeconds)}
+        options={windows}
+        onchange={(v) => settings.setPref(UNDO_SECONDS, Number(v))}
+      />
+    </div>
+  </div>
+
+  <h3 class="s-label">Gatekeeper</h3>
+  <p class="s-hint">
+    With the Gatekeeper on, mail from someone who has never written to you waits in
+    <strong>New senders</strong> until you allow it. People you have written to, your contacts and older
+    mail are never held.
+  </p>
+  <div class="s-card">
+    {#each mail.accounts as a (a.id)}
+      <div class="s-row">
+        <label class="grow" for="gk-{a.id}">
+          <div class="name">{a.name}</div>
+          <div class="sub">{a.email}</div>
+        </label>
+        <input
+          id="gk-{a.id}"
+          type="checkbox"
+          checked={settings.gatekeeperOn(a.id)}
+          onchange={(e) => settings.setPref(gatekeeperKey(a.id), e.currentTarget.checked)}
+        />
+      </div>
+    {:else}
+      <div class="s-row"><div class="grow sub">Add an account first.</div></div>
+    {/each}
+  </div>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Blocked senders go to</div>
+        <div class="sub">Past and future mail from a blocked sender is moved there.</div>
+      </div>
+      <Dropdown
+        label="Where blocked mail goes"
+        value={settings.blockAction}
+        options={[
+          { value: 'spam', label: 'Spam' },
+          { value: 'trash', label: 'Trash' },
+        ]}
+        onchange={(v) => settings.setPref(BLOCK_ACTION, v)}
+      />
+    </div>
+  </div>
+</section>

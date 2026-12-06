@@ -7,6 +7,7 @@
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
   import Dropdown from './Dropdown.svelte';
+  import SendMenu from './SendMenu.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
 
@@ -14,6 +15,7 @@
   const editorChunk = import('./EditorPane.svelte');
 
   const open = $derived(composer.windows.find((w) => w.mode !== 'min'));
+  let sendMenuOpen = $state(false);
   const mins = $derived(composer.windows.filter((w) => w.mode === 'min'));
 
   function title(w: ComposeWindow): string {
@@ -25,7 +27,8 @@
       void composer.close(w.id);
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      void composer.send(w.id);
+      if (e.shiftKey) sendMenuOpen = !sendMenuOpen;
+      else void composer.send(w.id);
     }
   }
   /** Hidden addresses stay out of the From list, unless a draft already uses one. */
@@ -252,13 +255,23 @@
         <Button variant="ghost" size="sm" onclick={() => void composer.discard(w.id)}>
           <Icon name="trash" size={14} />Discard
         </Button>
-        <Button
-          variant="primary"
-          disabled={!!composer.problem(w) || w.sending}
-          onclick={() => void composer.send(w.id)}
-        >
-          <Icon name="send" size={14} />Send <span class="m-kbd">Ctrl ↵</span>
-        </Button>
+        <div class="split">
+          <Button
+            variant="primary"
+            class="main"
+            disabled={!!composer.problem(w) || w.sending}
+            onclick={() => void composer.send(w.id)}
+          >
+            <Icon name="send" size={14} />Send <span class="m-kbd">Ctrl ↵</span>
+          </Button>
+          <SendMenu
+            bind:open={sendMenuOpen}
+            disabled={!!composer.problem(w) || w.sending}
+            remindDays={w.remindDays}
+            onremind={(d) => (w.remindDays = d)}
+            onschedule={(at) => void composer.send(w.id, at)}
+          />
+        </div>
       </footer>
     </section>
   {/key}
@@ -433,6 +446,12 @@
   }
   .sp {
     flex: 1;
+  }
+  .split {
+    display: inline-flex;
+  }
+  .split :global(.main) {
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
   }
   .hint {
     font-size: 12px;

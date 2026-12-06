@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { MockServer, installMock, seedSession } from './mock';
 
-const body = (html: string) => ({ message_id: 'x', html, text: null, attachments: [] });
+const body = (html: string) => ({
+  message_id: 'x',
+  html,
+  text: null,
+  attachments: [],
+  unsubscribe: null,
+});
 
 test.beforeEach(async ({ context }) => {
   await seedSession(context);

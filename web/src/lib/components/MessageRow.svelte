@@ -2,6 +2,7 @@
   import type { ThreadSummary } from '../proto/ThreadSummary';
   import type { Density } from '../settings.svelte';
   import { fullTime, hueFor, listTime, senderText } from '../format';
+  import { whenText } from '../schedule';
   import { mail } from '../sync/mail.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
@@ -42,6 +43,14 @@
   /** A label keeps its colour everywhere: the hue comes from its name. */
   const hue = (name: string) => hueFor(name.toLowerCase());
   const first = $derived(thread.participants[0]);
+  /** Why the row looks different: snoozed until…, back from a snooze, or nobody answered. */
+  const status = $derived.by(() => {
+    if (thread.snoozed_until)
+      return { text: `Until ${whenText(thread.snoozed_until)}`, tone: 'snooze' as const };
+    if (thread.wake_reason === 'reminder') return { text: 'No reply yet', tone: 'accent' as const };
+    if (thread.wake_reason === 'snooze') return { text: 'Snoozed', tone: 'snooze' as const };
+    return null;
+  });
 </script>
 
 <!-- The wrapper is the option (see CompactList); inner controls are real buttons. -->
@@ -66,6 +75,7 @@
     </span>
     <span class="content">
       {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
+      {#if status}<LabelChip text={status.text} tone={status.tone} />{/if}
       {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
       {#if chips.length > 2}<LabelChip text="+{chips.length - 2}" />{/if}
       <span class="subject">{thread.subject || '(no subject)'}</span>
@@ -96,6 +106,7 @@
           </span>{/if}
       </span>
       <span class="line sub">
+        {#if status}<LabelChip text={status.text} tone={status.tone} />{/if}
         <span class="subject">{thread.subject || '(no subject)'}</span>
         {#if density === 'cozy' && thread.snippet}<span class="snippet">{thread.snippet}</span>{/if}
         {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
@@ -130,9 +141,12 @@
       <button
         type="button"
         class="q"
-        aria-label="Snooze"
-        title="Snooze (coming in a later release)"
-        disabled
+        aria-label={thread.snoozed_until ? 'Unsnooze' : 'Snooze'}
+        title={thread.snoozed_until ? 'Back to the inbox' : 'Snooze (S)'}
+        onclick={(e) => {
+          e.stopPropagation();
+          onaction('snooze');
+        }}
       >
         <Icon name="clock" size={15} />
       </button>

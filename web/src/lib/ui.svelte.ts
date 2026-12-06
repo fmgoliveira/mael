@@ -32,6 +32,13 @@ class Ui {
     if (ids.length) this.picker = { kind, ids };
   }
 
+  /** Conversations being snoozed (the dialog is open while set). */
+  snoozing = $state<null | { ids: string[] }>(null);
+
+  openSnooze(ids: string[]): void {
+    if (ids.length) this.snoozing = { ids };
+  }
+
   /** Bumped each time search is requested, so the field can take focus again. */
   searchFocus = $state(0);
 

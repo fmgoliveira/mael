@@ -44,6 +44,12 @@ export const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSum
   labels: ['inbox-a1'],
   has_attachments: false,
   message_count: 1,
+  sort_date: 1_700_000_000_000,
+  snoozed_until: null,
+  reminder_at: null,
+  wake_reason: null,
+  screened: false,
+  muted: false,
   ...over,
 });
 
@@ -88,6 +94,8 @@ export const page = (
     signatures: [],
     templates: [],
     views: [],
+    outbox: [],
+    rules: [],
     ...over,
   },
   deletes: {
@@ -99,6 +107,8 @@ export const page = (
     signatures: [],
     templates: [],
     views: [],
+    outbox: [],
+    rules: [],
     ...deletes,
   },
 });
