@@ -195,7 +195,7 @@ export const commands: Command[] = [
     title: 'Open conversation',
     group: 'Navigate',
     keys: { default: ['o'] },
-    run: () => open(list.cursorId),
+    run: () => open(list.current),
   },
   {
     id: 'select',
@@ -203,7 +203,7 @@ export const commands: Command[] = [
     group: 'Navigate',
     keys: { default: ['x'] },
     run: () => {
-      if (list.cursorId) list.toggle(list.cursorId);
+      if (list.current) list.toggle(list.current);
     },
   },
   {

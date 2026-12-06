@@ -197,6 +197,10 @@
       {density}
       selected={e.thread.id === openId || list.isSelected(e.thread.id)}
       cursor={list.cursorId === e.thread.id}
+      onhover={(on) => {
+        if (on) list.setHover(e.thread.id);
+        else if (list.hoverId === e.thread.id) list.setHover(null);
+      }}
       onopen={(ev) => open(e.thread, ev)}
       oncontext={(ev) => contextFor(e.thread, ev)}
       onaction={(a) => {

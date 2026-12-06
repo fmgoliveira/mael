@@ -155,3 +155,20 @@ test('a rejected action reverts and says why', async ({ page, context }) => {
   await expect(page.getByText(/Couldn't mark as done: rejected by the mock/)).toBeVisible();
   await expect(rowOf(page, 'Payment received')).toBeVisible();
 });
+
+test('a shortcut acts on the row under the pointer, not the last one opened', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 12 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  const first = page.locator('[data-thread-id]').nth(0);
+  const third = page.locator('[data-thread-id]').nth(2);
+  await first.click();
+  await page.goBack();
+  const id = await third.getAttribute('data-thread-id');
+  await third.hover();
+  await page.keyboard.press('e');
+  await expect.poll(() => JSON.stringify(server.opsReceived)).toContain(id!);
+});

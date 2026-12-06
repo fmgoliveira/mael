@@ -12,6 +12,7 @@
     density,
     selected = false,
     cursor = false,
+    onhover,
     onopen,
     onaction,
     oncontext,
@@ -20,6 +21,8 @@
     density: Density;
     selected?: boolean;
     cursor?: boolean;
+    /** The pointer entered (true) or left (false) the row. */
+    onhover?: (on: boolean) => void;
     onopen: (e: MouseEvent) => void;
     onaction: (a: 'done' | 'pin' | 'snooze') => void;
     oncontext: (e: MouseEvent) => void;
@@ -48,6 +51,8 @@
   class:selected
   class:cursor
   onclick={onopen}
+  onmousemove={() => onhover?.(true)}
+  onmouseleave={() => onhover?.(false)}
   oncontextmenu={oncontext}
   role="presentation"
   data-thread-id={thread.id}
