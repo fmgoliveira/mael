@@ -302,6 +302,14 @@
     opacity: 1;
     background: var(--hover-fill);
   }
+  /* The wrapper carries the focus ring; the global `.field input` styles must not draw a second one. */
+  .field input:hover,
+  .field input:focus-visible {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    outline: 0;
+  }
   input {
     flex: 1;
     min-width: 8ch;
