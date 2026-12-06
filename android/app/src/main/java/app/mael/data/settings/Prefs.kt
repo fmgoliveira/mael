@@ -20,6 +20,8 @@ data class DevicePrefs(
     val theme: ThemeMode = ThemeMode.System,
     val density: Density = Density.Comfortable,
     val swipe: SwipeConfig = SwipeConfig(),
+    /** The server this device last signed in to, offered again on the sign-in screen. */
+    val lastServer: String? = null,
 )
 
 private val Context.prefsStore: DataStore<Preferences> by preferencesDataStore(name = "prefs")
@@ -38,11 +40,16 @@ class PrefsRepository(context: Context) {
                 leftShort = p.action(LEFT_SHORT) ?: d.swipe.leftShort,
                 leftLong = p.action(LEFT_LONG) ?: d.swipe.leftLong,
             ),
+            lastServer = p[LAST_SERVER],
         )
     }
 
     suspend fun setTheme(mode: ThemeMode) {
         store.edit { it[THEME] = mode.name }
+    }
+
+    suspend fun setLastServer(url: String) {
+        store.edit { it[LAST_SERVER] = url }
     }
 
     suspend fun setDensity(density: Density) {
@@ -64,6 +71,7 @@ class PrefsRepository(context: Context) {
     private companion object {
         val THEME = stringPreferencesKey("theme")
         val DENSITY = stringPreferencesKey("density")
+        val LAST_SERVER = stringPreferencesKey("last_server")
         val RIGHT_SHORT = stringPreferencesKey("swipe.right_short")
         val RIGHT_LONG = stringPreferencesKey("swipe.right_long")
         val LEFT_SHORT = stringPreferencesKey("swipe.left_short")

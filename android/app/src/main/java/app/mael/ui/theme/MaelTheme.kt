@@ -179,8 +179,13 @@ val DisplayFamily = FontFamily(
     Font(R.font.bricolage_grotesque, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
 )
 
-/** UI text (the web's `--font-sans`). */
-val SansFamily: FontFamily = FontFamily.Default
+/** UI text (the web's `--font-sans`): Inter variable, OFL 1.1 (licence in assets/licenses). */
+val SansFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.inter, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.inter, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.inter, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
 
 /** Mael type styles with the theme's font families applied. */
 @Immutable

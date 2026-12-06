@@ -169,4 +169,26 @@ class AuthRepositoryTest {
 
         assertNull(store.load())
     }
+
+    @Test fun `checkServer accepts a Mael health answer`() = runTest {
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"status":"ok"}"""))
+
+        val base = repo.checkServer(baseUrl())
+
+        assertEquals(baseUrl(), base.toString())
+        assertEquals("/api/v1/health", server.takeRequest().path)
+    }
+
+    @Test fun `checkServer rejects other servers, errors and bad addresses`() = runTest {
+        server.enqueue(MockResponse().setBody("<html>hello</html>"))
+        server.enqueue(MockResponse().setBody("""{"status":1}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"status":"down"}"""))
+
+        assertNull(repo.checkServer(baseUrl()))
+        assertNull(repo.checkServer(baseUrl()))
+        assertNull(repo.checkServer(baseUrl()))
+        assertNull(repo.checkServer("   "))
+        server.shutdown()
+        assertNull(repo.checkServer(baseUrl()))
+    }
 }

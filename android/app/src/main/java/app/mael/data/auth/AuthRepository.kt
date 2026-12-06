@@ -82,6 +82,24 @@ class AuthRepository(
     }
 
     /**
+     * The normalized address of the Mael server at [serverUrl], or null when it is not an address or no
+     * Mael server answers `GET /api/v1/health` there with a `status` (web `checkServer`).
+     */
+    suspend fun checkServer(serverUrl: String): HttpUrl? {
+        val base = normalizeServerUrl(serverUrl) ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                http.newCall(Request.Builder().url(base.api("health")).build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body = MaelJson.parseToJsonElement(response.body.string())
+                    val status = (body as? kotlinx.serialization.json.JsonObject)?.get("status")
+                    base.takeIf { status is kotlinx.serialization.json.JsonPrimitive && status.isString }
+                }
+            }.getOrNull()
+        }
+    }
+
+    /**
      * A usable access token, refreshed first when it expires within [skewMillis]. Null when signed
      * out or when the refresh was refused (the session is then cleared).
      */

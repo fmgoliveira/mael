@@ -50,8 +50,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.mael.ui.theme.MaelColorsLight
@@ -121,6 +123,8 @@ fun TextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    textStyle: TextStyle = MaelTheme.type.body,
+    minHeight: Dp = FieldHeight - 6.dp,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -134,18 +138,18 @@ fun TextField(
             inputTransformation = inputTransformation,
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
-            textStyle = MaelTheme.type.body.copy(color = colors.ink),
+            textStyle = textStyle.copy(color = colors.ink),
             cursorBrush = SolidColor(colors.accent),
             modifier = Modifier.fillMaxWidth().semantics { if (label != null) contentDescription = label },
             decorator = { inner ->
                 Row(
-                    Modifier.fieldFrame(focused, error).fillMaxWidth().defaultMinSize(minHeight = FieldHeight - 6.dp)
+                    Modifier.fieldFrame(focused, error).fillMaxWidth().defaultMinSize(minHeight = minHeight)
                         .padding(start = MaelSpacing.space3, end = if (trailing != null) MaelSpacing.space1 else MaelSpacing.space3),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).padding(vertical = MaelSpacing.space2)) {
                         if (placeholder != null && state.text.isEmpty()) {
-                            Text(placeholder, style = MaelTheme.type.body, color = colors.inkSubtle, maxLines = 1)
+                            Text(placeholder, style = textStyle, color = colors.inkSubtle, maxLines = 1, modifier = Modifier.fillMaxWidth())
                         }
                         inner()
                     }
