@@ -11,7 +11,7 @@ import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
 import app.mael.data.db.RoomMailCache
 import app.mael.data.mail.Actions
-import app.mael.data.mail.Undoable
+import app.mael.data.mail.Toast
 import app.mael.data.mail.MailRepository
 import app.mael.data.net.ApiClient
 import app.mael.data.net.normalizeServerUrl
@@ -82,8 +82,8 @@ class AppContainer(private val app: Application) {
     val actions: Actions by lazy { Actions(mail) }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
 
-    /** An Undo toast raised on a screen that closes at once (the thread view); the inbox shows it. */
-    val pendingToast = MutableStateFlow<Undoable?>(null)
+    /** A toast raised on a screen that closes at once (thread view, composer); the inbox shows it. */
+    val pendingToast = MutableStateFlow<Toast?>(null)
 
     @Volatile private var foreground = false
 

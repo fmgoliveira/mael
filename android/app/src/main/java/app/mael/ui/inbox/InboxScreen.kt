@@ -63,7 +63,9 @@ import app.mael.ui.theme.MaelRadius
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
 import app.mael.ui.nav.sharedThread
+import app.mael.data.mail.Toast
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 
@@ -84,9 +86,16 @@ fun InboxScreen(
     var snoozing by remember { mutableStateOf<Collection<String>?>(null) }
 
     LaunchedEffect(vm) {
-        merge(vm.toasts, container.pendingToast.filterNotNull().onEach { container.pendingToast.value = null }).collect { u ->
-            val r = snackbar.showSnackbar(u.message, actionLabel = "Undo", duration = SnackbarDuration.Short)
-            if (r == SnackbarResult.ActionPerformed) vm.undo(u)
+        merge(
+            vm.toasts.map { Toast(it.message, it) },
+            container.pendingToast.filterNotNull().onEach { container.pendingToast.value = null },
+        ).collect { t ->
+            val r = snackbar.showSnackbar(
+                t.message,
+                actionLabel = t.undo?.let { "Undo" },
+                duration = if (t.long) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (r == SnackbarResult.ActionPerformed) t.undo?.let(vm::undo)
         }
     }
     LaunchedEffect(vm) { vm.errors.collect { snackbar.showSnackbar(it) } }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -35,6 +36,10 @@ class ApiClient(
     suspend fun delete(path: String) {
         call<Unit>(Request.Builder().url(url(path)).delete(), null)
     }
+
+    /** Uploads a raw body (a draft attachment): the media type goes in `Content-Type`. */
+    suspend fun <T> upload(path: String, bytes: ByteArray, mime: String, serializer: KSerializer<T>): T =
+        call(Request.Builder().url(url(path)).post(bytes.toRequestBody(mime.toMediaTypeOrNull())), serializer)
 
     /** Raw bytes of a download (attachments, images), with the response's media type. */
     suspend fun bytes(path: String): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {

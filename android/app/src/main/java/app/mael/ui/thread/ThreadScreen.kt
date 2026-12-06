@@ -82,7 +82,7 @@ fun ThreadScreen(
     val server by produceState<HttpUrl?>(null) { value = vm.server() }
     val colors = MaelTheme.colors
     var snoozing by remember { mutableStateOf(false) }
-    val reply: (String, Message?) -> Unit = { mode, m -> m?.let { onCompose(Routes.Composer(mode, it.id)) } }
+    val reply: (String, Message?) -> Unit = { mode, m -> m?.let { onCompose(Routes.Composer(mode, threadId = it.threadId, messageId = it.id)) } }
 
     Scaffold(
         containerColor = colors.bg,

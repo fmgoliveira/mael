@@ -3,6 +3,7 @@ package app.mael.ui.thread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mael.AppContainer
+import app.mael.data.mail.Toast
 import app.mael.data.mail.Undoable
 import app.mael.data.net.ApiException
 import app.mael.data.net.normalizeServerUrl
@@ -133,7 +134,7 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         val ts = current()
         if (ts.isEmpty()) return
         viewModelScope.launch {
-            action(ts)?.let { c.pendingToast.value = it }
+            action(ts)?.let { c.pendingToast.value = Toast(it.message, it) }
             then()
         }
     }

@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.first
 /** A done action the user can take back from the toast. */
 data class Undoable(val message: String, val queueId: String, val inverse: List<Op>)
 
+/** A message for the next screen to show: plain, or with Undo ([long] for a send's undo window). */
+data class Toast(val message: String, val undo: Undoable? = null, val long: Boolean = false)
+
 /**
  * Thread actions with their undo. Port of web/src/lib/actions/index.ts: undo withdraws the op if
  * it has not left yet, otherwise sends the inverse (restoring exact labels where needed).

@@ -10,12 +10,21 @@ object Routes {
 
     @Serializable data class Thread(val threadId: String)
 
-    /** Composer; [mode] is `new`, `reply`, `reply_all` or `forward` (with [messageId]), or a draft. */
+    /**
+     * Composer; [mode] is `new`, `reply`, `reply_all` or `forward` (with [threadId] and [messageId]), or
+     * `draft` with [draftId]. A new message may come prefilled (a share or a mailto: link).
+     */
     @Serializable
     data class Composer(
         val mode: String = "new",
+        val threadId: String? = null,
         val messageId: String? = null,
         val draftId: String? = null,
+        val to: String? = null,
+        val cc: String? = null,
+        val bcc: String? = null,
+        val subject: String? = null,
+        val body: String? = null,
     )
 
     @Serializable data object Settings
