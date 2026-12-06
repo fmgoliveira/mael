@@ -32,6 +32,11 @@
   box-sizing: border-box;
 }
 
+html {
+  /* Phones must not enlarge text on their own (it made mail look zoomed in). */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 html,
 body,
 #app {
