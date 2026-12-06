@@ -38,4 +38,8 @@ signature_new: string | null,
 /**
  * Signature used for replies and forwards, if any.
  */
-signature_reply: string | null, };
+signature_reply: string | null, 
+/**
+ * Left out of the From list when composing (the person does not use this alias).
+ */
+hidden: boolean, };

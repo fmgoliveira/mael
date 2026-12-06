@@ -20,4 +20,8 @@ signature_new: string | null,
 /**
  * Default signature for replies and forwards (a signature id, or `""` for none).
  */
-signature_reply: string | null, };
+signature_reply: string | null, 
+/**
+ * Hide or show the address in the From list. The default address cannot be hidden.
+ */
+hidden: boolean | null, };

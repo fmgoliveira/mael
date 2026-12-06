@@ -37,6 +37,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0010_account_order",
         include_str!("../migrations/0010_account_order.sql"),
     ),
+    (
+        "0011_identity_hidden",
+        include_str!("../migrations/0011_identity_hidden.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {

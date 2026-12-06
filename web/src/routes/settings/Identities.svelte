@@ -29,6 +29,7 @@
         is_default: null,
         signature_new: null,
         signature_reply: null,
+        hidden: null,
         ...p,
       });
       await load();
@@ -94,6 +95,16 @@
               Make default
             </Button>
           {/if}
+          {#if !i.is_default}
+            <label class="show" title="Leave this address out of the From list when writing">
+              <input
+                type="checkbox"
+                checked={!i.hidden}
+                onchange={(e) => patch(i, { hidden: !e.currentTarget.checked })}
+              />
+              In From list
+            </label>
+          {/if}
           {#if i.kind === 'manual'}
             <Button size="sm" variant="danger" onclick={() => remove(i)}>Remove</Button>
           {/if}
@@ -158,6 +169,14 @@
 </section>
 
 <style>
+  .show {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: 12px;
+    color: var(--ink-subtle);
+    white-space: nowrap;
+  }
   .item {
     flex-direction: column;
     align-items: stretch;

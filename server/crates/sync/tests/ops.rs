@@ -84,6 +84,7 @@ async fn env_with(extra_folders: bool) -> Env {
             kind: Default::default(),
             signature_new: None,
             signature_reply: None,
+            hidden: false,
         },
     )
     .await

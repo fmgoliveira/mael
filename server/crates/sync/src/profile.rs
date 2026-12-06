@@ -88,6 +88,7 @@ async fn import_signature(
         &IdentityPatch {
             signature_new: Some(sig.id.clone()),
             signature_reply: Some(sig.id),
+            hidden: None,
             ..Default::default()
         },
     )

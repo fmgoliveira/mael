@@ -292,6 +292,7 @@ pub(crate) fn identity_from_row(r: &sqlx::sqlite::SqliteRow) -> Identity {
         },
         signature_new: r.get("signature_new"),
         signature_reply: r.get("signature_reply"),
+        hidden: r.get("hidden"),
     }
 }
 
@@ -349,10 +350,11 @@ pub async fn patch_identity(
         Some(s) => Some(s.clone()),
         None => current.clone(),
     };
+    let hidden = p.hidden.unwrap_or(cur.hidden) && !is_default;
     let sig_new = pick(&p.signature_new, &cur.signature_new);
     let sig_reply = pick(&p.signature_reply, &cur.signature_reply);
     sqlx::query(
-        "UPDATE identity SET name = ?2, is_default = ?3, signature_new = ?4, signature_reply = ?5
+        "UPDATE identity SET name = ?2, is_default = ?3, signature_new = ?4, signature_reply = ?5, hidden = ?6
          WHERE id = ?1",
     )
     .bind(id)
@@ -360,6 +362,7 @@ pub async fn patch_identity(
     .bind(is_default)
     .bind(&sig_new)
     .bind(&sig_reply)
+    .bind(hidden)
     .execute(&mut *conn)
     .await?;
     touch(conn, "identity", "identity", user_id, id, false).await?;

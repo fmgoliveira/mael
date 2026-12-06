@@ -63,6 +63,7 @@ async fn seed(app: &TestApp, user: &str) {
             kind: Default::default(),
             signature_new: None,
             signature_reply: None,
+            hidden: false,
         },
     )
     .await

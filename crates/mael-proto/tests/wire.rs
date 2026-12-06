@@ -328,6 +328,7 @@ fn core_types_round_trip() {
         kind: Default::default(),
         signature_new: None,
         signature_reply: None,
+        hidden: false,
     });
     for role in [
         MailboxRole::Inbox,

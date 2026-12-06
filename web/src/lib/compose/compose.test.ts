@@ -58,6 +58,7 @@ describe('identity and subject', () => {
       kind: 'primary' as const,
       signature_new: null,
       signature_reply: null,
+      hidden: false,
     },
     {
       id: 'i2',
@@ -68,6 +69,7 @@ describe('identity and subject', () => {
       kind: 'primary' as const,
       signature_new: null,
       signature_reply: null,
+      hidden: false,
     },
     {
       id: 'i3',
@@ -78,6 +80,7 @@ describe('identity and subject', () => {
       kind: 'primary' as const,
       signature_new: null,
       signature_reply: null,
+      hidden: false,
     },
   ];
   it('replies from the address the message was sent to', () => {

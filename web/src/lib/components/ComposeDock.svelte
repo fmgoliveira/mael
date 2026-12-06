@@ -27,7 +27,9 @@
       void composer.send(w.id);
     }
   }
+  /** Hidden addresses stay out of the From list, unless a draft already uses one. */
   const identities = $derived(mail.identities);
+  const fromChoices = (current: string) => identities.filter((i) => !i.hidden || i.id === current);
 </script>
 
 {#if open}
@@ -86,7 +88,7 @@
       </header>
 
       <div class="fields">
-        {#if identities.length > 1}
+        {#if fromChoices(w.identityId).length > 1}
           <div class="field-row">
             <label class="lbl" for="from-{w.id}">From</label>
             <select
@@ -95,7 +97,7 @@
               value={w.identityId}
               onchange={(e) => composer.setIdentity(w.id, e.currentTarget.value)}
             >
-              {#each identities as i (i.id)}
+              {#each fromChoices(w.identityId) as i (i.id)}
                 <option value={i.id}>{i.name ? `${i.name} <${i.email}>` : i.email}</option>
               {/each}
             </select>

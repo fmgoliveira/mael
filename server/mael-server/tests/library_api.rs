@@ -67,6 +67,7 @@ async fn seed_account(app: &TestApp, user: &str, id: &str, email: &str) {
             kind: Default::default(),
             signature_new: None,
             signature_reply: None,
+            hidden: false,
         },
     )
     .await
@@ -434,4 +435,51 @@ async fn suggest_stays_fast_with_tens_of_thousands_of_contacts() {
     let per = start.elapsed() / runs;
     println!("suggest over 30k contacts: {per:?} per request");
     assert!(per.as_millis() < 30, "{per:?}");
+}
+
+#[tokio::test]
+async fn an_alias_can_be_hidden_but_the_default_cannot() {
+    let app = TestApp::new().await;
+    let t = token(&app).await;
+    let user = user_id(&app).await;
+    seed_account(&app, &user, "a1", "me@example.com").await;
+    let (_, v) = app
+        .json(authed(
+            "POST",
+            "/api/v1/accounts/a1/identities",
+            &t,
+            Some(json!({"name":"Shop","email":"shop@example.com"})),
+        ))
+        .await;
+    let alias = v["id"].as_str().unwrap().to_owned();
+    let hide = |id: String, on: bool| {
+        authed(
+            "PATCH",
+            &format!("/api/v1/identities/{id}"),
+            &t,
+            Some(json!({ "hidden": on })),
+        )
+    };
+    let (s, out) = app.json(hide(alias.clone(), true)).await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    assert_eq!(out["hidden"], true);
+    let (_, list) = app
+        .json(authed("GET", "/api/v1/identities", &t, None))
+        .await;
+    assert!(list.as_array().unwrap().iter().any(|i| i["hidden"] == true));
+    // The default address always stays in the list.
+    let default = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["is_default"] == true)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (_, out) = app.json(hide(default, true)).await;
+    assert_eq!(out["hidden"], false);
+    // Showing it again.
+    let (_, out) = app.json(hide(alias, false)).await;
+    assert_eq!(out["hidden"], false);
 }

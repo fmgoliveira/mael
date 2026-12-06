@@ -84,6 +84,9 @@ pub struct Identity {
     /// Signature used for replies and forwards, if any.
     #[serde(default)]
     pub signature_reply: Option<String>,
+    /// Left out of the From list when composing (the person does not use this alias).
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// Where an identity came from.

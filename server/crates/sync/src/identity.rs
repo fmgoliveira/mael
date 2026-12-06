@@ -82,6 +82,7 @@ mod tests {
             kind: IdentityKind::Primary,
             signature_new: None,
             signature_reply: None,
+            hidden: false,
         }
     }
 

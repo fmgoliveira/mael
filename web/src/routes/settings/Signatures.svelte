@@ -37,6 +37,7 @@
         is_default: null,
         signature_new: null,
         signature_reply: null,
+        hidden: null,
         [kind]: i[kind] === s.id ? '' : s.id,
       });
       await loadIdentities();

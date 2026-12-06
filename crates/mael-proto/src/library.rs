@@ -108,6 +108,9 @@ pub struct IdentityPatch {
     pub signature_new: Option<String>,
     /// Default signature for replies and forwards (a signature id, or `""` for none).
     pub signature_reply: Option<String>,
+    /// Hide or show the address in the From list. The default address cannot be hidden.
+    #[serde(default)]
+    pub hidden: Option<bool>,
 }
 
 /// One autocomplete suggestion.
