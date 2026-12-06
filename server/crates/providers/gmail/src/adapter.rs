@@ -632,7 +632,7 @@ impl ProviderAdapter for GmailAdapter {
                         .post::<serde_json::Value>(
                             &format!("/messages/{remote_id}/trash"),
                             &json!({}),
-                            Cost::Normal,
+                            Cost::Interactive,
                         )
                         .await?;
                     return Ok(ApplyOutcome::default());
@@ -642,7 +642,7 @@ impl ProviderAdapter for GmailAdapter {
                         .post::<serde_json::Value>(
                             &format!("/messages/{remote_id}/untrash"),
                             &json!({}),
-                            Cost::Normal,
+                            Cost::Interactive,
                         )
                         .await?;
                 }
@@ -676,7 +676,7 @@ impl ProviderAdapter for GmailAdapter {
                             .post::<serde_json::Value>(
                                 &format!("/messages/{remote_id}/trash"),
                                 &json!({}),
-                                Cost::Normal,
+                                Cost::Interactive,
                             )
                             .await?;
                     }
@@ -701,7 +701,7 @@ impl ProviderAdapter for GmailAdapter {
                         .post(
                             "/drafts",
                             &json!({"message": {"raw": encoded}}),
-                            Cost::Normal,
+                            Cost::Interactive,
                         )
                         .await?;
                     return Ok(ApplyOutcome {
@@ -717,7 +717,7 @@ impl ProviderAdapter for GmailAdapter {
                     .post(
                         "/messages",
                         &json!({"raw": encoded, "labelIds": labels}),
-                        Cost::Normal,
+                        Cost::Interactive,
                     )
                     .await?;
                 Ok(ApplyOutcome {
@@ -937,7 +937,7 @@ impl GmailAdapter {
             .post(
                 &format!("/messages/{id}/modify"),
                 &json!({"addLabelIds": add, "removeLabelIds": remove}),
-                Cost::Normal,
+                Cost::Interactive,
             )
             .await?;
         // The cached copy is stale now.
