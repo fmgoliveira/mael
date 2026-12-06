@@ -10,7 +10,6 @@
   import Toast from './lib/components/Toast.svelte';
   import Tooltips from './lib/components/Tooltips.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
-  import PopOut from './lib/components/PopOut.svelte';
   import { isDesktop } from './lib/platform';
   import { desktop } from './lib/platform/desktop.svelte';
 
@@ -45,7 +44,9 @@
 </script>
 
 {#if desktop.popout && auth.signedIn}
-  <PopOut />
+  {#await import('./lib/components/PopOut.svelte') then { default: PopOut }}
+    <PopOut />
+  {/await}
 {:else if !auth.signedIn || route.name === 'login'}
   <Login onsuccess={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null }, true)} />
 {:else if route.name === 'mail'}
