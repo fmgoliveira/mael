@@ -38,6 +38,7 @@ impl AdapterFactory for Factory {
 }
 
 struct Env {
+    clock: mael_core::scheduler::ManualClock,
     _dir: tempfile::TempDir,
     fake: Fake,
     store: Store,
@@ -86,13 +87,21 @@ async fn env() -> Env {
     .await
     .unwrap();
     drop(conn);
+    let clock = mael_core::scheduler::ManualClock::new(1_800_000_000_000);
     let ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         MasterKey::from_bytes([1; 32]),
         Arc::new(Factory(fake.clone())),
-    );
+    )
+    .with_scheduler(mael_core::scheduler::Scheduler::with_clock(
+        store.clone(),
+        Arc::new(clock.clone()),
+        mael_core::scheduler::SchedulerConfig::default(),
+    ));
+    ops.register_jobs();
     Env {
+        clock,
         _dir: dir,
         fake,
         store,
@@ -404,13 +413,18 @@ async fn sending_uses_gmail_and_keeps_no_extra_copy() {
         attachments: vec![],
     };
     assert!(applied(&e.run(Op::SaveDraft { draft }).await));
-    assert!(applied(
-        &e.run(Op::Send {
+    assert!(matches!(
+        e.run(Op::Send {
             draft_id: mael_proto::DraftId::new("d1"),
-            send_at: None
+            send_at: None,
+            remind_after_days: None
         })
-        .await
+        .await,
+        OpOutcome::Pending
     ));
+    // The undo window passes and the queued mail goes out.
+    e.clock.advance(std::time::Duration::from_secs(60));
+    e.ops.scheduler().run_due().await.unwrap();
     assert_eq!(e.fake.sent().len(), 1);
     // Exactly one message in Sent: Gmail's own, not an appended duplicate.
     e.sync().await;

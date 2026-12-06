@@ -2090,9 +2090,7 @@ async fn people_you_have_written_to_are_not_strangers() {
     e.sync().await;
     gatekeeper_on(&e).await;
     // Mail the user sent to Ana earlier.
-    let sent = format!(
-        "From: me@example.com\r\nTo: Ana <ana@friend.example>\r\nSubject: hi ana\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <sent-1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhello\r\n"
-    );
+    let sent = "From: me@example.com\r\nTo: Ana <ana@friend.example>\r\nSubject: hi ana\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <sent-1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhello\r\n";
     e.server.add_message("Sent", sent.as_bytes(), true);
     e.sync().await;
     e.server.add_message(
