@@ -187,7 +187,7 @@
         </div>
 
         {#if thread.screened}
-          <div class="banner" role="status">
+          <div class="banner m-banner" role="status">
             <span>First time this sender writes to you.</span>
             <Button
               size="sm"
@@ -205,7 +205,7 @@
           </div>
         {/if}
         {#if unsub}
-          <div class="banner" role="status">
+          <div class="banner m-banner" role="status">
             <span>This is a mailing list.</span>
             <Button size="sm" disabled={unsubBusy} onclick={() => void leaveList(false)}>
               {unsub.method === 'url' ? 'Open unsubscribe page' : 'Unsubscribe'}
@@ -366,8 +366,6 @@
     margin-bottom: var(--space-4);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
-    background: var(--accent-soft);
-    color: var(--ink-muted);
     font-size: 13px;
   }
   .banner span {
