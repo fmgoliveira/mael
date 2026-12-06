@@ -54,10 +54,11 @@
     height: var(--space-3);
     z-index: 90;
   }
+  /* Level with the page's header row (68px tall, below the 12px top margin), inside the panel. */
   .controls {
     position: fixed;
-    top: var(--space-2);
-    right: var(--space-3);
+    top: 32px;
+    right: var(--space-4);
     z-index: 91;
     display: flex;
     gap: 2px;
