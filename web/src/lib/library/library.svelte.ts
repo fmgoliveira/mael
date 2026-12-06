@@ -11,9 +11,11 @@ class Library {
   loaded = $state(false);
   private busy: Promise<void> | null = null;
   private again = false;
+  private retry: ReturnType<typeof setTimeout> | undefined;
 
   /** Re-reads everything. Calls made while a read is running collapse into one more read. */
   refresh(): Promise<void> {
+    clearTimeout(this.retry);
     if (this.busy) {
       this.again = true;
       return this.busy;
@@ -33,7 +35,8 @@ class Library {
           this.loaded = true;
         } while (this.again);
       } catch {
-        /* offline: keep what we have; the next change announcement retries */
+        /* offline or the server is busy: keep what we have and try again shortly */
+        this.retry = setTimeout(() => void this.refresh(), 5000);
       } finally {
         this.busy = null;
       }
@@ -42,6 +45,7 @@ class Library {
   }
 
   clear(): void {
+    clearTimeout(this.retry);
     this.signatures = [];
     this.templates = [];
     this.views = [];

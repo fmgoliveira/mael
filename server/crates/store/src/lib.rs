@@ -82,9 +82,10 @@ impl Store {
             .foreign_keys(false)
             // Writers queue behind each other; a big initial sync of several accounts holds the lock for long
             // stretches, and a short timeout turned that into "database is locked" errors.
-            .busy_timeout(Duration::from_secs(60));
+            .busy_timeout(Duration::from_secs(30));
         let pool = SqlitePoolOptions::new()
-            .max_connections(4)
+            // Writers waiting for the lock each hold a connection; readers (the API) need free ones.
+            .max_connections(16)
             .connect_with(options)
             .await?;
         let (tx, _) = tokio::sync::watch::channel(0);
