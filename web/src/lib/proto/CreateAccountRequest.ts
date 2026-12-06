@@ -11,15 +11,19 @@ export type CreateAccountRequest = {
  */
 provider: Provider, 
 /**
- * Display name for the account.
+ * Label of the account, shown only to its owner (sidebar, settings).
  */
 name: string, 
+/**
+ * Name recipients see in `From`. Defaults to `name`.
+ */
+sender_name: string | null, 
 /**
  * Primary email address.
  */
 email: string, 
 /**
- * Colour index 1..=6; the server picks the next free one when absent.
+ * Colour index 1..=12; the server picks the next free one when absent.
  */
 color: number | null, 
 /**

@@ -8,6 +8,7 @@ import { router } from '../router.svelte';
 import { settings, type KeyPreset } from '../settings.svelte';
 import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
+import { openSearch } from '../search/search.svelte';
 import { ui } from '../ui.svelte';
 import type { IconName } from '../components/icons';
 
@@ -134,7 +135,7 @@ export const commands: Command[] = [
     group: 'Actions',
     icon: 'trash',
     needsThread: true,
-    keys: { default: ['#', 'Delete'], gmail: ['#'] },
+    keys: { default: ['Delete', '#'], gmail: ['#'] },
     run: () => actions.trash(),
   },
   {
@@ -194,7 +195,7 @@ export const commands: Command[] = [
     title: 'Open conversation',
     group: 'Navigate',
     keys: { default: ['o'] },
-    run: () => open(list.cursorId),
+    run: () => open(list.current),
   },
   {
     id: 'select',
@@ -202,7 +203,7 @@ export const commands: Command[] = [
     group: 'Navigate',
     keys: { default: ['x'] },
     run: () => {
-      if (list.cursorId) list.toggle(list.cursorId);
+      if (list.current) list.toggle(list.current);
     },
   },
   {
@@ -284,7 +285,7 @@ export const commands: Command[] = [
     group: 'Interface',
     icon: 'search',
     keys: { default: ['/'] },
-    run: () => ui.openPalette(),
+    run: () => openSearch(),
   },
   {
     id: 'cheatsheet',

@@ -51,6 +51,7 @@ async fn env(user: TestUser) -> Env {
         status: AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     let mut conn = store.pool().acquire().await.unwrap();
     upsert_account(&mut conn, &account).await.unwrap();
@@ -73,6 +74,10 @@ async fn env(user: TestUser) -> Env {
             name: "Me".into(),
             email: user.email.clone(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
+            hidden: false,
         },
     )
     .await

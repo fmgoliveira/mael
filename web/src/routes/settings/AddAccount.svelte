@@ -9,6 +9,9 @@
   } from '../../lib/accounts/presets';
   import Button from '../../lib/components/Button.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import { onMount } from 'svelte';
+  import { connectOAuth } from '../../lib/accounts/oauth';
+  import type { OAuthProviders } from '../../lib/proto/OAuthProviders';
   import type { Account } from '../../lib/proto/Account';
   import type { ConnectionSecurity } from '../../lib/proto/ConnectionSecurity';
   import type { CreateAccountRequest } from '../../lib/proto/CreateAccountRequest';
@@ -19,7 +22,10 @@
   const CUSTOM = PRESETS[3]!;
   let preset = $state<Preset>(CUSTOM);
   let email = $state('');
+  /** What recipients see in From. */
   let name = $state('');
+  /** Only you see this: sidebar and settings. */
+  let label = $state('');
   let password = $state('');
   let imapHost = $state(CUSTOM.imapHost);
   let imapPort = $state(CUSTOM.imapPort);
@@ -38,6 +44,25 @@
 
   const live = $derived(created ? (mail.account(created.id) ?? created) : null);
   const status = $derived(live ? statusText(live.status) : null);
+
+  let oauth = $state<OAuthProviders>({ google: false, microsoft: false });
+  onMount(async () => {
+    try {
+      oauth = await api.get<OAuthProviders>('/oauth/providers');
+    } catch {
+      /* IMAP still works */
+    }
+  });
+  async function signIn(p: 'google' | 'microsoft') {
+    busy = true;
+    error = '';
+    try {
+      await connectOAuth(p, null);
+    } catch (err) {
+      error = err instanceof ApiException ? err.message : 'Could not start the sign-in.';
+      busy = false;
+    }
+  }
 
   function choose(p: Preset, manual = true) {
     preset = p;
@@ -79,7 +104,8 @@
     error = '';
     const body: CreateAccountRequest = {
       provider: 'imap',
-      name: name.trim(),
+      name: label.trim() || email.trim(),
+      sender_name: name.trim(),
       email: email.trim(),
       color: null,
       imap: {
@@ -145,6 +171,19 @@
       {/if}
     </div>
   {:else}
+    {#if oauth.google || oauth.microsoft}
+      <div class="sso">
+        {#if oauth.google}
+          <Button onclick={() => signIn('google')} disabled={busy}>Sign in with Google</Button>
+        {/if}
+        {#if oauth.microsoft}
+          <Button onclick={() => signIn('microsoft')} disabled={busy}>
+            Sign in with Microsoft
+          </Button>
+        {/if}
+      </div>
+      <p class="or">or add any account with IMAP</p>
+    {/if}
     <form onsubmit={submit} novalidate>
       <div class="chips" role="radiogroup" aria-label="Provider">
         {#each PRESETS as p (p.id)}
@@ -169,7 +208,18 @@
         />
       </label>
       <label class="field">
-        <span>Your name</span><input bind:value={name} autocomplete="off" required />
+        <span>Your name <small>(shown on sent mail)</small></span><input
+          bind:value={name}
+          autocomplete="off"
+          required
+        />
+      </label>
+      <label class="field">
+        <span>Label <small>(only you see it, optional)</small></span><input
+          bind:value={label}
+          placeholder="Work, Personal, Newsletters…"
+          autocomplete="off"
+        />
       </label>
       <label class="field">
         <span>Password</span><input
@@ -339,5 +389,15 @@
     to {
       transform: rotate(360deg);
     }
+  }
+  .sso {
+    display: flex;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+  .or {
+    margin: var(--space-3) 0;
+    color: var(--ink-muted);
+    font-size: 12px;
   }
 </style>

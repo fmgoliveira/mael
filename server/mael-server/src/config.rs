@@ -34,6 +34,12 @@ pub struct Config {
     pub log_format: LogFormat,
     /// Whether `X-Forwarded-*` headers are trusted (`MAEL_TRUST_PROXY`).
     pub trust_proxy: bool,
+    /// Google OAuth app (`MAEL_GOOGLE_CLIENT_ID` / `MAEL_GOOGLE_CLIENT_SECRET`), if both are set.
+    pub google: Option<(String, String)>,
+    /// Microsoft OAuth app (`MAEL_MS_CLIENT_ID` / `MAEL_MS_CLIENT_SECRET`), if both are set.
+    pub microsoft: Option<(String, String)>,
+    /// Microsoft tenant (`MAEL_MS_TENANT`): `common` (default), `organizations`, `consumers` or a tenant id.
+    pub ms_tenant: String,
 }
 
 /// A configuration problem, phrased for the operator.
@@ -111,6 +117,25 @@ impl Config {
             }
         };
 
+        let pair = |id: &'static str, secret: &'static str| match (get(id), get(secret)) {
+            (Some(i), Some(s)) => Ok(Some((i, s))),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err(ConfigError::Missing(secret)),
+            (None, Some(_)) => Err(ConfigError::Missing(id)),
+        };
+        let google = pair("MAEL_GOOGLE_CLIENT_ID", "MAEL_GOOGLE_CLIENT_SECRET")?;
+        let microsoft = pair("MAEL_MS_CLIENT_ID", "MAEL_MS_CLIENT_SECRET")?;
+        let ms_tenant = get("MAEL_MS_TENANT").unwrap_or_else(|| "common".into());
+        if !ms_tenant
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        {
+            return Err(ConfigError::Invalid {
+                var: "MAEL_MS_TENANT",
+                reason: "must be `common`, `organizations`, `consumers` or a tenant id".into(),
+            });
+        }
+
         Ok(Self {
             bind,
             data_dir,
@@ -119,6 +144,9 @@ impl Config {
             log_filter: get("MAEL_LOG").unwrap_or_else(|| "info".into()),
             log_format,
             trust_proxy,
+            google,
+            microsoft,
+            ms_tenant,
         })
     }
 }
@@ -168,6 +196,26 @@ mod tests {
             cfg(&[("MAEL_MASTER_KEY", "  ")]).unwrap_err(),
             ConfigError::Missing("MAEL_MASTER_KEY")
         );
+    }
+
+    #[test]
+    fn oauth_apps_need_both_halves() {
+        let key = ("MAEL_MASTER_KEY", KEY);
+        assert!(cfg(&[key]).unwrap().google.is_none());
+        let c = cfg(&[
+            key,
+            ("MAEL_GOOGLE_CLIENT_ID", "id"),
+            ("MAEL_GOOGLE_CLIENT_SECRET", "sec"),
+            ("MAEL_MS_TENANT", "consumers"),
+        ])
+        .unwrap();
+        assert_eq!(c.google, Some(("id".into(), "sec".into())));
+        assert_eq!(c.ms_tenant, "consumers");
+        assert_eq!(
+            cfg(&[key, ("MAEL_MS_CLIENT_ID", "id")]).unwrap_err(),
+            ConfigError::Missing("MAEL_MS_CLIENT_SECRET")
+        );
+        assert!(cfg(&[key, ("MAEL_MS_TENANT", "a/b")]).is_err());
     }
 
     #[test]

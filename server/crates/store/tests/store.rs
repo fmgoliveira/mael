@@ -31,6 +31,7 @@ fn account(id: &str) -> AccountRecord {
         status: AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     }
 }
 

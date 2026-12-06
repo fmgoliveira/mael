@@ -77,3 +77,24 @@ fn map_err(e: mail_send::Error) -> ProviderError {
         other => ProviderError::Protocol(other.to_string()),
     }
 }
+
+/// Connects and authenticates against the SMTP server without sending anything.
+pub async fn check(cfg: &ImapConfig) -> ProviderResult<()> {
+    let connector = TlsConnector::from(tls_config()?);
+    let builder =
+        SmtpClientBuilder::new_with_tls_connector(cfg.smtp_host.clone(), cfg.smtp_port, connector)
+            .implicit_tls(cfg.smtp_security == ConnectionSecurity::Tls)
+            .timeout(SMTP_TIMEOUT)
+            .credentials((cfg.username.clone(), cfg.password.clone()));
+    match cfg.smtp_security {
+        ConnectionSecurity::Plain => {
+            let client = builder.connect_plain().await.map_err(map_err)?;
+            let _ = client.quit().await;
+        }
+        _ => {
+            let client = builder.connect().await.map_err(map_err)?;
+            let _ = client.quit().await;
+        }
+    }
+    Ok(())
+}

@@ -155,3 +155,105 @@ test('a rejected action reverts and says why', async ({ page, context }) => {
   await expect(page.getByText(/Couldn't mark as done: rejected by the mock/)).toBeVisible();
   await expect(rowOf(page, 'Payment received')).toBeVisible();
 });
+
+test('a shortcut acts on the row under the pointer, not the last one opened', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 12 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  const first = page.locator('[data-thread-id]').nth(0);
+  const third = page.locator('[data-thread-id]').nth(2);
+  await first.click();
+  await page.goBack();
+  const id = await third.getAttribute('data-thread-id');
+  await third.hover();
+  await page.keyboard.press('e');
+  await expect.poll(() => JSON.stringify(server.opsReceived)).toContain(id!);
+});
+
+test('Move to applies the chosen folder: no script error, the conversation leaves the inbox', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/mail/all_inboxes');
+  const first = page.locator('[data-thread-id]').first();
+  const id = await first.getAttribute('data-thread-id');
+  await first.hover();
+  await page.keyboard.press('v');
+  await page.getByRole('dialog', { name: 'Move to' }).waitFor();
+  await page
+    .getByRole('option', { name: /Archive/ })
+    .first()
+    .click();
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('buttons with a title get the app tooltip, with the key as a hint', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().click();
+  const move = page.getByRole('button', { name: 'Move to folder' });
+  await move.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('Move to');
+  await expect(tip.locator('kbd')).toHaveText('V');
+  // The browser's own tooltip is gone.
+  await expect(move).not.toHaveAttribute('title', /.+/);
+  await page.mouse.move(5, 5);
+  await expect(tip).toBeHidden();
+});
+
+test('tapping outside the Move to picker closes it without opening what is underneath', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().hover();
+  await page.keyboard.press('v');
+  await page.getByRole('dialog', { name: 'Move to' }).waitFor();
+  await page.mouse.click(195, 760);
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+  await expect(page).toHaveURL(/all_inboxes$/);
+});
+
+test('on touch, pressing and holding an icon shows its tooltip and does not trigger it', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().click();
+  const move = page.getByRole('button', { name: 'Move to folder' });
+  await move.waitFor();
+  // The mouse stays where the row was clicked; keep it off the dock so only the touch shows a tip.
+  await page.mouse.move(2, 2);
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  const touch = (type: string) =>
+    move.evaluate(
+      (el, t) =>
+        el.dispatchEvent(
+          new PointerEvent(t, { pointerType: 'touch', bubbles: true, cancelable: true }),
+        ),
+      type,
+    );
+  await touch('pointerdown');
+  await expect(page.getByRole('tooltip')).toContainText('Move to');
+  await touch('pointerup');
+  await move.evaluate((el) => (el as HTMLElement).click());
+  await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+});

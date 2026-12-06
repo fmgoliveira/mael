@@ -2,17 +2,20 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use mael_core::auth::AuthContext;
 use mael_core::secrets::put_secret;
 use mael_proto::{
     Account, AccountId, AccountPatch, AccountStatus, ConnectionSecurity, CreateAccountRequest,
-    Identity, IdentityId, ImapSettings, Provider,
+    Identity, IdentityId, ImapSettings, MailboxRole, Provider, ReorderAccountsRequest,
+    TestAccountResponse,
 };
 use mael_store::accounts::{
-    delete_account, get_account, list_accounts, upsert_account, upsert_identity, AccountRecord,
+    delete_account, get_account, list_accounts, set_account_order, upsert_account, upsert_identity,
+    AccountRecord,
 };
+use mael_store::mailboxes::list_mailboxes;
 use mael_store::new_id;
 
 use super::error::ApiError;
@@ -25,10 +28,12 @@ pub const PASSWORD_SECRET: &str = "password";
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounts", get(list).post(create))
+        .route("/accounts/test", post(test))
+        .route("/accounts/order", put(reorder))
         .route("/accounts/{id}", get(show).patch(patch).delete(remove))
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -39,10 +44,10 @@ fn is_loopback(host: &str) -> bool {
 }
 
 fn validate_color(c: u8) -> Result<(), ApiError> {
-    if (1..=6).contains(&c) {
+    if (1..=12).contains(&c) {
         Ok(())
     } else {
-        Err(ApiError::bad_request("color must be between 1 and 6"))
+        Err(ApiError::bad_request("color must be between 1 and 12"))
     }
 }
 
@@ -67,6 +72,13 @@ fn validate_imap(s: &ImapSettings) -> Result<(), ApiError> {
         return Err(ApiError::bad_request("username and password are required"));
     }
     Ok(())
+}
+
+/// The first colour no account uses yet, else cycle.
+pub(super) fn next_color(existing: &[AccountRecord]) -> u8 {
+    (1..=12u8)
+        .find(|c| existing.iter().all(|a| a.color != *c))
+        .unwrap_or((existing.len() % 12) as u8 + 1)
 }
 
 fn to_proto(a: &AccountRecord) -> Account {
@@ -111,6 +123,14 @@ async fn create(
         ));
     }
     let name = req.name.trim().to_owned();
+    // What recipients see; the label above is only for the person who owns the account.
+    let sender_name = req
+        .sender_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(&name)
+        .to_owned();
     let email = req.email.trim().to_owned();
     if name.is_empty() {
         return Err(ApiError::bad_request("name is required"));
@@ -138,12 +158,7 @@ async fn create(
             "this account is already connected",
         ));
     }
-    // The first colour no account uses yet, else cycle.
-    let color = req.color.unwrap_or_else(|| {
-        (1..=6u8)
-            .find(|c| existing.iter().all(|a| a.color != *c))
-            .unwrap_or((existing.len() % 6) as u8 + 1)
-    });
+    let color = req.color.unwrap_or_else(|| next_color(&existing));
     let mut config = serde_json::to_value(&imap).map_err(ApiError::internal)?;
     if let Some(o) = config.as_object_mut() {
         o.remove("password");
@@ -160,6 +175,7 @@ async fn create(
         status: AccountStatus::Syncing,
         status_detail: None,
         created_at: now_ms(),
+        position: 0,
     };
     upsert_account(&mut tx, &rec).await?;
     put_secret(
@@ -178,9 +194,13 @@ async fn create(
         &Identity {
             id: IdentityId::new(new_id()),
             account_id: AccountId::new(id.clone()),
-            name,
+            name: sender_name,
             email,
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
+            hidden: false,
         },
     )
     .await?;
@@ -188,6 +208,58 @@ async fn create(
     state.store.announce().await;
     state.supervisor.start(&id);
     Ok((StatusCode::CREATED, Json(to_proto(&rec))))
+}
+
+/// Tries an IMAP/SMTP login without saving anything.
+async fn test(
+    Extension(_ctx): Extension<AuthContext>,
+    Json(req): Json<CreateAccountRequest>,
+) -> Result<Json<TestAccountResponse>, ApiError> {
+    let imap = match (req.provider, req.imap) {
+        (Provider::Imap, Some(i)) => i,
+        (Provider::Imap, None) => return Err(ApiError::bad_request("imap settings are required")),
+        _ => {
+            return Err(ApiError::bad_request(
+                "only imap accounts can be tested; Gmail and Outlook sign in through OAuth",
+            ))
+        }
+    };
+    validate_imap(&imap)?;
+    let cfg = mael_imap::ImapConfig::from_settings(&imap);
+    // A hung server must not hold the request forever.
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        mael_imap::test_connection(cfg),
+    )
+    .await;
+    Ok(Json(match result {
+        Ok(Ok(detail)) => TestAccountResponse {
+            ok: true,
+            detail: Some(detail),
+        },
+        Ok(Err(e)) => TestAccountResponse {
+            ok: false,
+            detail: Some(e.to_string()),
+        },
+        Err(_) => TestAccountResponse {
+            ok: false,
+            detail: Some("the server did not answer in time".into()),
+        },
+    }))
+}
+
+async fn reorder(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Json(p): Json<ReorderAccountsRequest>,
+) -> Result<Json<Vec<Account>>, ApiError> {
+    let ids: Vec<String> = p.ids.iter().map(|i| i.as_str().to_owned()).collect();
+    let mut tx = state.store.begin().await?;
+    set_account_order(&mut tx, &ctx.user_id, &ids).await?;
+    tx.commit().await?;
+    let mut conn = state.store.pool().acquire().await?;
+    let list = list_accounts(&mut conn, &ctx.user_id).await?;
+    Ok(Json(list.iter().map(|a| a.to_proto()).collect()))
 }
 
 async fn patch(
@@ -209,9 +281,46 @@ async fn patch(
         rec.color = c;
     }
     let mut conn = state.store.pool().acquire().await?;
-    if upsert_account(&mut conn, &rec).await?.changed() {
-        drop(conn);
+    if let Some(overrides) = p.role_overrides {
+        let boxes = list_mailboxes(&mut conn, &rec.id).await?;
+        let mut map = mael_sync::engine::role_overrides(&rec.config);
+        for o in &overrides {
+            let mb = boxes
+                .iter()
+                .find(|m| m.id == o.mailbox_id.as_str())
+                .ok_or_else(|| ApiError::bad_request("mailbox not found in this account"))?;
+            match o.role {
+                Some(MailboxRole::Snoozed) => {
+                    return Err(ApiError::bad_request("the Snoozed role is managed by Mael"))
+                }
+                Some(r) => {
+                    map.insert(mb.remote_id.clone(), r);
+                }
+                None => {
+                    map.remove(&mb.remote_id);
+                }
+            }
+        }
+        let value = serde_json::to_value(&map).map_err(ApiError::internal)?;
+        if let Some(o) = rec.config.as_object_mut() {
+            o.insert("role_overrides".into(), value);
+        }
+        // Show the new role at once; the next sync keeps it because reconcile reads the overrides.
+        let mut tx_boxes = boxes;
+        for o in &overrides {
+            if let Some(mb) = tx_boxes.iter_mut().find(|m| m.id == o.mailbox_id.as_str()) {
+                if let Some(r) = o.role {
+                    mb.role = r;
+                    mael_store::mailboxes::upsert_mailbox(&mut conn, mb).await?;
+                }
+            }
+        }
+    }
+    let changed = upsert_account(&mut conn, &rec).await?.changed();
+    drop(conn);
+    if changed {
         state.store.announce().await;
+        state.supervisor.sync_now(&rec.id);
     }
     Ok(Json(to_proto(&rec)))
 }

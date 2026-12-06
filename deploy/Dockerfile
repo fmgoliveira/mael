@@ -10,6 +10,10 @@ COPY web ./
 RUN npm run build
 
 FROM rust:1.97-alpine AS build
+# `fast` builds several times quicker than `release` (no LTO, parallel codegen) and runs a few
+# percent slower, which a single-user mail server will not notice. Release images are built with
+# `--build-arg PROFILE=release` (.github/workflows/release.yml).
+ARG PROFILE=fast
 WORKDIR /src
 # Only what the server needs; web/, android/, desktop/ stay out of the context (see .dockerignore).
 COPY Cargo.toml Cargo.lock ./
@@ -19,10 +23,15 @@ COPY server ./server
 # The server embeds the built web app (server/mael-server/src/static_files.rs).
 COPY --from=web /web/dist ./web/dist
 # musl targets link statically by default, so the result runs on a distroless base.
+# The cache mounts keep downloaded crates and compiled dependencies between builds on the same
+# machine, so after the first build only the workspace crates are compiled again. (They are
+# dropped by `docker builder prune` and `--no-cache`; BuildKit must be on, which is the default
+# in current Docker.)
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p mael-server \
-    && install -D target/release/mael-server /out/mael-server \
+    cargo build --profile "$PROFILE" --locked -p mael-server \
+    && install -D "target/$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE")/mael-server" /out/mael-server \
     && mkdir -p /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot

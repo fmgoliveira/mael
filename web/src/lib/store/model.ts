@@ -62,7 +62,17 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
     case 'sent':
       return mb.hasRole(t, 'sent');
     case 'done':
-      return mb.hasRole(t, 'archive');
+      // Filed away (archive or a folder of its own), nothing left in the inbox.
+      return (
+        (mb.hasRole(t, 'archive') || mb.hasRole(t, 'custom')) &&
+        !mb.hasRole(t, 'inbox') &&
+        !mb.hasRole(t, 'spam') &&
+        !mb.hasRole(t, 'trash')
+      );
+    case 'spam':
+      return mb.hasRole(t, 'spam');
+    case 'trash':
+      return mb.hasRole(t, 'trash');
     case 'category':
       return t.category === arg && mb.hasRole(t, 'inbox');
     default:
@@ -86,10 +96,18 @@ export function viewTitle(view: ViewId, accounts: Account[], mailboxes: MailboxI
       return 'Sent';
     case 'done':
       return 'Done';
+    case 'spam':
+      return 'Spam';
+    case 'trash':
+      return 'Trash';
     case 'account':
       return accounts.find((a) => a.id === arg)?.name ?? 'Account';
     case 'mailbox':
       return mailboxes.get(arg)?.name ?? 'Folder';
+    case 'search':
+      return arg ? `Search: ${arg}` : 'Search';
+    case 'view':
+      return 'View';
     case 'category':
       return arg.charAt(0).toUpperCase() + arg.slice(1);
     default:

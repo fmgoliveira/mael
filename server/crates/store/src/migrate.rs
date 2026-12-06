@@ -17,6 +17,30 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0005_img_cache",
         include_str!("../migrations/0005_img_cache.sql"),
     ),
+    (
+        "0006_settings_uploads",
+        include_str!("../migrations/0006_settings_uploads.sql"),
+    ),
+    (
+        "0007_oauth_state",
+        include_str!("../migrations/0007_oauth_state.sql"),
+    ),
+    (
+        "0008_library",
+        include_str!("../migrations/0008_library.sql"),
+    ),
+    (
+        "0009_avatars",
+        include_str!("../migrations/0009_avatars.sql"),
+    ),
+    (
+        "0010_account_order",
+        include_str!("../migrations/0010_account_order.sql"),
+    ),
+    (
+        "0011_identity_hidden",
+        include_str!("../migrations/0011_identity_hidden.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
@@ -25,16 +49,18 @@ pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    // All pending migrations in one transaction: a fresh database pays for one commit, not one per file.
+    let mut tx = pool.begin().await?;
+    let mut applied = Vec::new();
     for (name, sql) in MIGRATIONS {
         let done: Option<String> =
             sqlx::query_scalar("SELECT name FROM schema_migration WHERE name = ?1")
                 .bind(*name)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *tx)
                 .await?;
         if done.is_some() {
             continue;
         }
-        let mut tx = pool.begin().await?;
         // `raw_sql` runs a multi-statement script.
         sqlx::raw_sql(*sql)
             .execute(&mut *tx)
@@ -44,7 +70,10 @@ pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
             .bind(*name)
             .execute(&mut *tx)
             .await?;
-        tx.commit().await?;
+        applied.push(*name);
+    }
+    tx.commit().await?;
+    for name in applied {
         tracing::info!(migration = name, "applied migration");
     }
     Ok(())

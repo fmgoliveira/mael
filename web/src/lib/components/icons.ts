@@ -46,6 +46,7 @@ export const icons = {
   'chevron-right': p('m9 18 6-6-6-6'),
   'chevron-left': p('m15 18-6-6 6-6'),
   'chevron-up': p('m18 15-6-6-6 6'),
+  grip: p('M9 6h.01', 'M9 12h.01', 'M9 18h.01', 'M15 6h.01', 'M15 12h.01', 'M15 18h.01'),
   x: p('M18 6 6 18', 'm6 6 12 12'),
   pencil: p('M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z', 'm15 5 4 4'),
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',

@@ -118,6 +118,33 @@ export class ApiClient {
     return res.blob();
   }
 
+  /** Uploads a file as the raw request body (drafts' attachments and pasted images). */
+  async upload<T>(path: string, body: Blob, type: string): Promise<T> {
+    const go = (token: string | undefined) => {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': type || 'application/octet-stream',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return this.doFetch(this.url(path), {
+        method: 'POST',
+        headers,
+        body,
+        cache: 'no-store',
+      }).catch(() => {
+        throw new ApiException(0, 'network', 'Cannot reach the server');
+      });
+    };
+    let session = this.store.load();
+    if (session && session.accessExpiresAt <= this.now()) session = await this.refresh(session);
+    let res = await go(session?.accessToken);
+    if (res.status === 401 && session) {
+      const next = await this.refresh(session);
+      if (next) res = await go(next.accessToken);
+    }
+    return this.parse<T>(res);
+  }
+
   /** Calls an endpoint that needs no token (login, refresh). */
   async anonymous<T>(method: string, path: string, body?: unknown): Promise<T> {
     return this.parse<T>(await this.send(method, path, body, undefined));
@@ -128,6 +155,9 @@ export class ApiClient {
   }
   post<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('POST', path, body);
+  }
+  put<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>('PUT', path, body);
   }
   patch<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('PATCH', path, body);

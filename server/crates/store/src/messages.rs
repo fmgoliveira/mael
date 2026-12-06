@@ -692,3 +692,27 @@ pub async fn find_pending_placement(
     .fetch_optional(conn)
     .await?)
 }
+
+/// Adds a message to a mailbox it was not in (a label or a copy). `remote_id` is `None` until the
+/// next sync of that mailbox reports it.
+pub async fn add_placement(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    mailbox_id: &str,
+    remote_id: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO message_mailbox (message_id, mailbox_id, user_id, remote_id)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(message_id, mailbox_id) DO UPDATE SET remote_id = COALESCE(excluded.remote_id, remote_id)",
+    )
+    .bind(message_id)
+    .bind(mailbox_id)
+    .bind(user_id)
+    .bind(remote_id)
+    .execute(&mut *conn)
+    .await?;
+    touch(conn, "message", "message", user_id, message_id, false).await?;
+    Ok(())
+}

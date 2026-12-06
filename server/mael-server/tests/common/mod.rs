@@ -41,8 +41,18 @@ impl TestApp {
             .unwrap()
             .as_bytes()
             .to_vec();
+        let oauth = mael_core::oauth::OAuthClient::new(
+            mael_core::tls::test_http_client(),
+            None,
+            None,
+            mael_core::oauth::Endpoints::production("common"),
+        );
         let factory: std::sync::Arc<dyn mael_sync::supervisor::AdapterFactory> =
-            std::sync::Arc::new(mael_server::providers::Providers);
+            std::sync::Arc::new(mael_server::providers::Providers::new(
+                oauth.clone(),
+                store.clone(),
+                key.clone(),
+            ));
         let supervisor = mael_sync::supervisor::Supervisor::new(
             store.clone(),
             blobs.clone(),
@@ -52,12 +62,23 @@ impl TestApp {
         );
         let ops =
             mael_sync::ops::OpsEngine::new(store.clone(), blobs.clone(), key.clone(), factory);
+        let index_dir = dir.path().join("index");
+        let search = mael_search::SearchIndex::in_ram().unwrap();
+        let indexer = mael_search::indexer::Indexer::new(
+            store.clone(),
+            blobs.clone(),
+            search.clone(),
+            &index_dir,
+        );
         let state = AppState {
+            search,
+            indexer,
             store,
             blobs,
             auth,
             supervisor,
             ops,
+            oauth,
             img_allow_private: false,
             key,
             trust_proxy: true,

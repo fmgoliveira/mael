@@ -2,15 +2,35 @@
   import { api, ApiException } from '../../lib/api';
   import { statusText } from '../../lib/accounts/presets';
   import Button from '../../lib/components/Button.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
   import type { Account } from '../../lib/proto/Account';
   import { mail } from '../../lib/sync/mail.svelte';
   import { toasts } from '../../lib/toast.svelte';
   import AddAccount from './AddAccount.svelte';
+  import { connectOAuth, oauthMessage } from '../../lib/accounts/oauth';
+  import { onMount } from 'svelte';
 
   let adding = $state(false);
   let removing = $state<string | null>(null);
   let confirming = $state<string | null>(null);
   let error = $state('');
+
+  // The provider sends the browser back here with the result of the sign-in.
+  onMount(() => {
+    const q = new URLSearchParams(location.search);
+    const bad = q.get('oauth_error');
+    if (q.has('connected')) toasts.show('Account connected. Its mail is syncing.');
+    if (bad) error = oauthMessage(bad, q.get('detail'));
+    if (q.has('connected') || bad) history.replaceState(null, '', location.pathname);
+  });
+
+  async function reconnect(a: Account) {
+    try {
+      await connectOAuth(a.provider === 'gmail' ? 'google' : 'microsoft', a.id);
+    } catch (e) {
+      error = e instanceof ApiException ? e.message : 'Could not start the sign-in.';
+    }
+  }
 
   async function patch(a: Account, change: { name?: string; color?: number }) {
     const before = a;
@@ -24,6 +44,49 @@
       mail.applyAccount(before);
       error = e instanceof ApiException ? e.message : 'Could not save the change.';
     }
+  }
+
+  /** Saves a new order; the list follows at once and goes back if the server refuses. */
+  async function reorder(ids: string[]) {
+    const before = mail.accounts;
+    mail.applyOrder(ids);
+    try {
+      const saved = await api.put<Account[]>('/accounts/order', { ids });
+      for (const acc of saved) mail.applyAccount(acc);
+      error = '';
+    } catch (e) {
+      for (const acc of before) mail.applyAccount(acc);
+      error = e instanceof ApiException ? e.message : 'Could not save the order.';
+    }
+  }
+
+  /** The row picked up by its handle, and the row it hovers over. */
+  let dragging = $state<string | null>(null);
+  let over = $state<string | null>(null);
+  /** Only the handle starts a drag, so the label field keeps its normal text selection. */
+  let armed = $state<string | null>(null);
+
+  function drop(target: string) {
+    const from = dragging;
+    dragging = over = armed = null;
+    if (!from || from === target) return;
+    const ids = mail.accounts.map((x) => x.id);
+    ids.splice(ids.indexOf(from), 1);
+    ids.splice(ids.indexOf(target), 0, from);
+    void reorder(ids);
+  }
+
+  /** Keyboard: the handle moves its row with the arrow keys. */
+  function nudge(a: Account, e: KeyboardEvent) {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const ids = mail.accounts.map((x) => x.id);
+    const i = ids.indexOf(a.id);
+    const j = i + by;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    void reorder(ids);
   }
 
   function rename(a: Account, e: Event) {
@@ -52,9 +115,7 @@
   <header>
     <div>
       <h2 class="s-title">Accounts</h2>
-      <p class="hint">
-        Mail accounts synced by your Mael server. Gmail and Outlook sign-in arrive soon.
-      </p>
+      <p class="hint">Mail accounts synced by your Mael server.</p>
     </div>
     {#if !adding}<Button variant="primary" onclick={() => (adding = true)}>Add account</Button>{/if}
   </header>
@@ -69,13 +130,44 @@
     <ul class="s-card">
       {#each mail.accounts as a (a.id)}
         {@const st = statusText(a.status)}
-        <li class="s-row">
+        <li
+          class="s-row"
+          class:dragging={dragging === a.id}
+          class:over={over === a.id && dragging !== a.id}
+          draggable={armed === a.id}
+          ondragstart={(e) => {
+            dragging = a.id;
+            e.dataTransfer?.setData('text/plain', a.id);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+          }}
+          ondragover={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            over = a.id;
+          }}
+          ondrop={(e) => {
+            e.preventDefault();
+            drop(a.id);
+          }}
+          ondragend={() => (dragging = over = armed = null)}
+        >
+          <button
+            type="button"
+            class="grip"
+            aria-label="Reorder {a.name}: drag, or use the arrow keys"
+            onpointerdown={() => (armed = a.id)}
+            onpointerup={() => (armed = null)}
+            onkeydown={(e) => nudge(a, e)}
+          >
+            <Icon name="grip" size={16} />
+          </button>
           <span class="dot" style:background="var(--account-{a.color})" aria-hidden="true"></span>
           <div class="meta">
             <input
               class="name"
               value={a.name}
-              aria-label="Name of {a.email}"
+              aria-label="Label of {a.email}"
+              title="Label: only you see it. Sent mail uses the name under Addresses."
               onblur={(e) => rename(a, e)}
               onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
@@ -91,10 +183,12 @@
                       : 'Offline'}
               </span>
             </div>
-            {#if st.tone === 'bad'}<p class="why" role="status">{st.text}</p>{/if}
+            {#if st.tone === 'bad'}<p class="why" role="status">
+                {a.status_detail ?? st.text}
+              </p>{/if}
           </div>
           <div class="colors" role="radiogroup" aria-label="Colour of {a.email}">
-            {#each [1, 2, 3, 4, 5, 6] as c (c)}
+            {#each Array.from({ length: 12 }, (_, i) => i + 1) as c (c)}
               <button
                 type="button"
                 role="radio"
@@ -106,6 +200,9 @@
               ></button>
             {/each}
           </div>
+          {#if a.status === 'auth_error' && (a.provider === 'gmail' || a.provider === 'graph')}
+            <Button size="sm" onclick={() => reconnect(a)}>Reconnect</Button>
+          {/if}
           {#if confirming === a.id}
             <Button
               variant="danger"
@@ -128,6 +225,32 @@
 </section>
 
 <style>
+  .grip {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--ink-subtle);
+    cursor: grab;
+  }
+  .grip:hover {
+    background: var(--bg-hover);
+    color: var(--ink);
+  }
+  .grip:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+  .s-row.dragging {
+    opacity: 0.45;
+  }
+  .s-row.over {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
   header {
     display: flex;
     align-items: flex-start;
@@ -192,6 +315,7 @@
     color: var(--danger);
   }
   .why {
+    overflow-wrap: anywhere;
     margin: var(--space-1) 0 0;
     font-size: 12px;
     color: var(--danger);
@@ -215,5 +339,23 @@
     box-shadow:
       0 0 0 2px var(--bg),
       0 0 0 4px var(--ink-muted);
+  }
+  @media (max-width: 719px) {
+    /* Grip, dot, name and the buttons share the first line; the colours get a line of their own. */
+    .s-row {
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+    }
+    .colors {
+      order: 10;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+    .colors button {
+      width: 22px;
+      height: 22px;
+    }
   }
 </style>

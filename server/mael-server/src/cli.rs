@@ -14,6 +14,8 @@ pub enum Command {
         /// Login email.
         email: String,
     },
+    /// Rebuild the search index from the database.
+    Reindex,
     /// Write a consistent backup of the database and blobs.
     Backup {
         /// Destination directory.
@@ -37,6 +39,7 @@ mael-server [COMMAND]
 Commands:
   serve                          Run the server (default)
   user create --email <address>  Create the owner account (prompts for a password)
+  reindex                        Rebuild the search index
   backup --to <dir>              Write a consistent backup (database + blobs)
   restore --from <dir>           Restore a backup into an empty data directory
   healthcheck                    Exit 0 if the local server answers /api/v1/health
@@ -56,6 +59,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     match a.as_slice() {
         [] | ["serve"] => Ok(Command::Serve),
         ["healthcheck"] => Ok(Command::Healthcheck),
+        ["reindex"] => Ok(Command::Reindex),
         ["--version"] | ["-V"] => Ok(Command::Version),
         ["--help"] | ["-h"] | ["help"] => Ok(Command::Help),
         ["user", "create", rest @ ..] => Ok(Command::UserCreate {
@@ -102,6 +106,12 @@ pub async fn run(command: Command, config: &crate::config::Config) -> anyhow::Re
                 Some(true) => println!("Master key verified against stored secrets."),
                 None => println!("No account secrets stored yet."),
             }
+            Ok(())
+        }
+        Command::Reindex => {
+            let state = crate::build_state(config).await?;
+            let n = state.indexer.rebuild().await?;
+            println!("Indexed {n} messages.");
             Ok(())
         }
         Command::Healthcheck => healthcheck(config.bind).await,

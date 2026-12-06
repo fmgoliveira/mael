@@ -9,6 +9,7 @@
 
 mod auth;
 mod ids;
+mod library;
 mod mail;
 mod ops;
 mod read;
@@ -16,6 +17,7 @@ mod sync;
 
 pub use auth::*;
 pub use ids::*;
+pub use library::*;
 pub use mail::*;
 pub use ops::*;
 pub use read::*;

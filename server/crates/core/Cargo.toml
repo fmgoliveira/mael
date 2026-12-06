@@ -18,10 +18,17 @@ thiserror.workspace = true
 totp-rs.workspace = true
 tracing.workspace = true
 mael-proto.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+async-trait.workspace = true
 
 [dev-dependencies]
 totp-rs.workspace = true
 tempfile = "3"
+wiremock.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [lints]

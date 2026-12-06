@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Address } from '../proto/Address';
   import { hueFor, initials } from '../format';
+  import { avatarUrl } from '../mail/avatars';
 
   let {
     address,
@@ -8,6 +9,19 @@
     accountColor,
   }: { address?: Address; size?: number; accountColor?: number } = $props();
   const hue = $derived(hueFor(address?.email ?? ''));
+
+  /** The provider's picture, when there is one; the initials show until it arrives. */
+  let photo = $state<string | null>(null);
+  $effect(() => {
+    const email = address?.email;
+    photo = null;
+    if (!email) return;
+    let stale = false;
+    void avatarUrl(email).then((u) => {
+      if (!stale) photo = u;
+    });
+    return () => (stale = true);
+  });
 </script>
 
 <span
@@ -19,7 +33,7 @@
   style:font-size="{Math.round(size * 0.38)}px"
   aria-hidden="true"
 >
-  {initials(address)}
+  {#if photo}<img src={photo} alt="" draggable="false" />{:else}{initials(address)}{/if}
   {#if accountColor}
     <i style:background="var(--account-{accountColor})"></i>
   {/if}
@@ -35,6 +49,12 @@
     font-weight: 600;
     letter-spacing: 0.01em;
     user-select: none;
+  }
+  img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
   }
   i {
     position: absolute;

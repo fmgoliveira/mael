@@ -2,8 +2,11 @@
   /** The stack of compose windows pinned to the bottom right (full-screen and minimised pills included). */
   import { composer, type ComposeWindow } from '../compose/compose.svelte';
   import { mail } from '../sync/mail.svelte';
+  import { library } from '../library/library.svelte';
+  import { formatBytes } from '../format';
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
+  import Dropdown from './Dropdown.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
 
@@ -25,7 +28,9 @@
       void composer.send(w.id);
     }
   }
+  /** Hidden addresses stay out of the From list, unless a draft already uses one. */
   const identities = $derived(mail.identities);
+  const fromChoices = (current: string) => identities.filter((i) => !i.hidden || i.id === current);
 </script>
 
 {#if open}
@@ -84,22 +89,20 @@
       </header>
 
       <div class="fields">
-        {#if identities.length > 1}
+        {#if fromChoices(w.identityId).length > 1}
           <div class="field-row">
             <label class="lbl" for="from-{w.id}">From</label>
-            <select
+            <Dropdown
+              flat
               id="from-{w.id}"
-              class="from"
+              label="From"
               value={w.identityId}
-              onchange={(e) => {
-                w.identityId = e.currentTarget.value;
-                composer.changed(w.id);
-              }}
-            >
-              {#each identities as i (i.id)}
-                <option value={i.id}>{i.name ? `${i.name} <${i.email}>` : i.email}</option>
-              {/each}
-            </select>
+              options={fromChoices(w.identityId).map((i) => ({
+                value: i.id,
+                label: i.name ? `${i.name} <${i.email}>` : i.email,
+              }))}
+              onchange={(v) => composer.setIdentity(w.id, v)}
+            />
           </div>
         {/if}
         <div class="to">
@@ -172,6 +175,7 @@
             composer.changed(w.id);
           }}
           onsend={() => void composer.send(w.id)}
+          onfiles={(f) => void composer.attach(w.id, f)}
         />
       {/await}
 
@@ -196,7 +200,51 @@
         </div>
       {/if}
 
+      {#if w.attachments.length || w.uploading}
+        <ul class="files" aria-label="Attachments">
+          {#each w.attachments as a (a.id)}
+            <li>
+              <span class="fname">{a.filename}</span>
+              <span class="fsize">{formatBytes(a.size)}</span>
+              <button
+                type="button"
+                aria-label="Remove {a.filename}"
+                onclick={() => composer.removeAttachment(w.id, a.id)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
+          {/each}
+          {#if w.uploading}<li class="up" aria-live="polite">Uploading…</li>{/if}
+        </ul>
+      {/if}
+
       <footer>
+        {#if library.signatures.length}
+          <Dropdown
+            up
+            label="Signature"
+            value={w.signatureId ?? ''}
+            options={[
+              { value: '', label: 'No signature' },
+              ...library.signatures.map((x) => ({ value: x.id, label: x.name })),
+            ]}
+            onchange={(v) => composer.setSignature(w.id, v || null)}
+          />
+        {/if}
+        {#if library.templates.length}
+          <Dropdown
+            up
+            label="Insert template"
+            value=""
+            placeholder="Template…"
+            options={library.templates.map((x) => ({ value: x.id, label: x.name }))}
+            onchange={(v) => {
+              const t = library.templates.find((x) => x.id === v);
+              if (t) composer.applyTemplate(w.id, t);
+            }}
+          />
+        {/if}
         {#if composer.problem(w) && w.touched}
           <span class="hint">{composer.problem(w)}</span>
         {/if}
@@ -313,7 +361,6 @@
     font-size: 12px;
     color: var(--ink-muted);
   }
-  .from,
   .subject {
     flex: 1;
     min-width: 0;
@@ -423,5 +470,41 @@
   .close {
     padding: var(--space-2);
     color: var(--ink-muted);
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    list-style: none;
+  }
+  .files li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--bg-inset);
+    font-size: 12px;
+  }
+  .fsize,
+  .up {
+    color: var(--ink-muted);
+  }
+  .fname {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files button {
+    display: inline-flex;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-muted);
+    cursor: pointer;
   }
 </style>

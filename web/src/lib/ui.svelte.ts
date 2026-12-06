@@ -32,6 +32,9 @@ class Ui {
     if (ids.length) this.picker = { kind, ids };
   }
 
+  /** Bumped each time search is requested, so the field can take focus again. */
+  searchFocus = $state(0);
+
   openPalette(): void {
     this.paletteOpen = true;
   }

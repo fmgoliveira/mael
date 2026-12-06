@@ -5,7 +5,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: mael-server:local
+    # Set MAEL_IMAGE=ghcr.io/<owner>/mael:<tag> in .env and run `docker compose pull` to use a released
+    # image instead of building it (see docs/deploy.md).
+    image: ${MAEL_IMAGE:-mael-server:local}
     container_name: mael-server
     restart: unless-stopped
     env_file: .env

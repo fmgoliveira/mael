@@ -12,7 +12,7 @@ export type Account = {
  */
 id: AccountId, 
 /**
- * Display name chosen by the user.
+ * Label chosen by the user, shown only to them.
  */
 name: string, 
 /**
@@ -24,10 +24,18 @@ email: string,
  */
 provider: Provider, 
 /**
- * Index 1..=6 into the `account-N` colour tokens.
+ * Index 1..=12 into the `account-N` colour tokens.
  */
 color: number, 
 /**
  * Current sync health of the account.
  */
-status: AccountStatus, };
+status: AccountStatus, 
+/**
+ * Why the account is not `ok` (the last provider error, never mail content).
+ */
+status_detail: string | null, 
+/**
+ * Place in the person's own ordering (0 first).
+ */
+position: number, };

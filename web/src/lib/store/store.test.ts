@@ -68,6 +68,7 @@ describe.each(impls)('%s', (_name, make) => {
       bcc: [],
       subject: id,
       body_html: '',
+      attachments: [],
       body_text: '',
     });
     await store.putDraft(d('local'));

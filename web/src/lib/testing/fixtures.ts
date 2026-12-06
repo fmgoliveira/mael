@@ -10,6 +10,8 @@ export const account = (id = 'a1', color = 1): Account => ({
   email: `${id}@example.com`,
   provider: 'imap',
   color,
+  status_detail: null,
+  position: 0,
   status: 'ok',
 });
 
@@ -35,7 +37,7 @@ export const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSum
   subject: `Subject ${id}`,
   participants: [{ name: 'Ada', email: 'ada@example.com' }],
   snippet: 'Hello there',
-  last_date: 1_700_000_000,
+  last_date: 1_700_000_000_000,
   unread: false,
   pinned: false,
   category: 'people',
@@ -45,7 +47,7 @@ export const thread = (id: string, over: Partial<ThreadSummary> = {}): ThreadSum
   ...over,
 });
 
-export const message = (id: string, thread_id: string, date = 1_700_000_000): Message => ({
+export const message = (id: string, thread_id: string, date = 1_700_000_000_000): Message => ({
   id,
   thread_id,
   account_id: 'a1',
@@ -76,6 +78,27 @@ export const page = (
 ): ChangesResponse => ({
   state,
   has_more,
-  upserts: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [], ...over },
-  deletes: { accounts: [], identities: [], mailboxes: [], threads: [], messages: [], ...deletes },
+  upserts: {
+    accounts: [],
+    identities: [],
+    mailboxes: [],
+    threads: [],
+    messages: [],
+    settings: [],
+    signatures: [],
+    templates: [],
+    views: [],
+    ...over,
+  },
+  deletes: {
+    accounts: [],
+    identities: [],
+    mailboxes: [],
+    threads: [],
+    messages: [],
+    signatures: [],
+    templates: [],
+    views: [],
+    ...deletes,
+  },
 });

@@ -9,17 +9,23 @@
 
 pub mod accounts;
 pub mod attachments;
+pub mod avatars;
 pub mod blobs;
 pub mod changes;
 mod codec;
+pub mod contacts;
 pub mod drafts;
 pub mod images;
+pub mod library;
 pub mod mailboxes;
 pub mod messages;
 mod migrate;
+pub mod oauth_state;
 pub mod oplog;
 pub mod senders;
+pub mod settings;
 pub mod threads;
+pub mod uploads;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -74,9 +80,12 @@ impl Store {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .foreign_keys(false)
-            .busy_timeout(Duration::from_secs(10));
+            // Writers queue behind each other; a big initial sync of several accounts holds the lock for long
+            // stretches, and a short timeout turned that into "database is locked" errors.
+            .busy_timeout(Duration::from_secs(30));
         let pool = SqlitePoolOptions::new()
-            .max_connections(4)
+            // Writers waiting for the lock each hold a connection; readers (the API) need free ones.
+            .max_connections(16)
             .connect_with(options)
             .await?;
         let (tx, _) = tokio::sync::watch::channel(0);
@@ -239,7 +248,8 @@ impl Store {
              UNION SELECT text_blob FROM message WHERE text_blob IS NOT NULL AND deleted = 0
              UNION SELECT blob_hash FROM attachment WHERE blob_hash IS NOT NULL
              UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0
-             UNION SELECT blob_hash FROM img_cache",
+             UNION SELECT blob_hash FROM img_cache
+             UNION SELECT blob_hash FROM upload",
         )
         .fetch_all(&self.pool)
         .await?;

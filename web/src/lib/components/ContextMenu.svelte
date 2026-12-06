@@ -28,10 +28,13 @@
     // Keep the menu inside the window.
     void tick().then(() => {
       if (!menu) return;
-      const r = menu.getBoundingClientRect();
+      // offset sizes, not getBoundingClientRect: the opening animation scales the menu down
+      // while it is measured, which made it look smaller than it is and let it hang off the bottom.
+      const w = menu.offsetWidth;
+      const h = menu.offsetHeight;
       pos = {
-        x: Math.max(8, Math.min(x, innerWidth - r.width - 8)),
-        y: Math.max(8, Math.min(y, innerHeight - r.height - 8)),
+        x: Math.max(8, Math.min(x, innerWidth - w - 8)),
+        y: Math.max(8, Math.min(y, innerHeight - h - 8)),
       };
       menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
     });
@@ -107,6 +110,8 @@
     box-shadow: var(--shadow-pop);
     animation: m-pop var(--dur-fast) var(--ease-out);
     transform-origin: top left;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
   }
   button {
     display: flex;

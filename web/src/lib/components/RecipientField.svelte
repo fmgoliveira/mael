@@ -3,6 +3,8 @@
   import { mail } from '../sync/mail.svelte';
   import { buildContacts, parseAddresses, suggest } from '../compose/contacts';
   import { pillLabel } from '../compose/recipients';
+  import { api } from '../api';
+  import type { ContactSuggestions } from '../proto/ContactSuggestions';
   import Icon from './Icon.svelte';
 
   type Props = {
@@ -29,7 +31,37 @@
   }
 
   const taken = $derived(new Set(value.map((a) => a.email.toLowerCase())));
-  const options = $derived(focused ? suggest(contacts, text, taken) : []);
+  // The server ranks every address you have written to or heard from; the synced threads are
+  // the fallback while it answers (or when offline).
+  let remote = $state.raw<{ name: string | null; email: string }[]>([]);
+  let asked = 0;
+  $effect(() => {
+    const q = text.trim();
+    if (!focused || !q) {
+      remote = [];
+      return;
+    }
+    const n = ++asked;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.get<ContactSuggestions>(
+          `/contacts/suggest?q=${encodeURIComponent(q)}&limit=6`,
+        );
+        if (n === asked) remote = r.suggestions;
+      } catch {
+        if (n === asked) remote = [];
+      }
+    }, 90);
+    return () => clearTimeout(t);
+  });
+  const options = $derived.by(() => {
+    if (!focused) return [];
+    const local = suggest(contacts, text, taken);
+    const all = [...remote, ...local].filter((c) => !taken.has(c.email.toLowerCase()));
+    return all
+      .filter((c, i) => all.findIndex((x) => x.email.toLowerCase() === c.email.toLowerCase()) === i)
+      .slice(0, 6);
+  });
 
   $effect(() => {
     if (autofocus) input?.focus();

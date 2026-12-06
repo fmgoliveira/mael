@@ -169,3 +169,35 @@ describe('list state after removal', () => {
     expect(list.cursorId).toBe('a');
   });
 });
+
+describe('shortcuts act on the row under the pointer', () => {
+  it('targets the hovered thread, not the one last opened', () => {
+    list.clearSelection();
+    list.order = ['a', 'b', 'c'];
+    list.setCursor('a');
+    list.setHover('c');
+    expect(list.targets()).toEqual(['c']);
+    list.setHover(null);
+    expect(list.targets()).toEqual(['a']);
+  });
+  it('keeps pointing at the row that slides under a still pointer after a removal', () => {
+    list.order = ['a', 'b', 'c'];
+    list.setCursor('a');
+    list.setHover('b');
+    list.settleAfterRemoval(['b']);
+    expect(list.hoverId).toBe('c');
+  });
+  it('a key move starts from the pointed row and hands control back to the keyboard', () => {
+    list.order = ['a', 'b', 'c'];
+    list.setCursor('a');
+    list.setHover('b');
+    expect(list.move(1)).toBe('c');
+    expect(list.hoverId).toBeNull();
+  });
+  it('ignores a hovered thread that left the list', () => {
+    list.order = ['a', 'b'];
+    list.setCursor('a');
+    list.setHover('gone');
+    expect(list.targets()).toEqual(['a']);
+  });
+});

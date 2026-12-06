@@ -378,6 +378,21 @@ impl ProviderAdapter for ImapAdapter {
                 }
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::Copy {
+                from,
+                to,
+                remote_id,
+            } => {
+                let uid = parse_uid(remote_id)?;
+                self.select(from).await?;
+                let sess = self.sess().await?;
+                let r = sess.uid_copy(uid.to_string(), to).await;
+                match r {
+                    Ok(()) => Ok(ApplyOutcome::default()),
+                    Err(ImapError::No(m)) => Err(ProviderError::Rejected(m)),
+                    Err(e) => Err(self.fail(e)),
+                }
+            }
             ProviderOp::Delete { mailbox, remote_id } => {
                 let uid = parse_uid(remote_id)?;
                 self.select(mailbox).await?;
@@ -408,6 +423,30 @@ impl ProviderAdapter for ImapAdapter {
                 }
             }
         }
+    }
+
+    async fn search(
+        &mut self,
+        query: &RemoteSearch,
+        within: &[RemoteMailbox],
+        limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        let criteria = imap_criteria(query);
+        let mut out = Vec::new();
+        for mb in within.iter().filter(|m| m.selectable) {
+            self.select(&mb.remote_id).await?;
+            let sess = self.sess().await?;
+            let r = sess.uid_search(&criteria).await;
+            let mut uids: Vec<u32> = r.map_err(|e| self.fail(e))?.into_iter().collect();
+            uids.sort_unstable();
+            let keep = uids.len().saturating_sub(limit);
+            let uids = uids.split_off(keep);
+            let mut found = Collect(Vec::new());
+            self.deliver_headers(uids, 100, Vec::new(), &mut found)
+                .await?;
+            out.extend(found.0.into_iter().map(|m| (mb.remote_id.clone(), m)));
+        }
+        Ok(out)
     }
 
     async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
@@ -476,6 +515,59 @@ impl ImapAdapter {
     }
 }
 
+/// Collects what an adapter would deliver, for searches.
+struct Collect(Vec<RemoteMessage>);
+
+#[async_trait]
+impl DeltaSink for Collect {
+    async fn deliver(&mut self, delta: MailboxDelta) -> ProviderResult<()> {
+        self.0.extend(delta.upserts);
+        Ok(())
+    }
+}
+
+/// IMAP `SEARCH` keys for a [`RemoteSearch`]. Text that is not plain ASCII is left out (it would
+/// need a charset); the server's own search filters the candidates afterwards anyway.
+/// Attachments cannot be searched over plain IMAP.
+fn imap_criteria(q: &RemoteSearch) -> String {
+    let quote = |v: &str| {
+        v.is_ascii()
+            .then(|| format!("\"{}\"", v.replace(['\\', '"', '\r', '\n'], "")))
+    };
+    let mut keys: Vec<String> = Vec::new();
+    let mut add = |key: &str, vals: &[String]| {
+        keys.extend(
+            vals.iter()
+                .filter_map(|v| quote(v))
+                .map(|v| format!("{key} {v}")),
+        );
+    };
+    add("FROM", &q.from);
+    add("TO", &q.to);
+    add("SUBJECT", &q.subject);
+    add("TEXT", &q.text);
+    if q.unread {
+        keys.push("UNSEEN".into());
+    }
+    if q.starred {
+        keys.push("FLAGGED".into());
+    }
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    for (key, ms) in [("SINCE", q.after_ms), ("BEFORE", q.before_ms)] {
+        if let Some(ms) = ms {
+            let (y, m, d) = civil_day(ms);
+            keys.push(format!("{key} {d}-{}-{y}", MONTHS[(m - 1) as usize]));
+        }
+    }
+    if keys.is_empty() {
+        "ALL".into()
+    } else {
+        keys.join(" ")
+    }
+}
+
 fn parse_uid(remote_id: &str) -> ProviderResult<u32> {
     remote_id
         .parse()
@@ -539,6 +631,23 @@ fn map_err(e: ImapError) -> ProviderError {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    fn imap_criteria_skip_what_needs_a_charset() {
+        use mael_sync::adapter::RemoteSearch;
+        let q = RemoteSearch {
+            from: vec!["ann".into()],
+            text: vec!["café".into(), "bud\"get".into()],
+            unread: true,
+            before_ms: Some(1_733_011_200_000),
+            ..Default::default()
+        };
+        assert_eq!(
+            imap_criteria(&q),
+            "FROM \"ann\" TEXT \"budget\" UNSEEN BEFORE 1-Dec-2024"
+        );
+        assert_eq!(imap_criteria(&RemoteSearch::default()), "ALL");
+    }
     use super::Cursor;
 
     #[test]

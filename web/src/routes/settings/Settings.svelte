@@ -5,26 +5,39 @@
   import Accounts from './Accounts.svelte';
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
+  import Identities from './Identities.svelte';
+  import Signatures from './Signatures.svelte';
+  import Templates from './Templates.svelte';
 
   let { section }: { section: string } = $props();
 
   const sections: { id: string; label: string; icon: IconName }[] = [
     { id: 'accounts', label: 'Accounts', icon: 'mail' },
+    { id: 'addresses', label: 'Addresses', icon: 'user' },
+    { id: 'signatures', label: 'Signatures', icon: 'pencil' },
+    { id: 'templates', label: 'Templates', icon: 'file' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
   ];
+  const backToMail = () => router.go({ name: 'mail', view: 'all_inboxes', threadId: null });
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Esc belongs to a field being edited or an open menu first.
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"], [aria-expanded="true"]'))
+      return;
+    backToMail();
+  }
   const current = $derived(sections.find((x) => x.id === section)?.id ?? 'accounts');
 </script>
 
+<svelte:window {onkeydown} />
+
 <div class="settings">
   <nav aria-label="Settings">
-    <button
-      class="item back"
-      type="button"
-      aria-label="Back to mail"
-      onclick={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
-    >
+    <button class="item back" type="button" aria-label="Back to mail" onclick={backToMail}>
       <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
+      <kbd class="m-kbd lbl">Esc</kbd>
     </button>
     <h2 class="cap">Settings</h2>
     {#each sections as sec (sec.id)}
@@ -45,6 +58,9 @@
         <div class="page">
           {#if current === 'accounts'}<Accounts />
           {:else if current === 'appearance'}<Appearance />
+          {:else if current === 'addresses'}<Identities />
+          {:else if current === 'signatures'}<Signatures />
+          {:else if current === 'templates'}<Templates />
           {:else}<Devices />{/if}
         </div>
       </div>
@@ -95,6 +111,9 @@
   .back {
     margin-bottom: var(--space-4);
   }
+  .back .m-kbd {
+    margin-left: auto;
+  }
   .cap {
     margin: 0 var(--space-3) var(--space-2);
     color: var(--ink-subtle);
@@ -126,8 +145,6 @@
   @media (max-width: 719px) {
     .settings {
       flex-direction: column;
-      height: auto;
-      min-height: 100dvh;
     }
     nav {
       width: auto;
@@ -160,6 +177,8 @@
       padding: 0 10px;
     }
     main {
+      flex: 1;
+      min-height: 0;
       margin: 0;
       border-radius: 0;
     }

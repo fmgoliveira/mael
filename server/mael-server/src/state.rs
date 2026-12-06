@@ -26,8 +26,14 @@ pub struct AppState {
     pub public_url: Option<String>,
     /// Per-account sync tasks.
     pub supervisor: Supervisor,
+    /// OAuth sign-in with Google and Microsoft.
+    pub oauth: mael_core::oauth::OAuthClient,
     /// Client operations.
     pub ops: OpsEngine,
+    /// Full-text index.
+    pub search: std::sync::Arc<mael_search::SearchIndex>,
+    /// Keeps the index in step with the database.
+    pub indexer: mael_search::indexer::Indexer,
     /// Lets the image proxy contact private addresses (tests only; always false in production).
     pub img_allow_private: bool,
 }

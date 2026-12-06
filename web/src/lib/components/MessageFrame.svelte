@@ -1,7 +1,15 @@
 <script lang="ts">
   import type { MessageBody } from '../proto/MessageBody';
   import { loadInline } from '../mail/bodies';
-  import { inlineImageUrls, renderHtml, renderText } from '../mail/render';
+  import {
+    hasUnreadableText,
+    inlineImageUrls,
+    readerTheme,
+    renderHtml,
+    renderText,
+  } from '../mail/render';
+  import { theme } from '../theme.svelte';
+  import { settings } from '../settings.svelte';
 
   let {
     body,
@@ -28,12 +36,33 @@
     return () => (cancelled = true);
   });
 
+  /** Set when the app-themed drawing turned out to hide text: the message is shown on its white card instead. */
+  let forceCard = $state(false);
+  $effect(() => {
+    void body;
+    forceCard = false;
+  });
+
+  const appDark = $derived.by(() => {
+    void theme.mode;
+    return readerTheme().dark;
+  });
+
   const rendered = $derived.by(() => {
     if (!inline) return null;
     const origin = location.origin;
+    void theme.mode; // re-render when the person switches theme
+    const colours = readerTheme();
     return body.html
-      ? renderHtml(body.html, { allowImages, origin, inlineImages: inline })
-      : renderText(body.text ?? '', { origin });
+      ? renderHtml(body.html, {
+          allowImages,
+          origin,
+          inlineImages: inline,
+          theme: colours,
+          card: forceCard,
+          invert: settings.value.darkMail,
+        })
+      : renderText(body.text ?? '', { origin, theme: colours });
   });
 
   $effect(() => {
@@ -48,6 +77,11 @@
     const doc = frame?.contentDocument;
     if (!doc?.documentElement) return;
     const measure = () => (height = Math.max(24, Math.ceil(doc.documentElement.scrollHeight)));
+    // Plain or self-themed mail is drawn in the app colours; if its own text colours say otherwise, fall back to the card.
+    if (rendered?.native && !forceCard && hasUnreadableText(doc, readerTheme().dark)) {
+      forceCard = true;
+      return;
+    }
     measure();
     observer = new ResizeObserver(measure);
     observer.observe(doc.documentElement);
@@ -65,6 +99,9 @@
     referrerpolicy="no-referrer"
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
+    class:native={rendered.native}
+    class:card={appDark && !rendered.native && !rendered.inverted}
+    class:inverted={rendered.inverted}
     onload={attach}
   ></iframe>
 {:else}
@@ -76,9 +113,19 @@
     display: block;
     width: 100%;
     border: 0;
-    background: #fff;
+    background: transparent;
     border-radius: var(--radius-sm);
     color-scheme: light;
+  }
+  /* Styled mail in a dark app sits on a white card; everywhere else it has no fill of its own. */
+  iframe.card {
+    background: #fff;
+  }
+  iframe.inverted {
+    filter: invert(1) hue-rotate(180deg);
+  }
+  iframe.native {
+    color-scheme: normal;
   }
   .loading {
     border-radius: var(--radius-sm);

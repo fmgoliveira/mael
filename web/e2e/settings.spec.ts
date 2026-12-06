@@ -55,9 +55,25 @@ test('settings tabs stay on one row at phone width', async ({ page, context }) =
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/settings/appearance');
   const tabs = page.getByRole('navigation', { name: 'Settings' }).getByRole('button');
-  await expect(tabs).toHaveCount(4);
+  await expect(tabs).toHaveCount(7);
   const tops = await tabs.evaluateAll((els) =>
     els.map((e) => Math.round(e.getBoundingClientRect().top)),
   );
   expect(new Set(tops).size).toBe(1);
+});
+
+test('Esc leaves settings, but not while a field is being edited', async ({ page, context }) => {
+  await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/settings/accounts');
+  await expect(page.getByRole('heading', { name: 'Accounts' })).toBeVisible();
+  await page
+    .getByLabel(/^Label of /)
+    .first()
+    .focus();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/settings/);
+  await page.getByRole('button', { name: 'Appearance' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/mail\//);
 });

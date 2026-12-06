@@ -11,13 +11,24 @@ class ListState {
   selected = $state.raw<string[]>([]);
   /** Display order of navigable threads. */
   order = $state.raw<string[]>([]);
+  /** Thread the mouse pointer is over: shortcuts act on what the person is pointing at. */
+  hoverId = $state<string | null>(null);
   private anchor: string | null = null;
 
-  /** Threads an action applies to: the selection, else the cursor, else the open thread. */
+  /** The thread a single-thread shortcut means: the one under the pointer, else the keyboard cursor. */
+  get current(): string | null {
+    return this.hoverId && this.order.includes(this.hoverId) ? this.hoverId : this.cursorId;
+  }
+
+  setHover(id: string | null): void {
+    if (this.hoverId !== id) this.hoverId = id;
+  }
+
+  /** Threads an action applies to: the selection, else the pointed-at row, else the cursor, else the open thread. */
   targets(): string[] {
     if (this.selected.length) return this.selected;
     const open = router.route.name === 'mail' ? router.route.threadId : null;
-    const id = this.cursorId ?? open;
+    const id = this.current ?? open;
     return id ? [id] : [];
   }
 
@@ -60,7 +71,9 @@ class ListState {
   /** Cursor move by `delta` threads (J = +1, K = -1). Returns the new id. */
   move(delta: number): string | null {
     if (!this.order.length) return null;
-    const i = this.cursorId ? this.order.indexOf(this.cursorId) : -1;
+    const base = this.current;
+    const i = base ? this.order.indexOf(base) : -1;
+    this.hoverId = null;
     const next =
       this.order[
         Math.max(
@@ -78,6 +91,12 @@ class ListState {
 
   /** After the cursor thread leaves the list, land on its neighbour instead of nowhere. */
   settleAfterRemoval(removed: string[]): void {
+    if (this.hoverId && removed.includes(this.hoverId)) {
+      // The row below slides under a still pointer.
+      const i = this.order.indexOf(this.hoverId);
+      const rest = this.order.filter((x) => !removed.includes(x));
+      this.hoverId = rest[Math.min(i, rest.length - 1)] ?? null;
+    }
     if (!this.cursorId || !removed.includes(this.cursorId)) {
       this.selected = this.selected.filter((x) => !removed.includes(x));
       return;

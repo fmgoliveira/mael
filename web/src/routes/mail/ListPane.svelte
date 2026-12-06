@@ -4,6 +4,7 @@
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import SearchField from '../../lib/components/SearchField.svelte';
   import SmartInbox from '../../lib/components/SmartInbox.svelte';
   import { list } from '../../lib/list.svelte';
   import {
@@ -12,6 +13,9 @@
     type LayoutMode,
     type SmartInboxMode,
   } from '../../lib/settings.svelte';
+  import { library, newId } from '../../lib/library/library.svelte';
+  import { router } from '../../lib/router.svelte';
+  import { savedViewOf, search, searchOf, sortThreads } from '../../lib/search/search.svelte';
   import { mail } from '../../lib/sync/mail.svelte';
   import { ui } from '../../lib/ui.svelte';
 
@@ -22,7 +26,71 @@
     leading,
   }: { view: string; threadId: string | null; title: string; leading?: Snippet } = $props();
 
-  const threads = $derived(mail.view(view));
+  const searchText = $derived(searchOf(view));
+  const saved = $derived(library.views.find((v) => v.id === savedViewOf(view)));
+  /** Searches and saved views come from the server; the rest from the local store. */
+  const remote = $derived(searchText !== null || savedViewOf(view) !== null);
+  const filter = $derived(searchText ?? saved?.filter ?? '');
+  const threads = $derived(
+    remote ? (saved ? sortThreads(search.threads, saved.sort) : search.threads) : mail.view(view),
+  );
+
+  // Re-run when the filter changes or the mailbox changed (a new sync page arrived).
+  $effect(() => {
+    if (remote) void search.run(filter);
+  });
+  // Mail changed (a sync page arrived): refresh quietly, at most every couple of seconds.
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void mail.threads;
+    if (!remote) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => void search.run(filter, { quiet: true }), 2000);
+    return () => clearTimeout(refreshTimer);
+  });
+
+  let q = $state('');
+  let field: SearchField | undefined = $state();
+  $effect(() => {
+    if (searchText !== null) q = searchText;
+  });
+  $effect(() => {
+    if (searchText !== null && ui.searchFocus) field?.focus();
+  });
+
+  let naming = $state<string | null>(null);
+  async function saveView() {
+    const name = (naming ?? '').trim();
+    if (!name || !q.trim()) return;
+    const id = newId();
+    await library.saveView({
+      id,
+      name,
+      icon: null,
+      filter: q.trim(),
+      group_by: 'none',
+      sort: 'date_desc',
+      position: library.views.length,
+    });
+    naming = null;
+    router.go({ name: 'mail', view: `view:${id}`, threadId: null });
+  }
+  async function dropView() {
+    if (!saved) return;
+    await library.deleteView(saved.id);
+    router.go({ name: 'mail', view: 'all_inboxes', threadId: null });
+  }
+  async function moveView(delta: number) {
+    if (!saved) return;
+    const order = [...library.views].sort((a, b) => a.position - b.position);
+    const i = order.findIndex((v) => v.id === saved.id);
+    const j = i + delta;
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j]!, order[i]!];
+    for (const [pos, v] of order.entries()) {
+      if (v.position !== pos) await library.saveView({ ...v, position: pos });
+    }
+  }
   const selectedCount = $derived(list.selected.length);
 
   // The open thread is the cursor, and a new view starts without a selection.
@@ -106,8 +174,63 @@
 {:else}
   <header class="bar">
     {@render leading?.()}
-    <h1>{title}</h1>
-    <span class="spacer"></span>
+    {#if searchText !== null}
+      <div class="searchbox">
+        <SearchField
+          bind:this={field}
+          value={searchText}
+          oncommit={(v) => {
+            q = v;
+            router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
+          }}
+          onescape={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
+        />
+        {#if q.trim()}
+          {#if naming === null}
+            <Button variant="ghost" size="sm" onclick={() => (naming = '')}>Save as view</Button>
+          {:else}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="sfield name"
+              placeholder="View name"
+              aria-label="View name"
+              autofocus
+              bind:value={naming}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') void saveView();
+                else if (e.key === 'Escape') naming = null;
+              }}
+            />
+          {/if}
+        {/if}
+      </div>
+    {:else}
+      <h1>{title}</h1>
+      {#if saved}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Move view up"
+          onclick={() => moveView(-1)}
+        >
+          <Icon name="chevron-up" size={14} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Move view down"
+          onclick={() => moveView(1)}
+        >
+          <Icon name="chevron-down" size={14} />
+        </Button>
+        <Button variant="ghost" size="sm" icon aria-label="Delete this view" onclick={dropView}>
+          <Icon name="trash" size={14} />
+        </Button>
+      {/if}
+    {/if}
+    {#if searchText === null}<span class="spacer"></span>{/if}
     <div class="viewmenu">
       <Button
         variant="ghost"
@@ -183,8 +306,40 @@
   </ul>
 {/if}
 
+{#snippet providerSearch()}
+  {#if remote && filter.trim()}
+    <div class="more">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={search.remote === 'busy'}
+        onclick={() => search.searchProviders()}
+      >
+        {search.remote === 'busy'
+          ? 'Searching your mail providers…'
+          : 'Search older mail at the provider'}
+      </Button>
+      {#if search.remoteNote}<span class="note" role="status">{search.remoteNote}</span>{/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#if threads.length === 0 && !(view === 'drafts' && mail.drafts.length)}
-  {#if mail.ready && !mail.syncing}
+  {#if remote}
+    {#if search.loading}
+      <div class="loading" aria-busy="true" aria-label="Searching"></div>
+    {:else if search.failed}
+      <EmptyState title="Search is unavailable." body="Check your connection and try again." />
+    {:else}
+      <EmptyState
+        title={filter.trim() ? 'No matches.' : 'Search your mail.'}
+        body={filter.trim()
+          ? undefined
+          : 'Try from:, to:, subject:, has:attachment, is:unread, in:, label:, before: and after:.'}
+      />
+      {@render providerSearch()}
+    {/if}
+  {:else if mail.ready && !mail.syncing}
     <EmptyState title={emptyTitle} body={emptyBody} />
   {:else}
     <div class="loading" aria-busy="true" aria-label="Loading conversations">
@@ -196,6 +351,14 @@
   {/if}
 {:else}
   <SmartInbox {view} {threads} openId={threadId} />
+  {#if remote && search.more}
+    <div class="more">
+      <Button variant="ghost" size="sm" disabled={search.loadingMore} onclick={() => search.next()}>
+        Show more
+      </Button>
+    </div>
+  {/if}
+  {@render providerSearch()}
 {/if}
 
 <style>
@@ -240,6 +403,16 @@
     height: 68px;
     padding: 0 var(--space-4) 0 var(--space-6);
     flex: none;
+  }
+  /* The search page's field sits in the middle of the pane, not stretched edge to edge. */
+  .searchbox {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 680px;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   h1 {
     margin: 0;
@@ -321,5 +494,32 @@
     border-radius: var(--radius-md);
     background: var(--hover-fill);
     animation: m-fade var(--dur-slow) var(--ease-in-out) infinite alternate;
+  }
+  .sfield {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-inset);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+  }
+  .sfield.name {
+    flex: none;
+    width: 140px;
+  }
+  .note {
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+  .more {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    justify-content: center;
+    padding: var(--space-3);
   }
 </style>

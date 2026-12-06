@@ -63,11 +63,28 @@
     ui.picker = null;
   }
 
+  /**
+   * A tap outside closes at once (on touch, the click after a tap was not reliable while the
+   * on-screen keyboard was closing). The click that still follows is swallowed so it cannot land
+   * on whatever lies under the scrim.
+   */
+  function dismiss(e: PointerEvent) {
+    e.preventDefault();
+    close();
+    const swallow = (ev: Event) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, true), 500);
+  }
+
   async function choose(row: Row | undefined) {
     if (!row || !picker) return;
     const target = ids;
+    const kind = picker.kind; // read before close(): it clears the picker
     close();
-    if (picker.kind === 'move') await actions.move(target, row.id);
+    if (kind === 'move') await actions.move(target, row.id);
     else await actions.label(target, row.checked ? [] : [row.id], row.checked ? [row.id] : []);
   }
 
@@ -83,7 +100,7 @@
 </script>
 
 {#if picker}
-  <button class="scrim" aria-label="Close" onclick={close}></button>
+  <button class="scrim" aria-label="Close" onpointerdown={dismiss} onclick={close}></button>
   <div class="panel" role="dialog" aria-label={picker.kind === 'move' ? 'Move to' : 'Label as'}>
     <div class="field-row">
       <Icon name={picker.kind === 'move' ? 'folder' : 'tag'} size={16} />
@@ -128,10 +145,14 @@
   .scrim {
     position: fixed;
     inset: 0;
+    /* A button does not stretch to its insets; without a size only a strip at the top caught taps. */
+    width: 100%;
+    height: 100%;
     border: 0;
     padding: 0;
     background: var(--scrim);
     z-index: 70;
+    touch-action: manipulation;
     animation: m-fade var(--dur-fast) var(--ease-out);
   }
   .panel {

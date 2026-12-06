@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { folderTree } from '../mail/folderTree';
+  import { library } from '../library/library.svelte';
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
   import Icon from './Icon.svelte';
@@ -59,6 +61,8 @@
     { view: 'drafts', label: 'Drafts', icon: 'file', count: mail.drafts.length },
     { view: 'sent', label: 'Sent', icon: 'send' },
     { view: 'done', label: 'Done', icon: 'check-circle' },
+    { view: 'spam', label: 'Spam', icon: 'alert' },
+    { view: 'trash', label: 'Trash', icon: 'trash' },
   ]);
 
   let expanded = $state<Record<string, boolean>>({});
@@ -79,24 +83,8 @@
     custom: 'folder',
   };
 
-  const roleOrder: Mailbox['role'][] = [
-    'inbox',
-    'drafts',
-    'sent',
-    'archive',
-    'spam',
-    'trash',
-    'custom',
-  ];
-
-  function foldersOf(accountId: string): Mailbox[] {
-    return mail.mailboxes
-      .filter((m) => m.account_id === accountId && m.role !== 'snoozed')
-      .sort(
-        (a, b) =>
-          roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || (a.name < b.name ? -1 : 1),
-      );
-  }
+  const foldersOf = (accountId: string) =>
+    folderTree(mail.mailboxes.filter((m) => m.account_id === accountId && m.role !== 'snoozed'));
 </script>
 
 <nav class="sidebar" class:rail aria-label="Mailboxes">
@@ -126,6 +114,8 @@
 
   <button
     class="item search"
+    class:active={activeView.startsWith('search:')}
+    aria-current={activeView.startsWith('search:') ? 'page' : undefined}
     onclick={onsearch}
     aria-label="Search"
     use:tipFor={rail ? { text: 'Search', keys: '/' } : null}
@@ -156,6 +146,28 @@
       </li>
     {/each}
   </ul>
+
+  {#if library.views.length}
+    {#if !rail}<h2 class="section t-caption">Views</h2>{:else}<hr />{/if}
+    <ul class="group" role="list">
+      {#each [...library.views].sort((a, b) => a.position - b.position) as v (v.id)}
+        {@const view = `view:${v.id}`}
+        <li>
+          <button
+            class="item"
+            class:active={activeView === view}
+            onclick={() => go(view)}
+            use:tipFor={rail ? { text: v.name } : null}
+            aria-label={rail ? v.name : undefined}
+            aria-current={activeView === view ? 'page' : undefined}
+          >
+            <Icon name="search" />
+            {#if !rail}<span class="label">{v.name}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if mail.accounts.length}
     {#if !rail}<h2 class="section t-caption">Accounts</h2>{:else}<hr />{/if}
@@ -206,12 +218,19 @@
           </div>
           {#if folders.length}
             <ul class="folders" role="list">
-              {#each folders as f (f.id)}
+              {#each folders as { m: f, depth, label } (f.id)}
                 {@const fv = `mailbox:${f.id}`}
                 <li>
-                  <button class="item sub" class:active={activeView === fv} onclick={() => go(fv)}>
+                  <button
+                    class="item sub"
+                    class:active={activeView === fv}
+                    style:padding-left={depth
+                      ? `calc(var(--space-3) + ${depth} * var(--space-4))`
+                      : null}
+                    onclick={() => go(fv)}
+                  >
                     <Icon name={roleIcon[f.role]} size={14} />
-                    <span class="label">{f.name}</span>
+                    <span class="label">{label}</span>
                     {#if f.unread_count}<span class="count">{f.unread_count}</span>{/if}
                   </button>
                 </li>
@@ -332,6 +351,8 @@
     margin: 0;
     padding: 0;
     display: grid;
+    /* A long account name must shrink with an ellipsis, not widen the column past the sidebar. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     width: 100%;
   }

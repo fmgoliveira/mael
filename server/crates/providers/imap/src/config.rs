@@ -52,6 +52,20 @@ struct Stored {
 }
 
 impl ImapConfig {
+    /// Builds the configuration from what the user typed in the account form.
+    pub fn from_settings(s: &mael_proto::ImapSettings) -> Self {
+        Self {
+            host: s.imap_host.clone(),
+            port: s.imap_port,
+            security: s.imap_security,
+            smtp_host: s.smtp_host.clone(),
+            smtp_port: s.smtp_port,
+            smtp_security: s.smtp_security,
+            username: s.username.clone(),
+            password: s.password.clone(),
+        }
+    }
+
     /// Builds the configuration from an account's stored JSON and its decrypted secrets.
     pub fn from_stored(
         config: &serde_json::Value,

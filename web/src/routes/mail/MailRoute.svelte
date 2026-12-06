@@ -6,13 +6,19 @@
   import { viewport } from '../../lib/viewport.svelte';
   import { mail } from '../../lib/sync/mail.svelte';
   import { viewTitle } from '../../lib/store/model';
+  import { library } from '../../lib/library/library.svelte';
+  import { openSearch, savedViewOf } from '../../lib/search/search.svelte';
   import ListPane from './ListPane.svelte';
   import ReaderPane from './ReaderPane.svelte';
   import { ui } from '../../lib/ui.svelte';
 
   let { view, threadId }: { view: string; threadId: string | null } = $props();
 
-  const title = $derived(viewTitle(view, mail.accounts, mail.mb));
+  const title = $derived(
+    savedViewOf(view)
+      ? (library.views.find((v) => v.id === savedViewOf(view))?.name ?? 'View')
+      : viewTitle(view, mail.accounts, mail.mb),
+  );
   const narrow = $derived(viewport.layout === 'narrow');
   /** Medium windows always show the icons-only sidebar. */
   const rail = $derived(viewport.layout === 'medium');
@@ -66,7 +72,7 @@
   const sidebarProps = $derived({
     activeView: router.route.name === 'mail' ? view : '',
     oncompose: () => ui.compose(),
-    onsearch: () => ui.openPalette(),
+    onsearch: () => openSearch(),
   });
 </script>
 
@@ -168,6 +174,7 @@
   .list,
   .reader,
   .page {
+    position: relative;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -235,6 +242,9 @@
     padding: 0;
     position: fixed;
     inset: 0;
+    /* A button does not stretch to its insets; without a size only a strip at the top caught taps. */
+    width: 100%;
+    height: 100%;
     background: var(--scrim);
     animation: m-fade var(--dur-fast) var(--ease-out);
     z-index: 20;

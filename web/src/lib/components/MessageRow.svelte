@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ThreadSummary } from '../proto/ThreadSummary';
   import type { Density } from '../settings.svelte';
-  import { fullTime, listTime, senderText } from '../format';
+  import { fullTime, hueFor, listTime, senderText } from '../format';
   import { mail } from '../sync/mail.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
@@ -12,6 +12,7 @@
     density,
     selected = false,
     cursor = false,
+    onhover,
     onopen,
     onaction,
     oncontext,
@@ -20,6 +21,8 @@
     density: Density;
     selected?: boolean;
     cursor?: boolean;
+    /** The pointer entered (true) or left (false) the row. */
+    onhover?: (on: boolean) => void;
     onopen: (e: MouseEvent) => void;
     onaction: (a: 'done' | 'pin' | 'snooze') => void;
     oncontext: (e: MouseEvent) => void;
@@ -36,6 +39,8 @@
       .filter((m) => m && m.role === 'custom')
       .map((m) => m!.name),
   );
+  /** A label keeps its colour everywhere: the hue comes from its name. */
+  const hue = (name: string) => hueFor(name.toLowerCase());
   const first = $derived(thread.participants[0]);
 </script>
 
@@ -46,6 +51,8 @@
   class:selected
   class:cursor
   onclick={onopen}
+  onmousemove={() => onhover?.(true)}
+  onmouseleave={() => onhover?.(false)}
   oncontextmenu={oncontext}
   role="presentation"
   data-thread-id={thread.id}
@@ -59,10 +66,10 @@
     </span>
     <span class="content">
       {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
-      {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} />{/each}
+      {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
       {#if chips.length > 2}<LabelChip text="+{chips.length - 2}" />{/if}
       <span class="subject">{thread.subject || '(no subject)'}</span>
-      <span class="snippet">{thread.snippet}</span>
+      {#if thread.snippet}<span class="snippet">{thread.snippet}</span>{/if}
     </span>
     {#if thread.has_attachments}<span class="clip"><Icon name="paperclip" size={13} /></span>{/if}
   {:else}
@@ -90,10 +97,10 @@
       </span>
       <span class="line sub">
         <span class="subject">{thread.subject || '(no subject)'}</span>
-        {#if density === 'cozy'}<span class="snippet">{thread.snippet}</span>{/if}
-        {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} />{/each}
+        {#if density === 'cozy' && thread.snippet}<span class="snippet">{thread.snippet}</span>{/if}
+        {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
       </span>
-      {#if density === 'comfortable'}
+      {#if density === 'comfortable' && thread.snippet}
         <span class="line"><span class="snippet solo">{thread.snippet}</span></span>
       {/if}
     </span>
@@ -103,7 +110,7 @@
     <time
       class="time"
       title={fullTime(thread.last_date)}
-      datetime={new Date(thread.last_date * 1000).toISOString()}
+      datetime={new Date(thread.last_date).toISOString()}
     >
       {time}
     </time>

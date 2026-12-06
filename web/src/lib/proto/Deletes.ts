@@ -28,4 +28,16 @@ threads: Array<ThreadId>,
 /**
  * Deleted messages.
  */
-messages: Array<MessageId>, };
+messages: Array<MessageId>, 
+/**
+ * Deleted signatures.
+ */
+signatures: Array<string>, 
+/**
+ * Deleted templates.
+ */
+templates: Array<string>, 
+/**
+ * Deleted views.
+ */
+views: Array<string>, };

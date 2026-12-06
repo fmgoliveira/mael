@@ -22,6 +22,8 @@ import {
   touchedIds,
   type ViewId,
 } from '../store/model';
+import { library } from '../library/library.svelte';
+import { settings } from '../settings.svelte';
 import { openStore } from '../store/idb';
 import type { QueuedOp, Store } from '../store/types';
 import { toasts } from '../toast.svelte';
@@ -57,6 +59,13 @@ function describe(op: Op): string {
   }
 }
 
+/** Accounts in the order the person set, so any update keeps the list steady. */
+function sortedAccounts(m: Map<string, Account>): Account[] {
+  return [...m.values()].sort(
+    (a, b) => a.position - b.position || (a.name < b.name ? -1 : 1) || (a.id < b.id ? -1 : 1),
+  );
+}
+
 /**
  * The reactive client state: what the server last told us (base), plus the ops the user did that
  * the server has not confirmed yet (overlay). Components read `view()` and friends; actions call `dispatch`.
@@ -80,6 +89,7 @@ class MailState {
   private accountMap = new Map<string, Account>();
   private identityMap = new Map<string, Identity>();
   private mailboxMap = new Map<string, Mailbox>();
+  private syncingOff: ReturnType<typeof setTimeout> | null = null;
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = { threads: false, meta: false };
 
@@ -174,7 +184,7 @@ class MailState {
       onReset: () => this.resetMemory(),
       onAccountStatus: (id, s) => this.setAccountStatus(id, s),
       onRevoked: () => auth.endLocally(),
-      onSyncing: (s) => (this.syncing = s),
+      onSyncing: (s) => this.setSyncing(s),
       onOnline: (o) => {
         this.online = o;
         if (o) queue.retryNow();
@@ -191,6 +201,9 @@ class MailState {
     document.addEventListener('visibilitychange', this.onVisible);
 
     this.ready = true;
+    settings.pushHook = (key, value) =>
+      void this.dispatch({ op: 'set_setting', key, value }).catch(() => {});
+    void library.refresh();
     engine.start(snap.state);
     await queue.init();
     void engine.syncNow().then(async () => {
@@ -210,6 +223,8 @@ class MailState {
     if (wipe) await this.store?.clear();
     this.queue = null;
     this.store = null;
+    settings.pushHook = null;
+    library.clear();
     this.resetMemory();
     this.ready = false;
   }
@@ -294,6 +309,16 @@ class MailState {
     this.commit();
   }
 
+  /** Shows a new account order at once (positions follow the list). */
+  applyOrder(ids: string[]): void {
+    ids.forEach((id, position) => {
+      const a = this.accountMap.get(id as AccountId);
+      if (a) this.accountMap.set(a.id, { ...a, position });
+    });
+    this.dirty.meta = true;
+    this.commit();
+  }
+
   /** Hides a removed account at once together with everything that belonged to it. */
   dropAccount(id: string): void {
     this.accountMap.delete(id);
@@ -308,7 +333,18 @@ class MailState {
     const a = this.accountMap.get(id);
     if (!a) return;
     this.accountMap.set(id, { ...a, status });
-    this.accounts = [...this.accountMap.values()];
+    this.accounts = sortedAccounts(this.accountMap);
+  }
+
+  /**
+   * "Syncing" turns on at once but stays on for a moment after the last round: while the server
+   * works, change notifications arrive back to back and the label would blink between the two states.
+   */
+  private setSyncing(on: boolean): void {
+    if (this.syncingOff) clearTimeout(this.syncingOff);
+    this.syncingOff = null;
+    if (on) this.syncing = true;
+    else this.syncingOff = setTimeout(() => (this.syncing = false), 1500);
   }
 
   /** Applies one `/changes` page to the in-memory copy. */
@@ -322,6 +358,16 @@ class MailState {
     for (const id of page.deletes.identities) this.identityMap.delete(id);
     for (const id of page.deletes.mailboxes) this.mailboxMap.delete(id);
     for (const id of page.deletes.threads) this.threadMap.delete(id);
+    if (u.settings?.length) settings.applyRemote(u.settings);
+    if (
+      u.signatures?.length ||
+      u.templates?.length ||
+      u.views?.length ||
+      page.deletes.signatures?.length ||
+      page.deletes.templates?.length ||
+      page.deletes.views?.length
+    )
+      void library.refresh();
     this.dirty.threads ||= u.threads.length > 0 || page.deletes.threads.length > 0;
     this.dirty.meta ||=
       u.accounts.length + u.identities.length + u.mailboxes.length > 0 ||
@@ -339,9 +385,7 @@ class MailState {
     if (this.commitTimer) clearTimeout(this.commitTimer);
     this.commitTimer = null;
     if (force || this.dirty.meta) {
-      this.accounts = [...this.accountMap.values()].sort(
-        (a, b) => a.color - b.color || (a.name < b.name ? -1 : 1),
-      );
+      this.accounts = sortedAccounts(this.accountMap);
       this.identities = [...this.identityMap.values()];
       this.mailboxes = [...this.mailboxMap.values()];
     }

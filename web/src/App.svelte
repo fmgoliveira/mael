@@ -8,6 +8,7 @@
   import { ui } from './lib/ui.svelte';
   import { installKeys } from './lib/keys/engine';
   import Toast from './lib/components/Toast.svelte';
+  import Tooltips from './lib/components/Tooltips.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
   $effect(() => {
@@ -59,3 +60,4 @@
   {/if}
 {/if}
 <Toast />
+<Tooltips />

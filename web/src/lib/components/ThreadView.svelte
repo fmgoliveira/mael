@@ -107,6 +107,14 @@
             </span>{/if}
           {#if thread.pinned}<LabelChip text="Pinned" tone="snooze" />{/if}
           {#each chips as c (c)}<LabelChip text={c} />{/each}
+          <button
+            class="addlabel"
+            aria-label="Edit labels"
+            title="Labels (L)"
+            onclick={() => ui.openPicker('label', [threadId])}
+          >
+            <Icon name="tag" size={12} />{chips.length ? '' : 'Add label'}
+          </button>
           <span class="count">
             {thread.message_count}
             {thread.message_count === 1 ? 'message' : 'messages'}
@@ -132,13 +140,13 @@
 
   <div class="dock" role="toolbar" aria-label="Conversation actions">
     <button class="act" onclick={() => reply('reply')} title="Reply (R)">
-      <Icon name="reply" size={16} />Reply
+      <Icon name="reply" size={16} /><span class="lbl">Reply</span>
     </button>
     <button class="act" onclick={() => reply('reply_all')} title="Reply all (Shift+R)">
-      <Icon name="reply-all" size={16} />Reply all
+      <Icon name="reply-all" size={16} /><span class="lbl">Reply all</span>
     </button>
     <button class="act" onclick={() => reply('forward')} title="Forward (F)">
-      <Icon name="forward" size={16} />Forward
+      <Icon name="forward" size={16} /><span class="lbl">Forward</span>
     </button>
     <span class="sep" aria-hidden="true"></span>
     <button
@@ -177,9 +185,25 @@
       <Icon name="mail" size={16} />
     </button>
     <button
+      class="act ico"
+      aria-label="Move to folder"
+      title="Move to (V)"
+      onclick={() => ui.openPicker('move', [threadId])}
+    >
+      <Icon name="folder" size={16} />
+    </button>
+    <button
+      class="act ico"
+      aria-label="Labels"
+      title="Labels (L)"
+      onclick={() => ui.openPicker('label', [threadId])}
+    >
+      <Icon name="tag" size={16} />
+    </button>
+    <button
       class="act ico danger"
       aria-label="Delete"
-      title="Delete (#)"
+      title="Delete (Del)"
       onclick={() => actions.trash([threadId])}
     >
       <Icon name="trash" size={16} />
@@ -200,12 +224,16 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* Keep the column's centre where the dock's is, whether or not a scrollbar shows. */
+    scrollbar-gutter: stable both-edges;
     animation: m-rise var(--dur-fast) var(--ease-out);
   }
   .column {
+    min-width: 0;
     max-width: 760px;
     margin: 0 auto;
-    padding: var(--space-8) var(--space-8) var(--space-8);
+    /* The action dock floats over the bottom of the scroller; this keeps the last line above it. */
+    padding: var(--space-8) var(--space-8) calc(var(--space-8) + var(--space-12));
   }
   h1 {
     margin: 0 0 var(--space-2);
@@ -225,6 +253,20 @@
     align-items: center;
     gap: var(--space-1);
   }
+  .addlabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 20px;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
+  .addlabel:hover {
+    background: var(--bg-hover);
+    color: var(--ink);
+  }
   .acct i {
     width: 8px;
     height: 8px;
@@ -232,6 +274,8 @@
   }
   .messages {
     display: grid;
+    /* A wide message must not stretch the column past the screen. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
   }
   .skeleton {
@@ -248,8 +292,12 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    flex: none;
-    margin: 0 auto var(--space-4);
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--space-4);
+    width: fit-content;
+    margin: 0 auto;
     padding: var(--space-1);
     border-radius: var(--radius-lg);
     background: var(--bg-raised);
@@ -309,6 +357,31 @@
   @media (max-width: 719px) {
     .column {
       padding-inline: var(--space-4);
+      padding-bottom: calc(var(--space-8) + var(--space-12) * 2);
+    }
+    /* Thumb-sized buttons: the reply buttons keep only their icon and the row wraps onto a second line. */
+    .dock {
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--space-1);
+      overflow-x: visible;
+    }
+    .act {
+      height: 44px;
+    }
+    .act.ico {
+      width: 44px;
+    }
+    .lbl {
+      display: none;
+    }
+    .act:has(.lbl) {
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+    .sep {
+      display: none;
     }
   }
 </style>

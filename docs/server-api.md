@@ -36,6 +36,14 @@ threads; with `apply_to_sender` the choice is stored per sender and also applied
 written together, so expect lower on real mail; add misses to
 `crates/sync/tests/fixtures/categorize.txt`).
 
+## M3: providers, library, contacts, search
+
+- **Gmail** (REST + history) and **Microsoft Graph** (per-folder delta; the `deltaLink` is the cursor; ids change on move) implement `ProviderAdapter` and pass the shared conformance suite against stateful fakes. OAuth is hand-rolled PKCE (`/oauth/providers`, `POST /oauth/:provider/start`, public callback); setup in `docs/setup-google.md`, `docs/setup-microsoft.md`.
+- **Library** (synced through the change feed as `signatures`, `templates`, `views`): `GET /signatures|templates|views`, `PUT|DELETE /<kind>/:id`. **Addresses**: `GET /identities`, `POST /accounts/:id/identities`, `PATCH|DELETE /identities/:id`; `GET /messages/:id/reply-identity`.
+- **Contacts**: `GET /contacts/suggest?q=&limit=`, `GET /contacts/summary?email=`. Rebuilt from message history (score `ln(1+3·sent+received)` with a 180-day half-life blend; one-way mail from never-written-to senders weighs 0.25, capped at 4 messages), plus provider contacts at 0.3. Rebuild is debounced to 60 s.
+- **Search**: `GET /search?q=&cursor=&limit=` over a Tantivy index in `<data_dir>/index` (derived data; `mael-server reindex` rebuilds). Operators: `from: to: subject: has:attachment is:unread|read|starred|pinned|draft in: label: account: category: before: after:`, quotes, `-` negation; anything else is free text. Trash/spam are hidden unless `in:` is used. Body words are indexed without positions, so a quoted phrase in the body matches when all its words occur; quoted `>` lines are not indexed.
+- **Uploads**: `POST /uploads?filename=&cid=` (raw body, 30 MB) → `DraftAttachment`; `Draft.attachments` are read on send. `set_setting` op syncs a small set of settings.
+
 ## Known limitations of M1
 
 - IMAP has no labels, snooze or scheduled send (ops return `failed` with a reason; scheduling arrives in M4).
@@ -44,3 +52,10 @@ written together, so expect lower on real mail; add misses to
   pending placement until the mailbox is resynced.
 - CONDSTORE/QRESYNC is not used yet (the test server lacks it); sync diffs flags against known state.
 - TLS and STARTTLS paths, and SMTP AUTH, are not covered by the GreenMail tests (plain, loopback only).
+
+### Follow-ups after the M3 PR
+
+- `GET /avatars?email=` (bearer): a sender's picture from the Google People contacts or the Microsoft contacts/directory, `404` when there is none. Cached in `avatar` (pictures a week, misses a day). Needs the contacts scopes already requested at sign-in; Outlook directory pictures for colleagues also need `User.ReadBasic.All`, which is not requested.
+- `PUT /accounts/order` with `{ "ids": [...] }` stores the person's account order (`Account.position`); the web no longer sorts accounts by colour.
+- `view=spam` and `view=trash` list threads in the Spam and Trash mailboxes.
+- Gmail calls share one rate budget per account (80 units/s), so sync, send, search and pictures together stay under Google's per-user quota.

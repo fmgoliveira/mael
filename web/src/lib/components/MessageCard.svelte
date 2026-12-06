@@ -10,6 +10,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import MessageFrame from './MessageFrame.svelte';
+  import SenderPopover from './SenderPopover.svelte';
 
   let {
     message,
@@ -78,7 +79,7 @@
     <div class="who">
       <div class="name">
         <span class="t-heading">{displayName(from)}</span>
-        {#if expanded && from}<span class="email">&lt;{from.email}&gt;</span>{/if}
+        {#if expanded && from}<SenderPopover address={from} />{/if}
       </div>
       {#if expanded}
         <div class="sub">{recipients}</div>
@@ -167,12 +168,13 @@
           {#if from}<Button
               variant="ghost"
               size="sm"
+              title="Always show images from {from.email}"
               onclick={() => {
                 showImages = true;
                 alwaysShow();
               }}
             >
-              Always show from {from.email}
+              Always from this sender
             </Button>{/if}
         </div>
       {/if}
@@ -211,6 +213,8 @@
 
 <style>
   .card {
+    min-width: 0;
+    max-width: 100%;
     border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--ink) 3.5%, transparent);
     box-shadow: 0 0 0 1px var(--line);
@@ -221,6 +225,11 @@
   }
   .card.open {
     padding: 0 var(--space-5) var(--space-4);
+  }
+  @media (max-width: 719px) {
+    .card.open {
+      padding-inline: var(--space-3);
+    }
   }
   .head {
     display: flex;
@@ -242,11 +251,19 @@
     display: flex;
     gap: var(--space-2);
     align-items: baseline;
+    min-width: 0;
+  }
+  /* One thin line: the name and address shorten with an ellipsis instead of wrapping. */
+  .name .t-heading {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .unread:not(.open) .t-heading {
     font-weight: 700;
   }
-  .email,
   .sub,
   .snip,
   time,

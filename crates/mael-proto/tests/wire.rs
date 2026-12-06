@@ -28,6 +28,13 @@ fn draft() -> Draft {
         subject: "Hello".into(),
         body_html: "<p>Hi</p>".into(),
         body_text: "Hi".into(),
+        attachments: vec![DraftAttachment {
+            id: "u1".into(),
+            filename: "a.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 12,
+            content_id: None,
+        }],
     }
 }
 
@@ -239,7 +246,8 @@ fn changes_response_snapshot() {
         "state": 42,
         "has_more": false,
         "upserts": {
-            "accounts": [], "identities": [], "mailboxes": [], "messages": [],
+            "accounts": [], "identities": [], "mailboxes": [], "messages": [], "settings": [],
+            "signatures": [], "templates": [], "views": [],
             "threads": [{
                 "id": "t1",
                 "account_id": "a1",
@@ -255,10 +263,48 @@ fn changes_response_snapshot() {
                 "message_count": 3
             }]
         },
-        "deletes": {"accounts": [], "identities": [], "mailboxes": [], "threads": [], "messages": ["m9"]}
+        "deletes": {"accounts": [], "identities": [], "mailboxes": [], "threads": [], "messages": ["m9"],
+            "signatures": [], "templates": [], "views": []}
     });
     assert_eq!(serde_json::to_value(&response).unwrap(), expected);
     round_trip(&response);
+}
+
+#[test]
+fn library_types_round_trip_and_identities_without_new_fields_still_parse() {
+    round_trip(&Signature {
+        id: "s1".into(),
+        name: "Work".into(),
+        html: "<p>hi</p>".into(),
+    });
+    round_trip(&Template {
+        id: "t1".into(),
+        name: "Intro".into(),
+        subject: Some("Hello {first_name}".into()),
+        html: "<p>Hi {first_name}</p>".into(),
+    });
+    let v = View {
+        id: "v1".into(),
+        name: "VIPs".into(),
+        icon: None,
+        filter: "from:ann".into(),
+        group_by: ViewGroup::Sender,
+        sort: ViewSort::UnreadFirst,
+        position: 3,
+    };
+    assert_eq!(
+        serde_json::to_value(&v).unwrap(),
+        json!({"id":"v1","name":"VIPs","icon":null,"filter":"from:ann",
+               "group_by":"sender","sort":"unread_first","position":3})
+    );
+    round_trip(&v);
+    // Older clients and stored data lack the identity extras.
+    let old: Identity = serde_json::from_value(json!({
+        "id":"i1","account_id":"a1","name":"Me","email":"me@example.com","is_default":true
+    }))
+    .unwrap();
+    assert_eq!(old.kind, IdentityKind::Primary);
+    assert!(old.signature_new.is_none());
 }
 
 #[test]
@@ -270,6 +316,8 @@ fn core_types_round_trip() {
         provider: Provider::Graph,
         color: 2,
         status: AccountStatus::AuthError,
+        status_detail: Some("token revoked".into()),
+        position: 0,
     });
     round_trip(&Identity {
         id: IdentityId::new("i1"),
@@ -277,6 +325,10 @@ fn core_types_round_trip() {
         name: "Me".into(),
         email: "me@example.com".into(),
         is_default: true,
+        kind: Default::default(),
+        signature_new: None,
+        signature_reply: None,
+        hidden: false,
     });
     for role in [
         MailboxRole::Inbox,

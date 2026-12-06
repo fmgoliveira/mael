@@ -144,6 +144,7 @@ async fn full_pass_stores_mailboxes_roles_and_messages() {
         status: AccountStatus::Syncing,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     upsert_account(&mut store.pool().acquire().await.unwrap(), &account)
         .await

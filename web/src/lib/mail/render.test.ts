@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, inlineImageUrls, readerCsp, renderHtml, renderText } from './render';
+import {
+  escapeHtml,
+  hasUnreadableText,
+  inlineImageUrls,
+  LIGHT_READER,
+  readerCsp,
+  renderHtml,
+  renderText,
+} from './render';
 
 const origin = 'https://mail.example.com';
 const html = (s: string, allow = false) => renderHtml(s, { allowImages: allow, origin });
@@ -68,6 +76,114 @@ describe('renderHtml', () => {
 
   it('does not fold when the quote is the whole message', () => {
     expect(html('<blockquote>Forwarded text</blockquote>').hasQuote).toBe(false);
+  });
+});
+
+describe('plain mail', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eee', dark: true };
+  it('unstyled html is drawn in the app colours, not on white', () => {
+    const r = renderHtml('<div>Olá<br>tudo bem?</div>', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('background: transparent');
+    expect(r.srcdoc).toContain('color-scheme: dark');
+  });
+  it('an embedded image does not turn plain mail into a styled card', () => {
+    const r = renderHtml('<div>Hi</div><img src="data:image/png;base64,AAAA">', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('<img');
+  });
+  it('styled mail keeps its white card', () => {
+    for (const h of [
+      '<table><tr><td>x</td></tr></table>',
+      '<p style="color:#123456">x</p>',
+      '<div style="background:#eee">x</div>',
+    ])
+      expect(renderHtml(h, { allowImages: false, origin, theme: dark }).native).toBe(false);
+  });
+  it('folds a quoted plain-text reply and keeps the attribution visible', () => {
+    const r = renderText('Thanks!\n\nOn Mon, Nov 30, Ada <a@x.pt> wrote:\n> Hi\n> there\n', {
+      origin,
+    });
+    expect(r.hasQuote).toBe(true);
+    expect(r.srcdoc).toContain('wrote:');
+    expect(r.srcdoc.indexOf('wrote:')).toBeLessThan(r.srcdoc.indexOf('<details'));
+    expect(r.srcdoc).toContain('Hi\nthere');
+  });
+  it('does not fold when the whole body is a quote', () => {
+    expect(renderText('> only quoted', { origin }).hasQuote).toBe(false);
+  });
+});
+
+describe('a message with its own dark theme', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eee', dark: true };
+  const body =
+    '<table><tr><td style="background:#fff;color:#000" class="a">x</td></tr></table>' +
+    '<style data-mael-dark>.a{background: #111 !important}</style>';
+  it('uses it in the dark theme', () => {
+    const r = renderHtml(body, { allowImages: false, origin, theme: dark });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('.a{background: #111 !important}');
+  });
+  it('ignores it in the light theme and keeps the white card', () => {
+    const r = renderHtml(body, { allowImages: false, origin });
+    expect(r.native).toBe(false);
+    expect(r.srcdoc).not.toContain('#111');
+  });
+});
+
+describe('opt-in inversion of styled mail', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eeeeee', dark: true };
+  const styled =
+    '<table><tr><td style="background:#fff">x</td></tr></table><img src="data:image/png;base64,AAAA">';
+  it('is off unless asked for', () => {
+    expect(renderHtml(styled, { allowImages: false, origin, theme: dark }).inverted).toBe(false);
+  });
+  it('inverts a white-only design in the dark theme and flips images back', () => {
+    const r = renderHtml(styled, { allowImages: false, origin, theme: dark, invert: true });
+    expect(r.inverted).toBe(true);
+    expect(r.srcdoc).toContain('html, body { margin: 0; padding: 0; background: transparent; }');
+    expect(r.srcdoc).toContain('img { filter: invert(1) hue-rotate(180deg); }');
+  });
+  it('never inverts in the light theme or plain mail', () => {
+    expect(renderHtml(styled, { allowImages: false, origin, invert: true }).inverted).toBe(false);
+    expect(
+      renderHtml('<div>hi</div>', { allowImages: false, origin, theme: dark, invert: true })
+        .inverted,
+    ).toBe(false);
+  });
+});
+
+describe('card fallback', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eeeeee', dark: true };
+  it('the white card stays white whatever the app theme', () => {
+    const r = renderHtml('<table><tr><td>x</td></tr></table>', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(false);
+    expect(r.srcdoc).toContain('background: #FFFFFF');
+    expect(r.srcdoc).not.toContain('#1c1c1b');
+  });
+  it('card:true draws the white card even for plain mail', () => {
+    const r = renderHtml('<div>Hi</div>', { allowImages: false, origin, theme: dark, card: true });
+    expect(r.native).toBe(false);
+  });
+  it('flags dark text on a dark theme and not light text', () => {
+    const mk = (color: string) => {
+      document.body.innerHTML = `<div style="color:${color}">Hello hello hello</div>`;
+      return hasUnreadableText(document, true);
+    };
+    expect(mk('rgb(0, 0, 0)')).toBe(true);
+    expect(mk('rgb(238, 238, 238)')).toBe(false);
   });
 });
 

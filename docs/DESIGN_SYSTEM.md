@@ -24,7 +24,7 @@ Plain, short, sentence case. Verbs on buttons ("Snooze", "Send later", "Mark as 
 - Surfaces: `bg` (opaque contexts, Android), `bg-panel` (web main panel), `bg-sidebar` (navigation, Android app bars), `bg-raised` (composer, popovers), `bg-inset` (inputs, quotes), `bg-hover`, `bg-selected`.
 - Text: `ink` for primary, `ink-muted` for secondary, `ink-subtle` for timestamps and icons. All pass 4.5:1 on `bg`, `bg-sidebar` and `bg-selected` in both themes.
 - States: `snooze`/`snooze-soft`, `done`/`done-soft`, `danger`/`danger-soft`. Soft fills carry their solid colour as text.
-- Accounts: `account-1` … `account-6` identify an account as an 8px dot or avatar ring only, never as text.
+- Accounts: `account-1` … `account-12` identify an account as an 8px dot or avatar ring only, never as text.
 - Labels: nine Notion-style pairs `label-<hue>-bg` + `label-<hue>-ink` (gray, brown, orange, yellow, green, blue, purple, pink, red). Users pick one per label.
 - Dark theme is the same design at night: warm near-black `#191919`, never pure black; accent lifts to `#7C95FF`.
 

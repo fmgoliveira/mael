@@ -68,6 +68,7 @@ async fn env_with(extra_folders: bool) -> Env {
         status: AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     let mut conn = store.pool().acquire().await.unwrap();
     upsert_account(&mut conn, &account).await.unwrap();
@@ -80,6 +81,10 @@ async fn env_with(extra_folders: bool) -> Env {
             name: "Me".into(),
             email: "me@example.com".into(),
             is_default: true,
+            kind: Default::default(),
+            signature_new: None,
+            signature_reply: None,
+            hidden: false,
         },
     )
     .await
@@ -464,6 +469,7 @@ async fn drafts_can_be_saved_sent_and_deleted() {
         subject: "Hello".into(),
         body_html: "<p>Hi there</p>".into(),
         body_text: String::new(),
+        attachments: vec![],
     };
     assert!(applied(
         &e.run("s1", Op::SaveDraft { draft: draft("d1") }).await
@@ -556,7 +562,7 @@ async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
             },
         )
         .await;
-    assert!(failed(&out).contains("not supported"));
+    assert!(applied(&out), "an empty label change is a no-op: {out:?}");
     let out = e
         .run(
             "c",
@@ -742,4 +748,278 @@ async fn set_category_can_remember_the_sender_and_wins_over_the_rules() {
         )
         .await;
     assert!(failed(&out).contains("not found"), "{out:?}");
+}
+
+#[tokio::test]
+async fn settings_sync_and_clear() {
+    let e = env().await;
+    let set = |id: &str, v: serde_json::Value| {
+        let op = Op::SetSetting {
+            key: "density".into(),
+            value: v,
+        };
+        (id.to_owned(), op)
+    };
+    let (id, op) = set("s1", serde_json::json!("cozy"));
+    assert!(applied(&e.run(&id, op).await));
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let all = mael_store::settings::list_settings(&mut conn, USER)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].value, serde_json::json!("cozy"));
+    let before = mael_store::current_modseq(&mut conn).await.unwrap();
+    drop(conn);
+    // Same value again: no change is logged.
+    let (id, op) = set("s2", serde_json::json!("cozy"));
+    assert!(applied(&e.run(&id, op).await));
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    assert_eq!(mael_store::current_modseq(&mut conn).await.unwrap(), before);
+    drop(conn);
+    // `null` removes it; bad keys are refused.
+    let (id, op) = set("s3", serde_json::Value::Null);
+    assert!(applied(&e.run(&id, op).await));
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    assert!(mael_store::settings::list_settings(&mut conn, USER)
+        .await
+        .unwrap()
+        .is_empty());
+    drop(conn);
+    let bad = e
+        .run(
+            "s4",
+            Op::SetSetting {
+                key: "no spaces".into(),
+                value: serde_json::json!(1),
+            },
+        )
+        .await;
+    assert!(failed(&bad).contains("key"));
+}
+
+#[tokio::test]
+async fn labels_add_and_remove_a_copy_in_a_folder() {
+    let e = env().await;
+    e.server.add_mailbox("Clients", None);
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    let clients = mael_proto::MailboxId::new(e.mailbox_id("Clients").await);
+    let out = e
+        .run(
+            "l1",
+            Op::Label {
+                thread_ids: vec![t.clone()],
+                add: vec![clients.clone()],
+                remove: vec![],
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.thread_boxes(&t).await, vec!["Clients", "INBOX"]);
+    assert_eq!(e.server.list("Clients").len(), 1, "copied at the provider");
+    assert_eq!(e.server.list("INBOX").len(), 1, "the original stays");
+
+    e.sync().await;
+    assert_eq!(e.thread_boxes(&t).await, vec!["Clients", "INBOX"]);
+    let out = e
+        .run(
+            "l2",
+            Op::Label {
+                thread_ids: vec![t.clone()],
+                add: vec![],
+                remove: vec![clients.clone()],
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.thread_boxes(&t).await, vec!["INBOX"]);
+    assert_eq!(e.server.list("Clients").len(), 0);
+
+    // System mailboxes are not labels.
+    let inbox = mael_proto::MailboxId::new(e.mailbox_id("INBOX").await);
+    let bad = e
+        .run(
+            "l3",
+            Op::Label {
+                thread_ids: vec![t],
+                add: vec![inbox],
+                remove: vec![],
+            },
+        )
+        .await;
+    assert!(failed(&bad).contains("not a label"));
+}
+
+#[tokio::test]
+async fn sending_includes_uploaded_files_and_pasted_images() {
+    let e = env().await;
+    e.sync().await;
+    let hash = e.blobs.put_bytes(b"%PDF-1.4 fake").await.unwrap();
+    {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        mael_store::uploads::insert_upload(
+            &mut conn,
+            &mael_store::uploads::UploadRecord {
+                id: "up1".into(),
+                user_id: USER.into(),
+                filename: "report.pdf".into(),
+                mime: "application/pdf".into(),
+                size: 13,
+                blob_hash: hash,
+                created_at: 1,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let draft = Draft {
+        id: DraftId::new("d1"),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "friend@example.org".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Files".into(),
+        body_html: r#"<p>See attached</p><img src="data:image/png;base64,iVBORw0KGgo=">"#.into(),
+        body_text: String::new(),
+        attachments: vec![mael_proto::DraftAttachment {
+            id: "up1".into(),
+            filename: "report.pdf".into(),
+            mime: "application/pdf".into(),
+            size: 13,
+            content_id: None,
+        }],
+    };
+    assert!(applied(&e.run("s", Op::SaveDraft { draft }).await));
+    let out = e
+        .run(
+            "send",
+            Op::Send {
+                draft_id: DraftId::new("d1"),
+                send_at: None,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let raw = e.server.sent().remove(0);
+    let parsed = mael_mime::parse(&raw);
+    assert!(parsed
+        .attachments
+        .iter()
+        .any(|a| a.filename.as_deref() == Some("report.pdf")));
+    assert!(
+        parsed.attachments.iter().any(|a| a.content_id.is_some()),
+        "the pasted image travels as an inline part"
+    );
+    assert!(!String::from_utf8_lossy(&raw).contains("base64,iVBOR"));
+
+    // A missing upload fails the send with a readable reason.
+    let draft = Draft {
+        id: DraftId::new("d2"),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "friend@example.org".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Gone".into(),
+        body_html: "<p>x</p>".into(),
+        body_text: String::new(),
+        attachments: vec![mael_proto::DraftAttachment {
+            id: "missing".into(),
+            filename: "gone.txt".into(),
+            mime: "text/plain".into(),
+            size: 1,
+            content_id: None,
+        }],
+    };
+    assert!(applied(&e.run("s2", Op::SaveDraft { draft }).await));
+    let out = e
+        .run(
+            "send2",
+            Op::Send {
+                draft_id: DraftId::new("d2"),
+                send_at: None,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("gone.txt"));
+}
+
+#[tokio::test]
+async fn role_overrides_win_over_the_guess_and_survive_resync() {
+    let e = env_with(false).await;
+    e.server.add_mailbox("Old stuff", None);
+    let mut account = e.account.clone();
+    account.config = serde_json::json!({"role_overrides": {"Old stuff": "archive"}});
+    let mut a = e.server.adapter();
+    a.connect().await.unwrap();
+    for _ in 0..2 {
+        sync_account(
+            &mut a,
+            &e.store,
+            &e.blobs,
+            &account,
+            &SyncPolicy::default(),
+            BodyPolicy {
+                since: 0,
+                batch: 10,
+            },
+        )
+        .await
+        .unwrap();
+        let role: String =
+            mael_store::sqlx::query_scalar("SELECT role FROM mailbox WHERE name = 'Old stuff'")
+                .fetch_one(e.store.pool())
+                .await
+                .unwrap();
+        assert_eq!(role, "archive");
+    }
+}
+
+#[tokio::test]
+async fn provider_search_imports_matches_that_were_not_synced() {
+    use mael_sync::adapter::RemoteSearch;
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.thread_ids().await.len(), 1);
+    // Older mail the server never fetched.
+    e.server.add_message(
+        "Archive",
+        &mail("Old <old@past.example>", "contract 2019", ""),
+        true,
+    );
+    e.server.add_message(
+        "Archive",
+        &mail("Other <other@past.example>", "invoice", ""),
+        true,
+    );
+    let q = RemoteSearch {
+        from: vec!["old@past.example".into()],
+        ..Default::default()
+    };
+    let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!((r.imported, r.failed), (1, 0));
+    assert_eq!(e.thread_ids().await.len(), 2);
+    e.thread_named("contract 2019").await;
+    // Searching again changes nothing.
+    let again = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!(again.failed, 0);
+    assert_eq!(e.thread_ids().await.len(), 2);
+    // A provider that cannot search is reported, not fatal.
+    e.server.fail_next(ProviderError::Unsupported);
+    let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
+    assert_eq!(r.failed, 1);
 }

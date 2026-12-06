@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["server/mael-server", "server/crates/core", "server/crates/store", "server/crates/mime", "server/crates/sync", "server/crates/providers/imap", "crates/mael-proto"]
+members = ["server/mael-server", "server/crates/core", "server/crates/store", "server/crates/mime", "server/crates/sync", "server/crates/providers/imap", "server/crates/providers/gmail", "server/crates/providers/graph", "server/crates/search", "crates/mael-proto"]
 
 [workspace.package]
 version = "0.1.0"
@@ -39,12 +39,17 @@ futures-util = "0.3"
 mail-send = { version = "0.7", default-features = false, features = ["builder"] }
 mail-builder = "2"
 hmac = "0.13"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"] }
+wiremock = "0.6"
+tantivy = { version = "0.27", default-features = false, features = ["mmap", "lz4-compression"] }
 async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 mael-sync = { path = "server/crates/sync" }
 mael-imap = { path = "server/crates/providers/imap" }
 mael-core = { path = "server/crates/core" }
+mael-gmail = { path = "server/crates/providers/gmail" }
+mael-graph = { path = "server/crates/providers/graph" }
+mael-search = { path = "server/crates/search" }
 mael-proto = { path = "crates/mael-proto" }
 mael-store = { path = "server/crates/store" }
 
@@ -55,6 +60,16 @@ unsafe_code = "forbid"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Faster to build, a little slower to run: no cross-crate LTO and parallel code generation. Used
+# by default for local Docker builds (deploy/Dockerfile); release images use the full profile.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+# No incremental compilation: on a reused Docker cache mount its leftovers made the link fail with
+# "undefined reference to anon.*.llvm.*". The cached dependencies are what saves time.
+incremental = false
 
 # Optimise third-party crates even in dev/test builds: protocol parsing (imap-proto), password
 # hashing (argon2) and TLS are far too slow unoptimised and would make tests flaky.

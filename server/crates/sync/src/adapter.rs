@@ -173,7 +173,18 @@ pub enum ProviderOp {
         /// Message id in the source mailbox.
         remote_id: String,
     },
-    /// Delete permanently.
+    /// Also put a message into another mailbox (a label, for providers where messages can live in
+    /// several). Folder providers make a copy.
+    Copy {
+        /// Mailbox the message is in.
+        from: String,
+        /// Mailbox to add it to.
+        to: String,
+        /// Message id in the source mailbox.
+        remote_id: String,
+    },
+    /// Take a message out of one mailbox. Folder providers delete it; label providers (Gmail)
+    /// only drop the label, and delete for real when `mailbox` is the trash.
     Delete {
         /// Mailbox holding the message.
         mailbox: String,
@@ -214,6 +225,110 @@ pub struct IdentityInfo {
 pub struct SendOutcome {
     /// The provider already stored a copy in Sent (Gmail, Graph). When false the caller appends one.
     pub saved_to_sent: bool,
+}
+
+/// An address the provider lets the account send as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteIdentity {
+    /// Address.
+    pub email: String,
+    /// Display name.
+    pub name: String,
+    /// The signature the provider holds for it (Gmail `sendAs.signature`), as HTML.
+    pub signature_html: Option<String>,
+    /// True for the account's own address.
+    pub primary: bool,
+}
+
+/// A person from the provider's address book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteContact {
+    /// Address.
+    pub email: String,
+    /// Name, if the address book has one.
+    pub name: Option<String>,
+}
+
+/// A contact's picture as the provider holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePhoto {
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub content_type: &'static str,
+    /// The image bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// Largest picture kept.
+pub const MAX_PHOTO_BYTES: usize = 512 * 1024;
+
+impl RemotePhoto {
+    /// Accepts bytes only if they really are a small PNG, JPEG, GIF or WebP (the provider's
+    /// `Content-Type` is not trusted).
+    pub fn sniff(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > MAX_PHOTO_BYTES {
+            return None;
+        }
+        let content_type = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "image/jpeg"
+        } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+            "image/png"
+        } else if bytes.starts_with(b"GIF8") {
+            "image/gif"
+        } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            "image/webp"
+        } else {
+            return None;
+        };
+        Some(Self {
+            content_type,
+            bytes,
+        })
+    }
+}
+
+/// What to look for when the provider's own index is searched. Only the positive conditions of
+/// the user's query: the provider is asked for candidates, and the server's own search decides
+/// what finally matches (negation, exact phrases, flags the provider cannot express).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteSearch {
+    /// Free words.
+    pub text: Vec<String>,
+    /// Sender names or addresses.
+    pub from: Vec<String>,
+    /// Recipient names or addresses.
+    pub to: Vec<String>,
+    /// Subject words.
+    pub subject: Vec<String>,
+    /// Must have an attachment.
+    pub has_attachment: bool,
+    /// Must be unread.
+    pub unread: bool,
+    /// Must be starred.
+    pub starred: bool,
+    /// On or after this day (unix ms).
+    pub after_ms: Option<i64>,
+    /// Before this day (unix ms).
+    pub before_ms: Option<i64>,
+}
+
+impl RemoteSearch {
+    /// True when nothing would narrow the search.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `(year, month, day)` of a unix-millisecond time, UTC.
+pub fn civil_day(ms: i64) -> (i64, u32, u32) {
+    let z = ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 /// The provider interface. Implementations must be cancel-safe at `await` points: the
@@ -258,10 +373,55 @@ pub trait ProviderAdapter: Send {
     /// Sends a message.
     async fn send(&mut self, mime: &[u8], identity: &IdentityInfo) -> ProviderResult<SendOutcome>;
 
+    /// Searches the provider's own index (mail the server has not synced, such as older mail).
+    /// Returns candidates as `(mailbox remote id, message)`, newest first, at most `limit`
+    /// messages. A message in several mailboxes is reported once per mailbox listed in `within`.
+    async fn search(
+        &mut self,
+        _query: &RemoteSearch,
+        _within: &[RemoteMailbox],
+        _limit: usize,
+    ) -> ProviderResult<Vec<(String, RemoteMessage)>> {
+        Err(ProviderError::Unsupported)
+    }
+
+    /// Addresses the account can send as. Providers without that notion report none.
+    async fn identities(&mut self) -> ProviderResult<Vec<RemoteIdentity>> {
+        Ok(Vec::new())
+    }
+
+    /// The provider's address book. Providers without one report none.
+    async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
+        Ok(Vec::new())
+    }
+
+    /// The picture the provider has for an address (address book, then the organisation's
+    /// directory). `None` when it has none or this provider has no pictures.
+    async fn photo(&mut self, _email: &str) -> ProviderResult<Option<RemotePhoto>> {
+        Ok(None)
+    }
+
     /// Waits up to `timeout` for the provider to signal changes. Returns true if something may
     /// have changed. The default just sleeps, so the caller polls.
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
         tokio::time::sleep(timeout).await;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod photo_tests {
+    use super::*;
+
+    #[test]
+    fn only_real_small_images_are_kept() {
+        assert_eq!(
+            RemotePhoto::sniff(vec![0xFF, 0xD8, 0xFF, 0xE0, 1]).map(|p| p.content_type),
+            Some("image/jpeg")
+        );
+        assert!(RemotePhoto::sniff(b"<svg onload=alert(1)>".to_vec()).is_none());
+        assert!(RemotePhoto::sniff(vec![0x89, b'P', b'N', b'G', 0, 0, 0]).is_some());
+        assert!(RemotePhoto::sniff(vec![0xFF; MAX_PHOTO_BYTES + 1]).is_none());
+        assert!(RemotePhoto::sniff(Vec::new()).is_none());
     }
 }

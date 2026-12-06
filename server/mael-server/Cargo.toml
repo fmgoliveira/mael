@@ -20,7 +20,10 @@ anyhow.workspace = true
 axum.workspace = true
 mael-core.workspace = true
 mael-proto.workspace = true
+mael-gmail.workspace = true
+mael-graph.workspace = true
 mael-imap.workspace = true
+mael-search.workspace = true
 mael-store.workspace = true
 mael-sync.workspace = true
 async-trait.workspace = true
@@ -45,6 +48,8 @@ tempfile = "3"
 totp-rs.workspace = true
 tower.workspace = true
 http-body-util = "0.1"
+wiremock.workspace = true
+mael-sync.workspace = true
 
 [lints]
 workspace = true

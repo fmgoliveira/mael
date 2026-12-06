@@ -49,9 +49,39 @@ describe('replyRecipients', () => {
 
 describe('identity and subject', () => {
   const ids = [
-    { id: 'i1', account_id: 'a1', name: 'Me', email: 'me@example.com', is_default: true },
-    { id: 'i2', account_id: 'a1', name: 'Me', email: 'alias@example.com', is_default: false },
-    { id: 'i3', account_id: 'a2', name: 'Me', email: 'me@work.example', is_default: true },
+    {
+      id: 'i1',
+      account_id: 'a1',
+      name: 'Me',
+      email: 'me@example.com',
+      is_default: true,
+      kind: 'primary' as const,
+      signature_new: null,
+      signature_reply: null,
+      hidden: false,
+    },
+    {
+      id: 'i2',
+      account_id: 'a1',
+      name: 'Me',
+      email: 'alias@example.com',
+      is_default: false,
+      kind: 'primary' as const,
+      signature_new: null,
+      signature_reply: null,
+      hidden: false,
+    },
+    {
+      id: 'i3',
+      account_id: 'a2',
+      name: 'Me',
+      email: 'me@work.example',
+      is_default: true,
+      kind: 'primary' as const,
+      signature_new: null,
+      signature_reply: null,
+      hidden: false,
+    },
   ];
   it('replies from the address the message was sent to', () => {
     expect(
