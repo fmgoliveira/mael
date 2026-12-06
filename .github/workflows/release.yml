@@ -69,7 +69,12 @@ jobs:
           }
           $version = $env:TAG.TrimStart('v')
           npm ci
-          $cfg = '{"version":"' + $version + '","bundle":{"createUpdaterArtifacts":true}}'
+          # The bundler validates plugins.updater.pubkey from the config, which is empty in the repo.
+          $cfg = @{
+            version = $version
+            bundle  = @{ createUpdaterArtifacts = $true }
+            plugins = @{ updater = @{ pubkey = $env:MAEL_UPDATER_PUBKEY } }
+          } | ConvertTo-Json -Depth 5 -Compress
           # MSI versions cannot carry a pre-release label like -rc1, so a dry run builds the NSIS installer only.
           $dry = $env:TAG -match '-'
           if ($dry) { npm run tauri build -- --config $cfg --bundles nsis } else { npm run tauri build -- --config $cfg }
