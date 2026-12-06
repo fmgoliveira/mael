@@ -4,6 +4,7 @@
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import SearchField from '../../lib/components/SearchField.svelte';
   import SmartInbox from '../../lib/components/SmartInbox.svelte';
   import { list } from '../../lib/list.svelte';
   import {
@@ -49,29 +50,13 @@
   });
 
   let q = $state('');
-  let field: HTMLInputElement | undefined = $state();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // What the route said last because of our own typing. A route that differs came from elsewhere
-  // (back button, a link), and only that may replace what is in the box; otherwise a slow
-  // debounce would write an older value over what was typed since.
-  let pushed: string | null = null;
+  let field: SearchField | undefined = $state();
   $effect(() => {
-    if (searchText !== null && searchText !== pushed) {
-      pushed = searchText;
-      q = searchText;
-    }
+    if (searchText !== null) q = searchText;
   });
   $effect(() => {
     if (searchText !== null && ui.searchFocus) field?.focus();
   });
-  function typed(v: string) {
-    q = v;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      pushed = v;
-      router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
-    }, 250);
-  }
 
   let naming = $state<string | null>(null);
   async function saveView() {
@@ -190,18 +175,14 @@
   <header class="bar">
     {@render leading?.()}
     {#if searchText !== null}
-      <Icon name="search" size={16} />
-      <input
+      <SearchField
         bind:this={field}
-        class="sfield"
-        type="search"
-        value={q}
-        placeholder="Search mail: from:ann has:attachment after:2026-01-01"
-        aria-label="Search mail"
-        spellcheck="false"
-        oninput={(e) => typed(e.currentTarget.value)}
-        onkeydown={(e) =>
-          e.key === 'Escape' && router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
+        value={searchText}
+        oncommit={(v) => {
+          q = v;
+          router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
+        }}
+        onescape={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
       />
       {#if q.trim()}
         {#if naming === null}

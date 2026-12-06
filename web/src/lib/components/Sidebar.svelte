@@ -127,6 +127,8 @@
 
   <button
     class="item search"
+    class:active={activeView.startsWith('search:')}
+    aria-current={activeView.startsWith('search:') ? 'page' : undefined}
     onclick={onsearch}
     aria-label="Search"
     use:tipFor={rail ? { text: 'Search', keys: '/' } : null}

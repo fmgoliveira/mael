@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { MockServer, installMock, seedSession } from './mock';
 
-test('typing in the search box is never overwritten by an older query', async ({
+test('search operators become chips and typing is never overwritten by an older query', async ({
   page,
   context,
 }) => {
@@ -15,6 +15,13 @@ test('typing in the search box is never overwritten by an older query', async ({
   // while typing continues.
   await box.pressSequentially('from:ann has:attachment budget', { delay: 90 });
   await page.waitForTimeout(600);
-  await expect(box).toHaveValue('from:ann has:attachment budget');
-  await expect(page).toHaveURL(/search%3Afrom%3Aann/);
+  // Finished operators became chips; the free text stayed in the box.
+  await expect(box).toHaveValue('budget');
+  await expect(page.getByRole('button', { name: 'Remove from:ann' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove has:attachment' })).toBeVisible();
+  await expect(page).toHaveURL(/search%3Afrom%3Aann%20has%3Aattachment%20budget/);
+  // Backspace at the start turns the last chip back into text.
+  await box.press('Home');
+  await box.press('Backspace');
+  await expect(box).toHaveValue('has:attachment budget');
 });
