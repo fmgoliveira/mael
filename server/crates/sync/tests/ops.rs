@@ -135,6 +135,26 @@ impl Env {
         .unwrap();
     }
 
+    /// A sync pass followed by the hooks for what arrived (what the supervisor does).
+    async fn sync_live(&self) {
+        let mut a = self.server.adapter();
+        a.connect().await.unwrap();
+        let report = sync_account(
+            &mut a,
+            &self.store,
+            &self.blobs,
+            &self.account,
+            &SyncPolicy::default(),
+            BodyPolicy {
+                since: 0,
+                batch: 50,
+            },
+        )
+        .await
+        .unwrap();
+        self.ops.after_sync(&self.account, report.arrivals).await;
+    }
+
     /// Moves the clock on and runs whatever became due.
     async fn pass(&self, secs: u64) -> usize {
         self.clock.advance(std::time::Duration::from_secs(secs));
@@ -1650,4 +1670,211 @@ async fn a_thread_that_was_already_done_returns_to_the_inbox() {
     assert_eq!(e.pass(1_000).await, 1);
     assert_eq!(e.server.list("INBOX").len(), 1);
     assert_eq!(inbox_view(&e).await.len(), 1);
+}
+
+// ---- Follow-up reminders (#45) and the hooks for new mail ----
+
+fn reply_mail(from: &str, subject: &str, in_reply_to: &str, date: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: Re: {subject}\r\nDate: {date}\r\nMessage-ID: <reply-{in_reply_to}>\r\nIn-Reply-To: <{in_reply_to}>\r\nReferences: <{in_reply_to}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nanswer\r\n"
+    )
+    .into_bytes()
+}
+
+/// The Message-ID of the one mail the server sent so far.
+fn sent_message_id(e: &Env) -> String {
+    let raw = e.server.sent().remove(0);
+    mael_mime::parse(&raw).headers.message_id.unwrap()
+}
+
+async fn send_with_reminder(e: &Env, days: u32) -> ThreadId {
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let out = e
+        .run(
+            "send",
+            Op::Send {
+                draft_id: DraftId::new("d1"),
+                send_at: None,
+                remind_after_days: Some(days),
+            },
+        )
+        .await;
+    assert!(pending(&out), "{out:?}");
+    e.pass(11).await;
+    e.sync_live().await;
+    e.thread_named("Subject d1").await
+}
+
+const REPLY_DATE: &str = "Sat, 16 Jan 2027 10:00:00 +0000";
+const DAY: u64 = 86_400;
+
+#[tokio::test]
+async fn a_reminder_brings_an_unanswered_mail_back_to_the_inbox() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 3).await;
+    let row = thread_row(&e, &t).await;
+    assert!(
+        row.reminder_at.is_some(),
+        "the thread knows it is being watched"
+    );
+    assert!(!inbox_view(&e).await.contains(&t.as_str().to_owned()));
+
+    assert_eq!(e.pass(3 * DAY - 20).await, 0);
+    assert_eq!(e.pass(30).await, 1);
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Reminder));
+    assert_eq!(row.reminder_at, None);
+    assert!(inbox_view(&e).await.contains(&t.as_str().to_owned()));
+    assert_eq!(e.pass(10 * DAY).await, 0, "fires once");
+
+    // Dealing with it removes it from the inbox again.
+    assert!(applied(
+        &e.run(
+            "done",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert!(!inbox_view(&e).await.contains(&t.as_str().to_owned()));
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reply_cancels_the_reminder() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 3).await;
+    let id = sent_message_id(&e);
+    e.server.add_message(
+        "INBOX",
+        &reply_mail("Ana <ana@friend.example>", "Subject d1", &id, REPLY_DATE),
+        false,
+    );
+    e.sync_live().await;
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.reminder_at, None);
+    let left: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM reminder")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(e.pass(5 * DAY).await, 0);
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reply_found_when_the_reminder_is_due_cancels_it_too() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 2).await;
+    let id = sent_message_id(&e);
+    // The reply reaches the server but no live pass saw it (for example after a restart).
+    e.server.add_message(
+        "INBOX",
+        &reply_mail("Ana <ana@friend.example>", "Subject d1", &id, REPLY_DATE),
+        false,
+    );
+    e.sync().await;
+    assert_eq!(e.pass(2 * DAY + 20).await, 1);
+    assert_eq!(thread_row(&e, &t).await.wake_reason, None);
+}
+
+#[tokio::test]
+async fn a_reminder_can_be_set_and_removed_on_a_sent_thread() {
+    let e = env().await;
+    let t = send_with_reminder(&e, 5).await;
+    let remind = |id: &str, days: Option<u32>| Op::Remind {
+        thread_ids: vec![t.clone()],
+        after_days: days,
+    };
+    assert!(applied(&e.run("r0", remind("x", None)).await));
+    assert_eq!(thread_row(&e, &t).await.reminder_at, None);
+    assert!(applied(&e.run("r1", remind("x", Some(2))).await));
+    let due = thread_row(&e, &t)
+        .await
+        .reminder_at
+        .expect("a reminder is set");
+    assert!(
+        (due - (NOW + 2 * DAY as i64 * 1000)).abs() < 60_000,
+        "two days from the clock"
+    );
+    assert!(failed(&e.run("r2", remind("x", Some(0))).await).contains("between"));
+    // Replacing it keeps a single reminder.
+    assert!(applied(&e.run("r3", remind("x", Some(4))).await));
+    let n: i64 = mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM reminder")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    assert!(applied(&e.run("r4", remind("x", None)).await));
+    assert_eq!(e.pass(10 * DAY).await, 0);
+
+    // A conversation you never wrote in cannot be watched.
+    e.server
+        .add_message("INBOX", &sample_message(7, "from others"), true);
+    e.sync().await;
+    let other = e.thread_named("from others").await;
+    let out = e
+        .run(
+            "r5",
+            Op::Remind {
+                thread_ids: vec![other],
+                after_days: Some(3),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not sent"));
+}
+
+#[tokio::test]
+async fn a_reply_ends_a_snooze_early_unless_the_setting_says_otherwise() {
+    for keep in [false, true] {
+        let e = env().await;
+        e.server.add_message(
+            "INBOX",
+            &mail("Ana <ana@friend.example>", "plans", ""),
+            true,
+        );
+        e.sync().await;
+        let t = e.thread_named("plans").await;
+        assert!(applied(
+            &e.run("snz", snooze_op(&t, NOW + 7 * 86_400_000)).await
+        ));
+        if keep {
+            e.run(
+                "set",
+                Op::SetSetting {
+                    key: "unsnooze_on_reply".into(),
+                    value: serde_json::json!(false),
+                },
+            )
+            .await;
+        }
+        e.server.add_message(
+            "INBOX",
+            &reply_mail(
+                "Ana <ana@friend.example>",
+                "plans",
+                "plans-Ana <ana@friend.example>",
+                REPLY_DATE,
+            ),
+            false,
+        );
+        e.sync_live().await;
+        let row = thread_row(&e, &t).await;
+        if keep {
+            assert!(row.snoozed_until.is_some(), "stays snoozed");
+        } else {
+            assert_eq!(row.snoozed_until, None);
+            assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Snooze));
+            assert!(inbox_view(&e).await.contains(&t.as_str().to_owned()));
+        }
+    }
 }

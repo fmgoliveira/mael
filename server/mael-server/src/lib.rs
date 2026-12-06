@@ -99,20 +99,21 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         store.clone(),
         config.master_key.clone(),
     ));
-    let supervisor = Supervisor::new(
-        store.clone(),
-        blobs.clone(),
-        config.master_key.clone(),
-        factory.clone(),
-        SupervisorConfig::default(),
-    );
     let ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         config.master_key.clone(),
-        factory,
+        factory.clone(),
     );
     ops.register_jobs();
+    let supervisor = Supervisor::new(
+        store.clone(),
+        blobs.clone(),
+        config.master_key.clone(),
+        factory,
+        SupervisorConfig::default(),
+    )
+    .with_ops(ops.clone());
     let index_dir = config.data_dir.join(INDEX_DIR);
     let search = mael_search::SearchIndex::open(&index_dir).map_err(|e| {
         anyhow::anyhow!(

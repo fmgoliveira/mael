@@ -251,6 +251,48 @@ impl OpsEngine {
     }
 
     async fn run(&self, s: &mut Session<'_>, user_id: &str, op: &Op) -> Result<(), Failure> {
+        self.run_op(s, user_id, op).await?;
+        // Dealing with a thread that a reminder brought back ends the reminder's chip.
+        let dealt_with: &[mael_proto::ThreadId] = match op {
+            Op::Archive { thread_ids }
+            | Op::Trash { thread_ids }
+            | Op::Spam { thread_ids }
+            | Op::Move { thread_ids, .. }
+            | Op::MarkRead {
+                thread_ids,
+                read: true,
+            } => thread_ids,
+            _ => &[],
+        };
+        if !dealt_with.is_empty() {
+            self.clear_reminder_chips(user_id, dealt_with).await?;
+        }
+        Ok(())
+    }
+
+    async fn clear_reminder_chips(
+        &self,
+        user_id: &str,
+        thread_ids: &[mael_proto::ThreadId],
+    ) -> Result<(), Failure> {
+        let mut tx = self.store.begin().await.map_err(db)?;
+        for t in thread_ids {
+            let chip = get_thread(&mut tx, t.as_str())
+                .await
+                .map_err(db)?
+                .is_some_and(|r| r.wake_reason == Some(mael_proto::WakeReason::Reminder));
+            if chip {
+                mael_store::threads::clear_wake(&mut tx, user_id, t.as_str())
+                    .await
+                    .map_err(db)?;
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    async fn run_op(&self, s: &mut Session<'_>, user_id: &str, op: &Op) -> Result<(), Failure> {
         match op {
             Op::Archive { thread_ids } => {
                 self.move_threads(s, user_id, thread_ids, Kind::Done).await
@@ -331,10 +373,13 @@ impl OpsEngine {
             Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
             Op::Snooze { thread_ids, until } => self.snooze(s, user_id, thread_ids, until.0).await,
             Op::Unsnooze { thread_ids } => self.unsnooze_now(s, user_id, thread_ids).await,
-            Op::Remind { .. }
-            | Op::BlockSender { .. }
-            | Op::AllowSender { .. }
-            | Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
+            Op::Remind {
+                thread_ids,
+                after_days,
+            } => self.remind(user_id, thread_ids, *after_days).await,
+            Op::BlockSender { .. } | Op::AllowSender { .. } | Op::Unsubscribe { .. } => {
+                Err("this operation is not available yet".into())
+            }
         }
     }
 
@@ -1291,6 +1336,8 @@ impl OpsEngine {
                 user_id: account.user_id.clone(),
                 account_id: account.id.clone(),
                 mailbox_id: lm.id.clone(),
+                live: false,
+                gatekeeper: false,
             };
             let (changed, _) = apply_delta(
                 &ctx,

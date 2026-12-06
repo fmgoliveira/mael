@@ -322,6 +322,24 @@ pub async fn bump_thread(
     .await
 }
 
+/// Removes the "came back" chip of a thread (it was read, dealt with, or answered).
+pub async fn clear_wake(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "bump_reason = NULL",
+        "bump_reason IS NULL",
+        &[],
+        None,
+    )
+    .await
+}
+
 /// Holds a thread back in "New senders", or releases it.
 pub async fn set_screened(
     conn: &mut SqliteConnection,
@@ -419,6 +437,15 @@ impl View {
 /// Position after the last row of a page: `(sort_date, id)`.
 pub type PageCursor = (i64, String);
 
+/// Inbox threads: something sits in an inbox, or a follow-up reminder brought the thread back
+/// (its mail is in Sent, but it is waiting for you here).
+fn inbox_clause() -> String {
+    format!(
+        "({} OR thread.bump_reason = 'reminder')",
+        role_clause("inbox")
+    )
+}
+
 fn role_clause(role: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM json_each(thread.labels) j JOIN mailbox m ON m.id = j.value \
@@ -436,10 +463,7 @@ pub async fn list_page(
     limit: u32,
 ) -> Result<Vec<ThreadRecord>> {
     let (clause, arg): (String, Option<String>) = match view {
-        View::AllInboxes => (
-            format!("{} AND thread.screened = 0", role_clause("inbox")),
-            None,
-        ),
+        View::AllInboxes => (format!("{} AND thread.screened = 0", inbox_clause()), None),
         View::Account(a) => ("thread.account_id = ?4".to_owned(), Some(a.clone())),
         View::Mailbox(m) => (
             "EXISTS (SELECT 1 FROM json_each(thread.labels) j WHERE j.value = ?4)".to_owned(),
@@ -467,7 +491,7 @@ pub async fn list_page(
         View::Category(c) => (
             format!(
                 "thread.category = ?4 AND thread.screened = 0 AND {}",
-                role_clause("inbox")
+                inbox_clause()
             ),
             Some(enum_to_str(c)),
         ),
