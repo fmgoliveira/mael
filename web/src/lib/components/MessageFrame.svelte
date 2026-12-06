@@ -116,7 +116,10 @@
     filter: invert(1) hue-rotate(180deg);
   }
   /* Mail drawn in the app colours sits on a soft inset fill, like a quoted block. */
+  /* The fill reaches 16px past the text column, so the text lines up with the sender line above. */
   iframe.native {
+    width: calc(100% + 32px);
+    margin-inline: -16px;
     background: var(--bg-inset);
     color-scheme: normal;
   }
