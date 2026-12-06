@@ -123,16 +123,28 @@ impl<'a> Session<'a> {
     ) -> Result<&mut dyn ProviderAdapter, Failure> {
         self.open(account).await.map_err(|e| e.message)
     }
+
+    /// Like `adapter`, for the other modules of this crate.
+    pub(crate) async fn adapter_for(
+        &mut self,
+        account: &AccountRecord,
+    ) -> Result<&mut dyn ProviderAdapter, Failure> {
+        self.adapter(account).await
+    }
 }
 
 /// Where a mailbox-moving op sends threads, and which current placements it moves.
 #[derive(Clone)]
-enum Kind {
+pub(crate) enum Kind {
     Done,
     Undone,
     Trash,
     Spam,
     To(String),
+    /// Into the snooze mailbox (given by id): only what sits in the inbox moves.
+    Snooze(String),
+    /// Out of the snooze mailbox back into the inbox.
+    Wake,
 }
 
 struct Step {
@@ -317,9 +329,9 @@ impl OpsEngine {
                 remove,
             } => self.label(s, user_id, thread_ids, add, remove).await,
             Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
-            Op::Snooze { .. }
-            | Op::Unsnooze { .. }
-            | Op::Remind { .. }
+            Op::Snooze { thread_ids, until } => self.snooze(s, user_id, thread_ids, until.0).await,
+            Op::Unsnooze { thread_ids } => self.unsnooze_now(s, user_id, thread_ids).await,
+            Op::Remind { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
             | Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
@@ -327,7 +339,7 @@ impl OpsEngine {
     }
 
     /// Loads the user's threads with their messages, rejecting unknown or foreign ids.
-    async fn load_threads(
+    pub(crate) async fn load_threads(
         &self,
         user_id: &str,
         thread_ids: &[mael_proto::ThreadId],
@@ -462,7 +474,7 @@ impl OpsEngine {
         Ok(())
     }
 
-    async fn account(&self, id: &str) -> Result<AccountRecord, Failure> {
+    pub(crate) async fn account(&self, id: &str) -> Result<AccountRecord, Failure> {
         let mut conn = self.store.pool().acquire().await.map_err(db)?;
         get_account(&mut conn, id)
             .await
@@ -470,7 +482,7 @@ impl OpsEngine {
             .ok_or_else(|| "account not found".to_owned())
     }
 
-    async fn set_flags(
+    pub(crate) async fn set_flags(
         &self,
         s: &mut Session<'_>,
         user_id: &str,
@@ -566,7 +578,7 @@ impl OpsEngine {
         Ok(())
     }
 
-    async fn mailbox_map(
+    pub(crate) async fn mailbox_map(
         &self,
         threads: &[(String, String, Vec<MessageRecord>)],
     ) -> Result<HashMap<String, MailboxRecord>, Failure> {
@@ -581,7 +593,7 @@ impl OpsEngine {
         Ok(map)
     }
 
-    async fn move_threads(
+    pub(crate) async fn move_threads(
         &self,
         s: &mut Session<'_>,
         user_id: &str,
@@ -603,14 +615,16 @@ impl OpsEngine {
                     Kind::Undone => of_account.clone().find(|m| m.role == MailboxRole::Inbox),
                     Kind::Trash => of_account.clone().find(|m| m.role == MailboxRole::Trash),
                     Kind::Spam => of_account.clone().find(|m| m.role == MailboxRole::Spam),
-                    Kind::To(id) => of_account.clone().find(|m| &m.id == id),
+                    Kind::To(id) | Kind::Snooze(id) => of_account.clone().find(|m| &m.id == id),
+                    Kind::Wake => of_account.clone().find(|m| m.role == MailboxRole::Inbox),
                 };
                 found.cloned().ok_or_else(|| match &kind {
                     Kind::Done => "this account has no Archive folder".to_owned(),
                     Kind::Undone => "this account has no Inbox".to_owned(),
                     Kind::Trash => "this account has no Trash folder".to_owned(),
                     Kind::Spam => "this account has no Spam folder".to_owned(),
-                    Kind::To(_) => "destination folder not found".to_owned(),
+                    Kind::To(_) | Kind::Snooze(_) => "destination folder not found".to_owned(),
+                    Kind::Wake => "this account has no Inbox".to_owned(),
                 })?
             };
             for m in msgs {
@@ -622,7 +636,12 @@ impl OpsEngine {
                         continue;
                     }
                     let take = match &kind {
-                        Kind::Done => from.role == MailboxRole::Inbox,
+                        // A snoozed thread that is marked Done leaves the snooze, too.
+                        Kind::Done => {
+                            matches!(from.role, MailboxRole::Inbox | MailboxRole::Snoozed)
+                        }
+                        Kind::Snooze(_) => from.role == MailboxRole::Inbox,
+                        Kind::Wake => from.role == MailboxRole::Snoozed,
                         Kind::Undone => from.role == MailboxRole::Archive,
                         Kind::Trash => !matches!(
                             from.role,
@@ -661,6 +680,8 @@ impl OpsEngine {
             for t in &touched {
                 recompute_thread(&mut tx, user_id, t).await.map_err(db)?;
             }
+            self.clear_stale_snoozes(&mut tx, user_id, &touched, &mailboxes)
+                .await?;
             tx.commit().await.map_err(db)?;
             self.store.announce().await;
         }

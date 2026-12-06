@@ -1465,3 +1465,189 @@ async fn the_changes_feed_carries_queued_mail_and_its_removal() {
         .unwrap();
     assert_eq!(page.deletes.outbox.len(), 1);
 }
+
+// ---- Snooze (#44) ----
+
+async fn inbox_view(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::list_page(
+        &mut conn,
+        USER,
+        &mael_store::threads::View::AllInboxes,
+        None,
+        50,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|t| t.id)
+    .collect()
+}
+
+async fn thread_row(e: &Env, id: &ThreadId) -> mael_store::threads::ThreadRecord {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::threads::get_thread(&mut conn, id.as_str())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn snooze_op(t: &ThreadId, until: i64) -> Op {
+    Op::Snooze {
+        thread_ids: vec![t.clone()],
+        until: mael_proto::Timestamp(until),
+    }
+}
+
+const NOW: i64 = 1_800_000_000_000;
+
+#[tokio::test]
+async fn snooze_hides_the_thread_and_brings_it_back_unread_at_the_top() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "old news"), true);
+    e.server
+        .add_message("INBOX", &sample_message(2, "fresh"), true);
+    e.sync().await;
+    let threads = e.thread_ids().await;
+    let t = e.thread_named("old news").await;
+    assert_eq!(threads.len(), 2);
+
+    let out = e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(&out), "{out:?}");
+    // Gone from the inbox here and at the provider, which now has a snooze folder.
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.server.list("INBOX").len(), 1);
+    assert_eq!(e.server.list("Mael Snoozed").len(), 1);
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.snoozed_until, Some(NOW + 3_600_000));
+    let role: String =
+        mael_store::sqlx::query_scalar("SELECT role FROM mailbox WHERE name = 'Mael Snoozed'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(role, "snoozed");
+    // A sync does not undo it.
+    e.sync().await;
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(
+        thread_row(&e, &t).await.snoozed_until,
+        Some(NOW + 3_600_000)
+    );
+
+    assert_eq!(e.pass(3_599).await, 0);
+    assert_eq!(e.pass(1).await, 1);
+    assert_eq!(e.server.list("INBOX").len(), 2);
+    assert!(e.server.list("Mael Snoozed").is_empty());
+    let row = thread_row(&e, &t).await;
+    assert_eq!(row.snoozed_until, None);
+    assert!(row.unread, "it comes back unread");
+    assert_eq!(row.wake_reason, Some(mael_proto::WakeReason::Snooze));
+    assert!(
+        row.sort_date() >= NOW + 3_600_000,
+        "bumped above newer mail"
+    );
+    // Listed first although its mail is older.
+    assert_eq!(inbox_view(&e).await.first(), Some(&t.as_str().to_owned()));
+    assert_eq!(e.pass(86_400).await, 0, "wakes once");
+}
+
+#[tokio::test]
+async fn snooze_needs_a_future_time_and_known_threads() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    assert!(failed(&e.run("a", snooze_op(&t, NOW - 1)).await).contains("future"));
+    assert!(failed(
+        &e.run("b", snooze_op(&ThreadId::new("zz"), NOW + 1000))
+            .await
+    )
+    .contains("not found"));
+    assert_eq!(inbox_view(&e).await.len(), 1);
+}
+
+#[tokio::test]
+async fn marking_a_snoozed_thread_done_ends_the_snooze() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(
+        &e.run(
+            "done",
+            Op::Archive {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert_eq!(thread_row(&e, &t).await.snoozed_until, None);
+    assert_eq!(e.server.list("Archive").len(), 1);
+    assert_eq!(e.pass(7_200).await, 0, "the wake-up job is gone");
+    assert!(inbox_view(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn unsnooze_brings_it_back_at_once() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(applied(
+        &e.run(
+            "un",
+            Op::Unsnooze {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.pass(7_200).await, 0);
+    // Unsnoozing something that is not snoozed is harmless.
+    assert!(applied(
+        &e.run(
+            "un2",
+            Op::Unsnooze {
+                thread_ids: vec![t.clone()]
+            }
+        )
+        .await
+    ));
+}
+
+#[tokio::test]
+async fn a_provider_failure_leaves_no_half_snoozed_thread() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.server.fail_next(ProviderError::Offline("down".into()));
+    let out = e.run("snz", snooze_op(&t, NOW + 3_600_000)).await;
+    assert!(matches!(out, OpOutcome::Failed { .. }), "{out:?}");
+    assert_eq!(thread_row(&e, &t).await.snoozed_until, None);
+    assert_eq!(inbox_view(&e).await.len(), 1);
+    assert_eq!(e.pass(7_200).await, 0);
+}
+
+#[tokio::test]
+async fn a_thread_that_was_already_done_returns_to_the_inbox() {
+    let e = env().await;
+    e.server.add_message("INBOX", &sample_message(1, "x"), true);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    e.run(
+        "done",
+        Op::Archive {
+            thread_ids: vec![t.clone()],
+        },
+    )
+    .await;
+    assert!(applied(&e.run("snz", snooze_op(&t, NOW + 1_000_000)).await));
+    assert_eq!(e.pass(1_000).await, 1);
+    assert_eq!(e.server.list("INBOX").len(), 1);
+    assert_eq!(inbox_view(&e).await.len(), 1);
+}

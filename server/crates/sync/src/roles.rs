@@ -14,6 +14,9 @@ pub fn infer_role(hint: Option<MailboxRole>, remote_id: &str, name: &str) -> Mai
     }
     let n = name.trim().to_lowercase();
     let n = n.as_str();
+    if n == "mael snoozed" || n == "mael/snoozed" {
+        return MailboxRole::Snoozed;
+    }
     let any = |names: &[&str]| names.contains(&n);
     if any(&[
         "inbox",

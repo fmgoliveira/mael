@@ -479,5 +479,9 @@ impl OpsEngine {
     pub fn register_jobs(&self) {
         self.scheduler
             .register(SEND_JOB, Arc::new(SendJobs(self.clone())));
+        self.scheduler.register(
+            crate::snooze::UNSNOOZE_JOB,
+            Arc::new(crate::snooze::UnsnoozeJobs(self.clone())),
+        );
     }
 }

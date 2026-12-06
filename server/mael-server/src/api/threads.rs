@@ -167,6 +167,7 @@ async fn body(
         html: html.map(|h| sign_remote_images(&state.key, &h)),
         text,
         attachments: attachments.iter().map(info).collect(),
+        unsubscribe: None,
     }))
 }
 

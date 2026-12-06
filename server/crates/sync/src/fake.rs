@@ -411,6 +411,23 @@ impl ProviderAdapter for FakeAdapter {
                 mb.expunged.push((modseq, uid));
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::CreateMailbox { name } => {
+                let hint = (name == crate::adapter::SNOOZED_MAILBOX_FLAT
+                    || name == crate::adapter::SNOOZED_MAILBOX)
+                    .then_some(MailboxRole::Snoozed);
+                st.mailboxes
+                    .entry(name.clone())
+                    .or_insert_with(|| FakeMailbox {
+                        role_hint: hint,
+                        messages: BTreeMap::new(),
+                        expunged: vec![],
+                        next_uid: 1,
+                        validity: 1,
+                    });
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(name.clone()),
+                })
+            }
             ProviderOp::Append {
                 mailbox,
                 raw,

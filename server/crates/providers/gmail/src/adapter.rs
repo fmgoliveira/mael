@@ -414,7 +414,11 @@ impl ProviderAdapter for GmailAdapter {
             out.push(RemoteMailbox {
                 remote_id: l.id.clone(),
                 name: short.to_owned(),
-                role_hint: Some(MailboxRole::Custom),
+                role_hint: Some(if l.name == mael_sync::adapter::SNOOZED_MAILBOX {
+                    MailboxRole::Snoozed
+                } else {
+                    MailboxRole::Custom
+                }),
                 parent,
                 selectable: true,
             });
@@ -683,6 +687,23 @@ impl ProviderAdapter for GmailAdapter {
                     label => self.modify(remote_id, &[], &[label]).await?,
                 }
                 Ok(ApplyOutcome::default())
+            }
+            ProviderOp::CreateMailbox { name } => {
+                let l: IdRef = self
+                    .client
+                    .post(
+                        "/labels",
+                        &json!({
+                            "name": name,
+                            "labelListVisibility": "labelShow",
+                            "messageListVisibility": "show",
+                        }),
+                        Cost::Interactive,
+                    )
+                    .await?;
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(l.id),
+                })
             }
             ProviderOp::Append {
                 mailbox,

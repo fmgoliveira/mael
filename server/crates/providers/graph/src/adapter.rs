@@ -542,6 +542,14 @@ impl ProviderAdapter for GraphAdapter {
                     .await?;
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::CreateMailbox { name } => {
+                let c: Created = self
+                    .created("/mailFolders", json!({"displayName": name}))
+                    .await?;
+                Ok(ApplyOutcome {
+                    new_remote_id: Some(c.id),
+                })
+            }
             ProviderOp::Append {
                 mailbox, raw, seen, ..
             } => {

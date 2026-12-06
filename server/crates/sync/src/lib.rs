@@ -11,5 +11,6 @@ pub mod ops;
 pub mod outbox;
 pub mod profile;
 pub mod roles;
+pub mod snooze;
 pub mod supervisor;
 pub mod threading;

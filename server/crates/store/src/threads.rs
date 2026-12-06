@@ -455,7 +455,7 @@ pub async fn list_page(
         // alone is not enough). Spam and Trash have their own views.
         View::Done => (
             format!(
-                "({} OR {}) AND NOT {} AND NOT {} AND NOT {}",
+                "({} OR {}) AND NOT {} AND NOT {} AND NOT {} AND thread.snoozed_until IS NULL",
                 role_clause("archive"),
                 role_clause("custom"),
                 role_clause("inbox"),
