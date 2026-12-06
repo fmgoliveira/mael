@@ -107,6 +107,14 @@
             </span>{/if}
           {#if thread.pinned}<LabelChip text="Pinned" tone="snooze" />{/if}
           {#each chips as c (c)}<LabelChip text={c} />{/each}
+          <button
+            class="addlabel"
+            aria-label="Edit labels"
+            title="Labels (L)"
+            onclick={() => ui.openPicker('label', [threadId])}
+          >
+            <Icon name="tag" size={12} />{chips.length ? '' : 'Add label'}
+          </button>
           <span class="count">
             {thread.message_count}
             {thread.message_count === 1 ? 'message' : 'messages'}
@@ -177,6 +185,22 @@
       <Icon name="mail" size={16} />
     </button>
     <button
+      class="act ico"
+      aria-label="Move to folder"
+      title="Move to (V)"
+      onclick={() => ui.openPicker('move', [threadId])}
+    >
+      <Icon name="folder" size={16} />
+    </button>
+    <button
+      class="act ico"
+      aria-label="Labels"
+      title="Labels (L)"
+      onclick={() => ui.openPicker('label', [threadId])}
+    >
+      <Icon name="tag" size={16} />
+    </button>
+    <button
       class="act ico danger"
       aria-label="Delete"
       title="Delete (#)"
@@ -227,6 +251,20 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+  }
+  .addlabel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 20px;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    color: var(--ink-subtle);
+    font-size: 12px;
+  }
+  .addlabel:hover {
+    background: var(--bg-hover);
+    color: var(--ink);
   }
   .acct i {
     width: 8px;
