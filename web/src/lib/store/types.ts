@@ -4,6 +4,7 @@ import type { Draft } from '../proto/Draft';
 import type { Identity } from '../proto/Identity';
 import type { Mailbox } from '../proto/Mailbox';
 import type { Message } from '../proto/Message';
+import type { MessageBody } from '../proto/MessageBody';
 import type { Op } from '../proto/Op';
 import type { OpId } from '../proto/OpId';
 import type { ThreadSummary } from '../proto/ThreadSummary';
@@ -54,4 +55,7 @@ export interface Store {
   resetSynced(): Promise<void>;
   /** Forgets everything (sign-out). */
   clear(): Promise<void>;
+  /** Cached message bodies, for stores that keep them (the Windows app, for offline reading). */
+  getBody?(messageId: string): Promise<MessageBody | undefined>;
+  putBody?(body: MessageBody): Promise<void>;
 }

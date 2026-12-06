@@ -4,7 +4,7 @@
  */
 /** What the composer should open. */
 export type ComposeRequest =
-  | { kind: 'new'; to?: string }
+  | { kind: 'new'; to?: string; cc?: string; bcc?: string; subject?: string; body?: string }
   | { kind: 'reply' | 'reply_all' | 'forward'; threadId: string; messageId: string }
   | { kind: 'draft'; draftId: string };
 

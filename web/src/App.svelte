@@ -9,6 +9,10 @@
   import { installKeys } from './lib/keys/engine';
   import Toast from './lib/components/Toast.svelte';
   import Tooltips from './lib/components/Tooltips.svelte';
+  import UpdateBanner from './lib/components/UpdateBanner.svelte';
+  import PopOut from './lib/components/PopOut.svelte';
+  import { isDesktop } from './lib/platform';
+  import { desktop } from './lib/platform/desktop.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
   $effect(() => {
@@ -28,10 +32,21 @@
     if (auth.signedIn) return installKeys();
   });
 
+  // Windows app: links that arrived before sign-in or start-up wait for mail state.
+  $effect(() => {
+    if (mail.ready) desktop.flushLinks();
+  });
+  // Windows app: the tray badge follows the unread count.
+  $effect(() => {
+    if (mail.ready) desktop.setUnread(mail.unread('all_inboxes'));
+  });
+
   const route = $derived(router.route);
 </script>
 
-{#if !auth.signedIn || route.name === 'login'}
+{#if desktop.popout && auth.signedIn}
+  <PopOut />
+{:else if !auth.signedIn || route.name === 'login'}
   <Login onsuccess={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null }, true)} />
 {:else if route.name === 'mail'}
   <MailRoute view={route.view} threadId={route.threadId} />
@@ -64,5 +79,6 @@
     {/await}
   {/if}
 {/if}
+{#if isDesktop() && !desktop.popout}<UpdateBanner />{/if}
 <Toast />
 <Tooltips />
