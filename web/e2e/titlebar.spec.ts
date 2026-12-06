@@ -26,6 +26,8 @@ test('the title bar pushes the page down when the top margin is hovered and lets
   await page.setViewportSize({ width: 1280, height: 700 });
   await page.goto('/mail/all_inboxes');
   const app = page.locator('#app');
+  // A pointer resting at (0, 0) when the page loads counts as hovering the top margin: move it away first.
+  await page.mouse.move(600, 300);
   await expect(app).toHaveCSS('padding-top', '0px');
   await page.mouse.move(600, 4);
   await expect(app).toHaveCSS('padding-top', '32px');
