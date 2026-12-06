@@ -16,6 +16,7 @@ mod codec;
 pub mod contacts;
 pub mod drafts;
 pub mod images;
+pub mod jobs;
 pub mod library;
 pub mod mailboxes;
 pub mod messages;
