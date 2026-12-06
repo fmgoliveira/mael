@@ -44,6 +44,24 @@ body,
   margin: 0;
 }
 
+/* The Windows app's title bar (TitleBar.svelte) slides in over the top margin and pushes the page down. */
+html[data-shell='desktop'] {
+  --titlebar-h: 32px;
+}
+html[data-shell='desktop'] #app {
+  box-sizing: border-box;
+  padding-top: 0;
+  transition: padding-top var(--dur-base) var(--ease-out);
+}
+html[data-shell='desktop'][data-titlebar] #app {
+  padding-top: var(--titlebar-h);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-shell='desktop'] #app {
+    transition: none;
+  }
+}
+
 body {
   font-family: var(--font-sans);
   font-size: 14px;

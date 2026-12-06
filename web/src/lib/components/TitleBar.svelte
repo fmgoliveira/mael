@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * The Windows app has no native title bar. The window buttons stay out of sight and slide in when
-   * the pointer reaches the page's top margin (or when one of them has keyboard focus). The margin
-   * itself drags the window; double click maximises.
+   * The Windows app has no native title bar. When the pointer reaches the page's top margin, a
+   * full-width bar slides down and pushes the whole page down with it; it slides back a moment
+   * after the pointer leaves. The bar drags the window (double click maximises) and holds the
+   * window buttons. Keyboard focus on a button also opens it.
    */
   import { invoke } from '../platform/tauri';
   import Icon from './Icon.svelte';
@@ -27,86 +28,97 @@
     addEventListener('resize', sync);
     return () => removeEventListener('resize', sync);
   });
+
+  // The page makes room for the bar by padding #app (see base.css).
+  $effect(() => {
+    document.documentElement.toggleAttribute('data-titlebar', shown);
+  });
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="drag"
-  data-tauri-drag-region
-  ondblclick={() => void invoke('window_toggle_maximize')}
-  onpointerenter={show}
-  onpointerleave={hideSoon}
-></div>
+<div class="hot" onpointerenter={show} onpointerleave={hideSoon}></div>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="controls"
+  class="bar"
   class:shown
+  data-tauri-drag-region
+  ondblclick={() => void invoke('window_toggle_maximize')}
   onpointerenter={show}
   onpointerleave={hideSoon}
   onfocusin={show}
   onfocusout={hideSoon}
 >
-  <button type="button" aria-label="Minimise" onclick={() => void invoke('window_minimize')}>
-    <Icon name="minus" size={14} />
-  </button>
-  <button
-    type="button"
-    aria-label={maximized ? 'Restore' : 'Maximise'}
-    onclick={() => void invoke('window_toggle_maximize')}
-  >
-    <Icon name={maximized ? 'layers' : 'maximize'} size={13} />
-  </button>
-  <button
-    type="button"
-    class="close"
-    aria-label="Close"
-    onclick={() => void invoke('window_close')}
-  >
-    <Icon name="x" size={14} />
-  </button>
+  <span class="name" data-tauri-drag-region>Mael</span>
+  <div class="controls">
+    <button type="button" aria-label="Minimise" onclick={() => void invoke('window_minimize')}>
+      <Icon name="minus" size={14} />
+    </button>
+    <button
+      type="button"
+      aria-label={maximized ? 'Restore' : 'Maximise'}
+      onclick={() => void invoke('window_toggle_maximize')}
+    >
+      <Icon name={maximized ? 'layers' : 'maximize'} size={13} />
+    </button>
+    <button
+      type="button"
+      class="close"
+      aria-label="Close"
+      onclick={() => void invoke('window_close')}
+    >
+      <Icon name="x" size={14} />
+    </button>
+  </div>
 </div>
 
 <style>
-  /* The page's own 12px top margin is the grab area and the hover trigger. */
-  .drag {
+  /* The page's own 12px top margin: hovering it opens the bar. */
+  .hot {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
     height: var(--space-3);
+    z-index: 89;
+  }
+  .bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--titlebar-h);
     z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: var(--space-4);
+    background: var(--bg-sidebar);
+    box-shadow: 0 1px 0 var(--line);
+    translate: 0 -100%;
+    transition: translate var(--dur-base) var(--ease-out);
+  }
+  .bar.shown {
+    translate: 0 0;
+  }
+  .name {
+    flex: 1;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    color: var(--ink-subtle);
+    font-size: 12px;
+    font-weight: 550;
+    letter-spacing: 0.02em;
   }
   .controls {
-    position: fixed;
-    top: var(--space-1);
-    right: var(--space-3);
-    z-index: 91;
     display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--radius-md);
-    background: var(--bg-raised);
-    box-shadow:
-      0 0 0 1px var(--line),
-      var(--shadow-pop);
-    opacity: 0;
-    translate: 0 -140%;
-    pointer-events: none;
-    transition:
-      opacity var(--dur-fast) var(--ease-out),
-      translate var(--dur-fast) var(--ease-out);
-  }
-  .controls.shown {
-    opacity: 1;
-    translate: 0 0;
-    pointer-events: auto;
+    height: 100%;
   }
   button {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 26px;
-    border-radius: var(--radius-sm);
+    width: 46px;
+    height: 100%;
     color: var(--ink-muted);
     transition:
       background-color var(--dur-instant) var(--ease-out),
@@ -121,7 +133,7 @@
     color: var(--on-accent);
   }
   @media (prefers-reduced-motion: reduce) {
-    .controls {
+    .bar {
       transition: none;
     }
   }
