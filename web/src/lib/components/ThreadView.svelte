@@ -5,7 +5,11 @@
   import { settings } from '../settings.svelte';
   import { mail } from '../sync/mail.svelte';
   import { ui } from '../ui.svelte';
+  import { loadBody } from '../mail/bodies';
+  import type { UnsubscribeInfo } from '../proto/UnsubscribeInfo';
+  import { whenText } from '../schedule';
   import Button from './Button.svelte';
+  import Dropdown from './Dropdown.svelte';
   import EmptyState from './EmptyState.svelte';
   import Icon from './Icon.svelte';
   import LabelChip from './LabelChip.svelte';
@@ -74,6 +78,43 @@
   const inDone = $derived(thread ? mail.mb.hasRole(thread, 'archive') : false);
   const last = $derived(messages.at(-1));
 
+  /** The last message is mine, so a reminder ("nobody answered") makes sense. */
+  const lastIsMine = $derived(
+    !!last && last.headers.from.some((a) => mail.own.has(a.email.toLowerCase())),
+  );
+  const reminderDays = [1, 2, 3, 5, 7, 14];
+  const reminding = $derived(!!thread?.reminder_at && thread.reminder_at > Date.now());
+
+  /** How to leave the list this conversation came from, when the newest message from someone else offers it. */
+  let unsub = $state<UnsubscribeInfo | null>(null);
+  $effect(() => {
+    unsub = null;
+    const m = [...messages]
+      .reverse()
+      .find((x) => !x.headers.from.some((a) => mail.own.has(a.email.toLowerCase())));
+    if (!m || thread?.category === 'people') return;
+    let cancelled = false;
+    void loadBody(m.id)
+      .then((b) => {
+        if (!cancelled) unsub = b.unsubscribe ?? null;
+      })
+      .catch(() => {});
+    return () => (cancelled = true);
+  });
+  let unsubBusy = $state(false);
+  async function leaveList(markDone: boolean) {
+    if (unsub?.method === 'url' && unsub.url) {
+      window.open(unsub.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    unsubBusy = true;
+    try {
+      await actions.unsubscribe(threadId, markDone);
+    } finally {
+      unsubBusy = false;
+    }
+  }
+
   function reply(kind: 'reply' | 'reply_all' | 'forward', m: Message | undefined = last) {
     if (m) ui.compose({ kind, threadId, messageId: m.id });
   }
@@ -115,11 +156,72 @@
           >
             <Icon name="tag" size={12} />{chips.length ? '' : 'Add label'}
           </button>
+          {#if thread.snoozed_until}
+            <LabelChip text="Snoozed until {whenText(thread.snoozed_until)}" tone="snooze" />
+            <button class="addlabel" onclick={() => actions.unsnooze([threadId])}>
+              <Icon name="inbox" size={12} />Back to the inbox
+            </button>
+          {/if}
+          {#if reminding}
+            <LabelChip text="Reminder {whenText(thread.reminder_at!)}" tone="accent" />
+            <button class="addlabel" onclick={() => actions.remind([threadId], null)}>
+              <Icon name="x" size={12} />Remove reminder
+            </button>
+          {:else if lastIsMine}
+            <Dropdown
+              flat
+              label="Remind me if nobody answers"
+              value=""
+              placeholder="Remind me if no reply…"
+              options={reminderDays.map((d) => ({
+                value: String(d),
+                label: `In ${d} ${d === 1 ? 'day' : 'days'}`,
+              }))}
+              onchange={(v) => actions.remind([threadId], Number(v))}
+            />
+          {/if}
           <span class="count">
             {thread.message_count}
             {thread.message_count === 1 ? 'message' : 'messages'}
           </span>
         </div>
+
+        {#if thread.screened}
+          <div class="banner" role="status">
+            <span>First time this sender writes to you.</span>
+            <Button
+              size="sm"
+              onclick={() => actions.allowSender(thread.participants[0]?.email ?? '')}
+            >
+              Allow
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onclick={() => actions.blockSender(thread.participants[0]?.email ?? '')}
+            >
+              Block
+            </Button>
+          </div>
+        {/if}
+        {#if unsub}
+          <div class="banner" role="status">
+            <span>This is a mailing list.</span>
+            <Button size="sm" disabled={unsubBusy} onclick={() => void leaveList(false)}>
+              {unsub.method === 'url' ? 'Open unsubscribe page' : 'Unsubscribe'}
+            </Button>
+            {#if unsub.method !== 'url'}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={unsubBusy}
+                onclick={() => void leaveList(true)}
+              >
+                Unsubscribe and mark done
+              </Button>
+            {/if}
+          </div>
+        {/if}
 
         <div class="messages">
           {#if !loaded}
@@ -149,6 +251,14 @@
       <Icon name="forward" size={16} /><span class="lbl">Forward</span>
     </button>
     <span class="sep" aria-hidden="true"></span>
+    <button
+      class="act ico"
+      aria-label="Snooze"
+      title="Snooze (S)"
+      onclick={() => ui.openSnooze([threadId])}
+    >
+      <Icon name="clock" size={16} />
+    </button>
     <button
       class="act"
       onclick={() => (inDone ? actions.notDone([threadId]) : actions.done([threadId]))}
@@ -247,6 +357,21 @@
     margin-bottom: var(--space-4);
     color: var(--ink-subtle);
     font-size: 12px;
+  }
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--accent-soft);
+    color: var(--ink-muted);
+    font-size: 13px;
+  }
+  .banner span {
+    flex: 1 1 160px;
   }
   .acct {
     display: inline-flex;

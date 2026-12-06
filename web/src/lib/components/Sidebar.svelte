@@ -3,6 +3,7 @@
   import { library } from '../library/library.svelte';
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
+  import { settings } from '../settings.svelte';
   import Icon from './Icon.svelte';
   import Brand from './Brand.svelte';
   import type { IconName } from './icons';
@@ -55,10 +56,27 @@
 
   type Item = { view: string; label: string; icon: IconName; count?: number };
 
+  const newSenders = $derived(mail.view('new_senders').length);
+  const gatekeeperOn = $derived(mail.accounts.some((a) => settings.gatekeeperOn(a.id)));
+
   const unified: Item[] = $derived([
     { view: 'all_inboxes', label: 'All inboxes', icon: 'inbox', count: mail.unread('all_inboxes') },
     { view: 'pinned', label: 'Pinned', icon: 'pin' },
+    { view: 'snoozed', label: 'Snoozed', icon: 'clock' },
+    ...(newSenders > 0 || gatekeeperOn
+      ? [{ view: 'new_senders', label: 'New senders', icon: 'user' as const, count: newSenders }]
+      : []),
     { view: 'drafts', label: 'Drafts', icon: 'file', count: mail.drafts.length },
+    ...(library.scheduled.length
+      ? [
+          {
+            view: 'scheduled',
+            label: 'Scheduled',
+            icon: 'send' as const,
+            count: library.scheduled.length,
+          },
+        ]
+      : []),
     { view: 'sent', label: 'Sent', icon: 'send' },
     { view: 'done', label: 'Done', icon: 'check-circle' },
     { view: 'spam', label: 'Spam', icon: 'alert' },

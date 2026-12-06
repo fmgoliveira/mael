@@ -166,6 +166,15 @@ export const commands: Command[] = [
     run: () => ui.openPicker('move', list.targets()),
   },
   {
+    id: 'snooze',
+    title: 'Snooze…',
+    group: 'Actions',
+    icon: 'clock',
+    needsThread: true,
+    keys: { default: ['s'], gmail: ['b'] },
+    run: () => ui.openSnooze(list.targets()),
+  },
+  {
     id: 'undo',
     title: 'Undo',
     group: 'Actions',
