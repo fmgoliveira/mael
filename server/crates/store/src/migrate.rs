@@ -49,16 +49,18 @@ pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    // All pending migrations in one transaction: a fresh database pays for one commit, not one per file.
+    let mut tx = pool.begin().await?;
+    let mut applied = Vec::new();
     for (name, sql) in MIGRATIONS {
         let done: Option<String> =
             sqlx::query_scalar("SELECT name FROM schema_migration WHERE name = ?1")
                 .bind(*name)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *tx)
                 .await?;
         if done.is_some() {
             continue;
         }
-        let mut tx = pool.begin().await?;
         // `raw_sql` runs a multi-statement script.
         sqlx::raw_sql(*sql)
             .execute(&mut *tx)
@@ -68,7 +70,10 @@ pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
             .bind(*name)
             .execute(&mut *tx)
             .await?;
-        tx.commit().await?;
+        applied.push(*name);
+    }
+    tx.commit().await?;
+    for name in applied {
         tracing::info!(migration = name, "applied migration");
     }
     Ok(())
