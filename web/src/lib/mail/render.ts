@@ -140,12 +140,11 @@ function baseCss(t: ReaderTheme, native: boolean): string {
 }
 
 /**
- * A message with no styling of its own (no colours, tables, images or style sheets) is "plain": it
+ * A message with no styling of its own (no colours, tables or style sheets; images are fine) is "plain": it
  * reads on the app's own background and colours instead of a white card.
  */
 export function isPlainHtml(doc: Document): boolean {
-  if (doc.querySelector('table, img, style, center, [bgcolor], [background], font[color]'))
-    return false;
+  if (doc.querySelector('table, style, center, [bgcolor], [background], font[color]')) return false;
   for (const el of doc.querySelectorAll('[style]')) {
     if (/color|background|gradient/i.test(el.getAttribute('style') ?? '')) return false;
   }

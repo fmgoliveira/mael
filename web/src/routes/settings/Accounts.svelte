@@ -46,13 +46,8 @@
     }
   }
 
-  /** Moves an account one place up or down; the server keeps the order for every device. */
-  async function move(a: Account, by: -1 | 1) {
-    const ids = mail.accounts.map((x) => x.id);
-    const i = ids.indexOf(a.id);
-    const j = i + by;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+  /** Saves a new order; the list follows at once and goes back if the server refuses. */
+  async function reorder(ids: string[]) {
     const before = mail.accounts;
     mail.applyOrder(ids);
     try {
@@ -63,6 +58,35 @@
       for (const acc of before) mail.applyAccount(acc);
       error = e instanceof ApiException ? e.message : 'Could not save the order.';
     }
+  }
+
+  /** The row picked up by its handle, and the row it hovers over. */
+  let dragging = $state<string | null>(null);
+  let over = $state<string | null>(null);
+  /** Only the handle starts a drag, so the label field keeps its normal text selection. */
+  let armed = $state<string | null>(null);
+
+  function drop(target: string) {
+    const from = dragging;
+    dragging = over = armed = null;
+    if (!from || from === target) return;
+    const ids = mail.accounts.map((x) => x.id);
+    ids.splice(ids.indexOf(from), 1);
+    ids.splice(ids.indexOf(target), 0, from);
+    void reorder(ids);
+  }
+
+  /** Keyboard: the handle moves its row with the arrow keys. */
+  function nudge(a: Account, e: KeyboardEvent) {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const ids = mail.accounts.map((x) => x.id);
+    const i = ids.indexOf(a.id);
+    const j = i + by;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    void reorder(ids);
   }
 
   function rename(a: Account, e: Event) {
@@ -104,27 +128,39 @@
 
   {#if mail.accounts.length}
     <ul class="s-card">
-      {#each mail.accounts as a, i (a.id)}
+      {#each mail.accounts as a (a.id)}
         {@const st = statusText(a.status)}
-        <li class="s-row">
-          <span class="order">
-            <button
-              type="button"
-              aria-label="Move {a.name} up"
-              disabled={i === 0}
-              onclick={() => move(a, -1)}
-            >
-              <Icon name="chevron-up" size={14} />
-            </button>
-            <button
-              type="button"
-              aria-label="Move {a.name} down"
-              disabled={i === mail.accounts.length - 1}
-              onclick={() => move(a, 1)}
-            >
-              <Icon name="chevron-down" size={14} />
-            </button>
-          </span>
+        <li
+          class="s-row"
+          class:dragging={dragging === a.id}
+          class:over={over === a.id && dragging !== a.id}
+          draggable={armed === a.id}
+          ondragstart={(e) => {
+            dragging = a.id;
+            e.dataTransfer?.setData('text/plain', a.id);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+          }}
+          ondragover={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            over = a.id;
+          }}
+          ondrop={(e) => {
+            e.preventDefault();
+            drop(a.id);
+          }}
+          ondragend={() => (dragging = over = armed = null)}
+        >
+          <button
+            type="button"
+            class="grip"
+            aria-label="Reorder {a.name}: drag, or use the arrow keys"
+            onpointerdown={() => (armed = a.id)}
+            onpointerup={() => (armed = null)}
+            onkeydown={(e) => nudge(a, e)}
+          >
+            <Icon name="grip" size={16} />
+          </button>
           <span class="dot" style:background="var(--account-{a.color})" aria-hidden="true"></span>
           <div class="meta">
             <input
@@ -189,33 +225,31 @@
 </section>
 
 <style>
-  .order {
-    display: inline-flex;
-    flex-direction: column;
-    flex: none;
-  }
-  .order button {
+  .grip {
     display: grid;
     place-items: center;
+    flex: none;
     width: 22px;
-    height: 16px;
+    height: 28px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-xs);
     background: transparent;
     color: var(--ink-subtle);
-    cursor: pointer;
+    cursor: grab;
   }
-  .order button:hover:not(:disabled) {
+  .grip:hover {
     background: var(--bg-hover);
     color: var(--ink);
   }
-  .order button:disabled {
-    opacity: 0.3;
-    cursor: default;
-  }
-  .order button:focus-visible {
+  .grip:focus-visible {
     outline: 2px solid var(--accent);
+  }
+  .s-row.dragging {
+    opacity: 0.45;
+  }
+  .s-row.over {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   header {
     display: flex;

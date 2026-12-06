@@ -90,11 +90,19 @@ describe('plain mail', () => {
     expect(r.srcdoc).toContain('background: transparent');
     expect(r.srcdoc).toContain('color-scheme: dark');
   });
+  it('an embedded image does not turn plain mail into a styled card', () => {
+    const r = renderHtml('<div>Hi</div><img src="data:image/png;base64,AAAA">', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('<img');
+  });
   it('styled mail keeps its white card', () => {
     for (const h of [
       '<table><tr><td>x</td></tr></table>',
       '<p style="color:#123456">x</p>',
-      '<div><img src="data:image/png;base64,AAAA"></div>',
       '<div style="background:#eee">x</div>',
     ])
       expect(renderHtml(h, { allowImages: false, origin, theme: dark }).native).toBe(false);

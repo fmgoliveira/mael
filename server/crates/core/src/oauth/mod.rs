@@ -122,6 +122,7 @@ const MICROSOFT_SCOPES: &[&str] = &[
     "https://graph.microsoft.com/Mail.Send",
     "https://graph.microsoft.com/MailboxSettings.Read",
     "https://graph.microsoft.com/Contacts.Read",
+    "https://graph.microsoft.com/User.ReadBasic.All",
 ];
 
 /// Why an OAuth call failed.

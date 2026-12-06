@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
    * The rich-text editor (TipTap). Loaded lazily by `Composer.svelte`, so none of ProseMirror is in the initial bundle.
-   * Pasted content is reduced to what the toolbar can produce, and pasted images are refused (attachments need server support).
+   * Pasted content is reduced to what the toolbar can produce. Pasted or dropped images go into the body (the server turns them into inline parts when sending); other files become attachments.
    */
   import { onMount } from 'svelte';
   import { Editor } from '@tiptap/core';
   import StarterKit from '@tiptap/starter-kit';
   import { TextStyleKit } from '@tiptap/extension-text-style';
+  import Image from '@tiptap/extension-image';
   import Icon from './Icon.svelte';
   import { TEXT_COLORS } from '../mail/lightTokens';
   import { toasts } from '../toast.svelte';
@@ -42,6 +43,31 @@
     return !!editor?.isActive(name, attrs);
   };
 
+  const MAX_INLINE = 5 * 1024 * 1024;
+  const imagesOf = (files: FileList | null | undefined): File[] =>
+    [...(files ?? [])].filter((f) => f.type.startsWith('image/'));
+
+  /** Puts image files into the body as data: URLs. */
+  async function insertImages(files: File[]) {
+    for (const f of files) {
+      if (f.size > MAX_INLINE) {
+        toasts.show(`${f.name || 'The image'} is over 5 MB: attach it instead.`);
+        continue;
+      }
+      const src = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result));
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(f);
+      });
+      editor
+        ?.chain()
+        .focus()
+        .setImage({ src, alt: f.name || '' })
+        .run();
+    }
+  }
+
   onMount(() => {
     const ed = new Editor({
       element: host!,
@@ -56,6 +82,7 @@
             HTMLAttributes: { rel: 'noopener noreferrer' },
           },
         }),
+        Image.configure({ allowBase64: true, inline: true }),
         TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false }),
       ],
       editorProps: {
@@ -66,19 +93,16 @@
           'aria-label': 'Message body',
         },
         handlePaste(_view, event) {
-          const items = [...(event.clipboardData?.items ?? [])];
-          if (items.some((i) => i.kind === 'file' && i.type.startsWith('image/'))) {
-            toasts.show('Pasting images is not supported yet.');
-            return true;
-          }
-          return false;
+          const images = imagesOf(event.clipboardData?.files);
+          if (!images.length) return false;
+          void insertImages(images);
+          return true;
         },
         handleDrop(_v, event) {
-          if (event.dataTransfer?.files?.length) {
-            toasts.show('Attachments are not supported yet.');
-            return true;
-          }
-          return false;
+          const images = imagesOf(event.dataTransfer?.files);
+          if (!images.length) return false;
+          void insertImages(images);
+          return true;
         },
         handleKeyDown(_v, e) {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -335,7 +359,7 @@
     bind:this={host}
     role="presentation"
     onpaste={(e) => {
-      const files = [...(e.clipboardData?.files ?? [])];
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => !f.type.startsWith('image/'));
       if (files.length && onfiles) {
         e.preventDefault();
         onfiles(files);
@@ -345,7 +369,7 @@
       if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
     }}
     ondrop={(e) => {
-      const files = [...(e.dataTransfer?.files ?? [])];
+      const files = [...(e.dataTransfer?.files ?? [])].filter((f) => !f.type.startsWith('image/'));
       if (files.length && onfiles) {
         e.preventDefault();
         onfiles(files);
@@ -507,6 +531,11 @@
     background: var(--bg-inset);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
+  }
+  .host :global(.prose img) {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-xs);
   }
   .host :global(.prose a) {
     color: var(--accent-ink);

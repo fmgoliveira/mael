@@ -45,6 +45,7 @@ You need the public HTTPS address of your Mael server (`MAEL_PUBLIC_URL`, for ex
 | `Mail.Send` | send mail |
 | `MailboxSettings.Read` | time zone and mailbox settings |
 | `Contacts.Read` | contact suggestions |
+| `User.ReadBasic.All` | pictures of colleagues in your organisation |
 | `User.Read` | your address and name |
 | `offline_access` | stay signed in (refresh token) |
 
