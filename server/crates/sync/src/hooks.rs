@@ -121,6 +121,16 @@ impl OpsEngine {
             }
         }
 
+        // Rules for mail that landed in the inbox (blocked senders are handled below).
+        let inbox: Vec<Arrival> = arrivals
+            .iter()
+            .filter(|a| a.role == MailboxRole::Inbox && !a.blocked)
+            .cloned()
+            .collect();
+        if !inbox.is_empty() {
+            self.apply_rules(user, &inbox).await?;
+        }
+
         // Blocked senders: out of the way before anyone sees them.
         let blocked: Vec<mael_proto::ThreadId> = arrivals
             .iter()

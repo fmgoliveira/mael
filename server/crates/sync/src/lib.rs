@@ -14,6 +14,7 @@ pub mod outbox;
 pub mod profile;
 pub mod reminders;
 pub mod roles;
+pub mod rules;
 pub mod snooze;
 pub mod supervisor;
 pub mod threading;
