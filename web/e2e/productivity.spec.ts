@@ -75,17 +75,33 @@ test('Undo on the snooze toast brings the conversation back', async ({ page, con
     .toBe(true);
 });
 
-test('a custom snooze time needs a time in the future', async ({ page, context }) => {
-  await installMock(context, new MockServer({ threads: 5 }));
+test('a custom snooze time is picked on a themed calendar, never in the past', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 5 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
   await page.locator('[data-thread-id]').first().hover();
   await page.keyboard.press('s');
   const dialog = page.getByRole('dialog', { name: 'Snooze until' });
   await dialog.getByRole('button', { name: /Pick date and time/ }).click();
-  await dialog.getByLabel('Date and time').fill('2020-01-01T09:00');
-  await expect(dialog.getByRole('alert')).toHaveText('Pick a time in the future.');
-  await expect(dialog.getByRole('button', { name: 'Snooze' })).toBeDisabled();
+  // Not the browser's own control, and days before today cannot be chosen.
+  await expect(dialog.locator('input[type=datetime-local]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Previous month' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Next month' }).click();
+  await dialog.locator('.day:not(.other):not(:disabled)').nth(14).click();
+  await dialog.getByRole('button', { name: 'Hour' }).click();
+  await page.getByRole('option', { name: '09', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Snooze', exact: true }).click();
+  await expect.poll(() => server.opsReceived.some((o) => o.op === 'snooze')).toBe(true);
+  const op = server.opsReceived.find((o) => o.op === 'snooze')!;
+  if (op.op === 'snooze') {
+    const at = new Date(op.until);
+    expect(at.getHours()).toBe(9);
+    expect(at.getDate()).toBe(15);
+    expect(at.getTime()).toBeGreaterThan(Date.now());
+  }
 });
 
 test('Send later schedules the message and lists it under Scheduled', async ({ page, context }) => {

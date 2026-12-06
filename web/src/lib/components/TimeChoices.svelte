@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { presets, toLocalInput, fromLocalInput, whenText } from '../schedule';
+  import { defaultCustomTime, presets, whenText } from '../schedule';
+  import DateTimeField from './DateTimeField.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
 
@@ -13,10 +14,9 @@
   const now = new Date();
   const choices = $derived(presets(now, kind));
   let custom = $state(false);
-  let value = $state(toLocalInput(now.getTime() + 3_600_000));
+  let at = $state(defaultCustomTime(Date.now()));
   let active = $state(0);
-  const at = $derived(fromLocalInput(value));
-  const valid = $derived(at !== null && at > Date.now());
+  const valid = $derived(at > Date.now());
 
   function onkeydown(e: KeyboardEvent) {
     if (custom) {
@@ -77,13 +77,10 @@
       class="custom"
       onsubmit={(e) => {
         e.preventDefault();
-        if (valid && at !== null) onpick(at);
+        if (valid) onpick(at);
       }}
     >
-      <label>
-        <span>Date and time</span>
-        <input type="datetime-local" bind:value min={toLocalInput(Date.now())} />
-      </label>
+      <DateTimeField bind:value={at} min={Date.now()} />
       {#if !valid}<span class="warn" role="alert">Pick a time in the future.</span>{/if}
       <div class="row">
         <Button variant="ghost" size="sm" onclick={() => (custom = false)}>Back</Button>
@@ -135,21 +132,6 @@
     gap: var(--space-3);
     padding: var(--space-4);
   }
-  label {
-    display: grid;
-    gap: var(--space-1);
-    font-size: 12px;
-    color: var(--ink-subtle);
-  }
-  input {
-    height: var(--size-control);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--ink);
-    font-size: 14px;
-  }
   .warn {
     color: var(--danger);
     font-size: 12px;
@@ -162,9 +144,6 @@
   @media (pointer: coarse), (max-width: 640px) {
     li button {
       min-height: 44px;
-    }
-    input {
-      height: 44px;
     }
   }
 </style>

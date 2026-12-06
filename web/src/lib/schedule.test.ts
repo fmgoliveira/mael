@@ -68,3 +68,30 @@ describe('whenText', () => {
     expect(whenText(new Date(2024, 11, 20, 8, 0).getTime(), wed)).toMatch(/20/);
   });
 });
+
+describe('monthGrid', () => {
+  it('starts on the Monday on or before the 1st and covers six weeks', async () => {
+    const { monthGrid } = await import('./schedule');
+    const g = monthGrid(2026, 11); // December 2026 starts on a Tuesday
+    expect(g).toHaveLength(42);
+    expect(g[0]!.getDay()).toBe(1);
+    expect([g[0]!.getMonth(), g[0]!.getDate()]).toEqual([10, 30]);
+    expect(g.filter((d) => d.getMonth() === 11)).toHaveLength(31);
+  });
+});
+
+describe('date helpers', () => {
+  it('moves the day, the time and whole days', async () => {
+    const { withDay, withTime, addDays, defaultCustomTime } = await import('./schedule');
+    const t = new Date(2024, 11, 4, 10, 30).getTime();
+    expect(new Date(withDay(t, new Date(2025, 0, 2))).toISOString()).toBe(
+      new Date(2025, 0, 2, 10, 30).toISOString(),
+    );
+    expect(new Date(withTime(t, 9, null)).getMinutes()).toBe(30);
+    expect(new Date(withTime(t, null, 5)).getHours()).toBe(10);
+    expect(new Date(addDays(t, 30)).getDate()).toBe(3);
+    // 10:30 + 90 min = 12:00 exactly; 10:45 + 90 = 12:15 -> 12:00.
+    expect(new Date(defaultCustomTime(t)).getHours()).toBe(12);
+    expect(new Date(defaultCustomTime(t)).getMinutes()).toBe(0);
+  });
+});

@@ -82,3 +82,45 @@ export function whenText(ms: number, now = new Date()): string {
   });
   return `${date}, ${time}`;
 }
+
+/** The 42 days (six weeks, Monday first) shown for a month. */
+export function monthGrid(year: number, month: number): Date[] {
+  const first = new Date(year, month, 1);
+  const lead = (first.getDay() + 6) % 7;
+  return Array.from({ length: 42 }, (_, i) => new Date(year, month, 1 - lead + i));
+}
+
+/** Same calendar day? */
+export function sameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** `ms` moved to the calendar day of `day`, keeping the time. */
+export function withDay(ms: number, day: Date): number {
+  const n = new Date(ms);
+  n.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+  return n.getTime();
+}
+
+/** `ms` with its hour and/or minute replaced. */
+export function withTime(ms: number, hour: number | null, minute: number | null): number {
+  const n = new Date(ms);
+  n.setHours(hour ?? n.getHours(), minute ?? n.getMinutes(), 0, 0);
+  return n.getTime();
+}
+
+/** `ms` shifted by whole calendar days. */
+export function addDays(ms: number, days: number): number {
+  const n = new Date(ms);
+  n.setDate(n.getDate() + days);
+  return n.getTime();
+}
+
+/** The starting point of the custom picker: the next full hour that is at least 30 minutes away. */
+export function defaultCustomTime(now: number): number {
+  return withTime(now + 90 * 60_000, null, 0);
+}
