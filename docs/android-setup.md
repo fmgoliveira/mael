@@ -12,7 +12,7 @@ Versions below are the ones the project will target. If the Android issue pins d
 2. On first launch choose **Standard** setup. It installs the Android SDK, platform tools and the emulator.
 3. Android Studio ships its own JDK (JetBrains Runtime). Use it: **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK = "jbr-17"** (or the version the project asks for). You do not need to install Java separately.
 4. Open **Settings → Languages & Frameworks → Android SDK** and tick:
-   - SDK Platform: the project's `compileSdk` (see `android/app/build.gradle.kts` once it exists).
+   - SDK Platform: the newest stable Android release at the top of the list. The project's `compileSdk` is set to match it (`android/app/build.gradle.kts`).
    - SDK Tools: *Android SDK Build-Tools*, *Platform-Tools*, *Emulator*, *Android SDK Command-line Tools*.
 5. Keep the SDK on a local drive with about 15 GB free (SDK, emulator images, Gradle cache).
 
