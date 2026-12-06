@@ -370,6 +370,12 @@ pub async fn recompute_thread(
         labels,
         has_attachments: messages.iter().any(|m| m.has_attachments),
         message_count: messages.len() as u32,
+        bumped_at: existing.as_ref().map_or(0, |t| t.bumped_at),
+        wake_reason: existing.as_ref().and_then(|t| t.wake_reason),
+        snoozed_until: existing.as_ref().and_then(|t| t.snoozed_until),
+        reminder_at: existing.as_ref().and_then(|t| t.reminder_at),
+        screened: existing.as_ref().is_some_and(|t| t.screened),
+        muted: existing.as_ref().is_some_and(|t| t.muted),
     };
     upsert_thread(conn, &record).await?;
     Ok(Some(record))

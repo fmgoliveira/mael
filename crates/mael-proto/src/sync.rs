@@ -3,7 +3,8 @@ use ts_rs::TS;
 
 use crate::{
     Account, AccountId, AccountStatus, Identity, IdentityId, Mailbox, MailboxId, Message,
-    MessageId, Rule, ScheduledSend, Setting, Signature, State, Template, ThreadId, ThreadSummary, View,
+    MessageId, Rule, ScheduledSend, Setting, Signature, State, Template, ThreadId, ThreadSummary,
+    View,
 };
 
 /// Rows created or changed since the client's `since` state.

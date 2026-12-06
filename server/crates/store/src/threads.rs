@@ -1,6 +1,8 @@
 //! Conversation threads.
 
-use mael_proto::{AccountId, Address, Category, MailboxId, ThreadId, ThreadSummary, Timestamp};
+use mael_proto::{
+    AccountId, Address, Category, MailboxId, ThreadId, ThreadSummary, Timestamp, WakeReason,
+};
 use sqlx::{Row, SqliteConnection};
 
 use crate::codec::{enum_from_str, enum_to_str, from_json, to_json};
@@ -35,9 +37,26 @@ pub struct ThreadRecord {
     pub has_attachments: bool,
     /// Number of messages.
     pub message_count: u32,
+    /// When the thread last came back from a snooze or a reminder (unix ms, 0 = never).
+    pub bumped_at: i64,
+    /// Why it came back; shown as a chip until the thread is read.
+    pub wake_reason: Option<WakeReason>,
+    /// When it returns from a snooze.
+    pub snoozed_until: Option<i64>,
+    /// When its follow-up reminder fires.
+    pub reminder_at: Option<i64>,
+    /// Held back by the Gatekeeper.
+    pub screened: bool,
+    /// Muted by a rule.
+    pub muted: bool,
 }
 
 impl ThreadRecord {
+    /// Where the thread sorts in lists.
+    pub fn sort_date(&self) -> i64 {
+        self.last_date.max(self.bumped_at)
+    }
+
     /// The client-facing summary.
     pub fn to_proto(&self) -> ThreadSummary {
         ThreadSummary {
@@ -53,6 +72,12 @@ impl ThreadRecord {
             labels: self.labels.iter().map(MailboxId::new).collect(),
             has_attachments: self.has_attachments,
             message_count: self.message_count,
+            sort_date: Timestamp(self.sort_date()),
+            snoozed_until: self.snoozed_until.map(Timestamp),
+            reminder_at: self.reminder_at.map(Timestamp),
+            wake_reason: self.wake_reason,
+            screened: self.screened,
+            muted: self.muted,
         }
     }
 
@@ -71,6 +96,14 @@ impl ThreadRecord {
             labels: from_json(r.get::<&str, _>("labels"))?,
             has_attachments: r.get("has_attachments"),
             message_count: r.get::<i64, _>("message_count") as u32,
+            bumped_at: r.get("bumped_at"),
+            wake_reason: r
+                .get::<Option<String>, _>("bump_reason")
+                .and_then(|s| enum_from_str(&s).ok()),
+            snoozed_until: r.get("snoozed_until"),
+            reminder_at: r.get("reminder_at"),
+            screened: r.get("screened"),
+            muted: r.get("muted"),
         })
     }
 }
@@ -203,6 +236,130 @@ pub async fn set_category(
     Ok(Upsert::Updated)
 }
 
+/// Changes one Mael-only column of a thread and bumps its modseq when the value changed.
+async fn set_state_column(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    set: &'static str,
+    unchanged: &'static str,
+    binds: &[Option<i64>],
+    reason: Option<&str>,
+) -> Result<Upsert> {
+    // `set` and `unchanged` are compile-time constants of this module.
+    let sql =
+        format!("UPDATE thread SET {set} WHERE id = ?1 AND deleted = 0 AND NOT ({unchanged})");
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(thread_id);
+    for b in binds {
+        q = q.bind(*b);
+    }
+    if let Some(r) = reason {
+        q = q.bind(r.to_owned());
+    }
+    let res = q.execute(&mut *conn).await?;
+    if res.rows_affected() == 0 {
+        return Ok(Upsert::Unchanged);
+    }
+    touch(conn, "thread", "thread", user_id, thread_id, false).await?;
+    Ok(Upsert::Updated)
+}
+
+/// Marks a thread as snoozed until `until`, or clears the snooze.
+pub async fn set_snoozed_until(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    until: Option<i64>,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "snoozed_until = ?2",
+        "snoozed_until IS ?2",
+        &[until],
+        None,
+    )
+    .await
+}
+
+/// Sets or clears the time a follow-up reminder fires.
+pub async fn set_reminder_at(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    at: Option<i64>,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "reminder_at = ?2",
+        "reminder_at IS ?2",
+        &[at],
+        None,
+    )
+    .await
+}
+
+/// Brings a thread to the top of lists as of `at`, remembering why (shown as a chip).
+pub async fn bump_thread(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    at: i64,
+    reason: WakeReason,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "bumped_at = ?2, bump_reason = ?3",
+        "bumped_at = ?2 AND bump_reason IS ?3",
+        &[Some(at)],
+        Some(&enum_to_str(&reason)),
+    )
+    .await
+}
+
+/// Holds a thread back in "New senders", or releases it.
+pub async fn set_screened(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    screened: bool,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "screened = ?2",
+        "screened = ?2",
+        &[Some(i64::from(screened))],
+        None,
+    )
+    .await
+}
+
+/// Mutes or unmutes notifications of a thread.
+pub async fn set_muted(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    muted: bool,
+) -> Result<Upsert> {
+    set_state_column(
+        conn,
+        user_id,
+        thread_id,
+        "muted = ?2",
+        "muted = ?2",
+        &[Some(i64::from(muted))],
+        None,
+    )
+    .await
+}
+
 /// Which threads a list shows (`GET /threads?view=`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
@@ -226,11 +383,15 @@ pub enum View {
     Trash,
     /// Inbox threads of one Smart Inbox category.
     Category(Category),
+    /// Snoozed threads.
+    Snoozed,
+    /// Threads the Gatekeeper holds back.
+    NewSenders,
 }
 
 impl View {
     /// Parses the `view` query value: `all_inboxes`, `account:<id>`, `mailbox:<id>`, `pinned`,
-    /// `drafts`, `sent`, `done`, `spam`, `trash` or `category:<people|invitations|notifications|newsletters>`.
+    /// `drafts`, `sent`, `done`, `spam`, `trash`, `snoozed`, `new_senders` or `category:<people|invitations|notifications|newsletters>`.
     pub fn parse(s: &str) -> Option<View> {
         let (head, arg) = match s.split_once(':') {
             Some((h, a)) if !a.is_empty() => (h, Some(a)),
@@ -245,6 +406,8 @@ impl View {
             ("done", None) => View::Done,
             ("spam", None) => View::Spam,
             ("trash", None) => View::Trash,
+            ("snoozed", None) => View::Snoozed,
+            ("new_senders", None) => View::NewSenders,
             ("account", Some(a)) => View::Account(a.to_owned()),
             ("mailbox", Some(a)) => View::Mailbox(a.to_owned()),
             ("category", Some(a)) => View::Category(enum_from_str(a).ok()?),
@@ -253,7 +416,7 @@ impl View {
     }
 }
 
-/// Position after the last row of a page: `(last_date, id)`.
+/// Position after the last row of a page: `(sort_date, id)`.
 pub type PageCursor = (i64, String);
 
 fn role_clause(role: &str) -> String {
@@ -273,7 +436,10 @@ pub async fn list_page(
     limit: u32,
 ) -> Result<Vec<ThreadRecord>> {
     let (clause, arg): (String, Option<String>) = match view {
-        View::AllInboxes => (role_clause("inbox"), None),
+        View::AllInboxes => (
+            format!("{} AND thread.screened = 0", role_clause("inbox")),
+            None,
+        ),
         View::Account(a) => ("thread.account_id = ?4".to_owned(), Some(a.clone())),
         View::Mailbox(m) => (
             "EXISTS (SELECT 1 FROM json_each(thread.labels) j WHERE j.value = ?4)".to_owned(),
@@ -299,14 +465,23 @@ pub async fn list_page(
             None,
         ),
         View::Category(c) => (
-            format!("thread.category = ?4 AND {}", role_clause("inbox")),
+            format!(
+                "thread.category = ?4 AND thread.screened = 0 AND {}",
+                role_clause("inbox")
+            ),
             Some(enum_to_str(c)),
+        ),
+        View::Snoozed => ("thread.snoozed_until IS NOT NULL".to_owned(), None),
+        View::NewSenders => (
+            format!("thread.screened = 1 AND {}", role_clause("inbox")),
+            None,
         ),
     };
     let sql = format!(
         "SELECT * FROM thread WHERE user_id = ?1 AND deleted = 0 AND {clause}
-           AND (?2 IS NULL OR last_date < ?2 OR (last_date = ?2 AND id < ?3))
-         ORDER BY last_date DESC, id DESC LIMIT ?5"
+           AND (?2 IS NULL OR MAX(last_date, bumped_at) < ?2
+                OR (MAX(last_date, bumped_at) = ?2 AND id < ?3))
+         ORDER BY MAX(last_date, bumped_at) DESC, id DESC LIMIT ?5"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
