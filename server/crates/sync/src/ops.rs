@@ -9,29 +9,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mael_core::crypto::MasterKey;
-use mael_mime::{build, extract_data_images, OutAttachment, OutgoingMessage};
+use mael_core::scheduler::Scheduler;
 use mael_proto::{
-    Address, Category, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult,
-    Provider,
+    Category, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult, Provider,
 };
 use mael_store::accounts::{get_account, get_identity, list_identities, AccountRecord};
 use mael_store::blobs::BlobStore;
-use mael_store::drafts::{delete_draft, get_draft, upsert_draft, DraftRecord};
+use mael_store::drafts::{delete_draft, upsert_draft, DraftRecord};
 use mael_store::mailboxes::{list_mailboxes, MailboxRecord};
 use mael_store::messages::{
     add_placement, get_message, list_thread_messages, move_placement, remove_placement,
     restore_placement, set_message_flags, MessageRecord,
 };
 use mael_store::oplog::{get_outcome, prune, record_outcome};
+use mael_store::outbox::outbox_for_draft;
 use mael_store::senders::{set_category_override, threads_from_sender};
 use mael_store::settings::{clear_setting, set_setting};
 use mael_store::threads::{get_thread, set_pinned};
-use mael_store::uploads::get_upload;
-use mael_store::{new_id, Store};
+use mael_store::Store;
 
 use crate::adapter::{
-    IdentityInfo, MailboxDelta, ProviderAdapter, ProviderOp, RemoteMailbox, RemoteSearch,
-    SyncPolicy,
+    MailboxDelta, ProviderAdapter, ProviderOp, RemoteMailbox, RemoteSearch, SyncPolicy,
 };
 use crate::engine::sync_mailbox;
 use crate::ingest::{apply_delta, IngestCtx};
@@ -41,53 +39,75 @@ use crate::threading::recompute_thread;
 /// Executes batches of client operations.
 #[derive(Clone)]
 pub struct OpsEngine {
-    store: Store,
-    blobs: BlobStore,
-    key: MasterKey,
-    factory: Arc<dyn AdapterFactory>,
+    pub(crate) store: Store,
+    pub(crate) blobs: BlobStore,
+    pub(crate) key: MasterKey,
+    pub(crate) factory: Arc<dyn AdapterFactory>,
+    pub(crate) scheduler: Scheduler,
 }
 
 /// How many of a sender's most recent threads follow a category choice.
 const SENDER_RECENT_THREADS: u32 = 200;
 
 /// A failed op: the reason shown to the user.
-type Failure = String;
+pub(crate) type Failure = String;
 
-fn db(e: impl std::fmt::Display) -> Failure {
+pub(crate) fn db(e: impl std::fmt::Display) -> Failure {
     tracing::error!(error = %e, "operation failed on the database");
     "internal error".to_owned()
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// Connections opened during one batch, one per account.
-struct Session<'a> {
-    engine: &'a OpsEngine,
-    adapters: HashMap<String, Box<dyn ProviderAdapter>>,
+pub(crate) struct Session<'a> {
+    pub(crate) engine: &'a OpsEngine,
+    pub(crate) adapters: HashMap<String, Box<dyn ProviderAdapter>>,
 }
 
-impl Session<'_> {
-    async fn adapter(
+/// Why a provider connection could not be opened.
+pub(crate) struct OpenError {
+    /// Worth retrying later without any user action.
+    pub(crate) transient: bool,
+    /// Safe to show.
+    pub(crate) message: String,
+}
+
+impl<'a> Session<'a> {
+    pub(crate) fn new(engine: &'a OpsEngine) -> Self {
+        Self {
+            engine,
+            adapters: HashMap::new(),
+        }
+    }
+
+    /// Opens (or reuses) the connection of an account, telling transient failures from final ones.
+    pub(crate) async fn open(
         &mut self,
         account: &AccountRecord,
-    ) -> Result<&mut dyn ProviderAdapter, Failure> {
+    ) -> Result<&mut dyn ProviderAdapter, OpenError> {
         if !self.adapters.contains_key(&account.id) {
             let secrets = load_account_secrets(&self.engine.store, &self.engine.key, &account.id)
                 .await
-                .map_err(db)?;
+                .map_err(|e| OpenError {
+                    transient: true,
+                    message: e,
+                })?;
+            let reach = |e: crate::adapter::ProviderError| OpenError {
+                transient: !matches!(e, crate::adapter::ProviderError::Auth(_)),
+                message: format!("cannot reach the mail server: {e}"),
+            };
             let mut a = self
                 .engine
                 .factory
                 .create(account, &secrets)
                 .await
-                .map_err(|e| format!("cannot reach the mail server: {e}"))?;
-            a.connect()
-                .await
-                .map_err(|e| format!("cannot reach the mail server: {e}"))?;
+                .map_err(reach)?;
+            a.connect().await.map_err(reach)?;
             self.adapters.insert(account.id.clone(), a);
         }
         Ok(self
@@ -95,6 +115,13 @@ impl Session<'_> {
             .get_mut(&account.id)
             .expect("inserted above")
             .as_mut())
+    }
+
+    async fn adapter(
+        &mut self,
+        account: &AccountRecord,
+    ) -> Result<&mut dyn ProviderAdapter, Failure> {
+        self.open(account).await.map_err(|e| e.message)
     }
 }
 
@@ -123,20 +150,32 @@ impl OpsEngine {
         key: MasterKey,
         factory: Arc<dyn AdapterFactory>,
     ) -> Self {
+        let scheduler = Scheduler::new(store.clone());
         Self {
             store,
             blobs,
             key,
             factory,
+            scheduler,
         }
+    }
+
+    /// Uses this scheduler for queued sends, snoozes and reminders (the server shares one
+    /// with its job loop; tests pass one on a manual clock).
+    #[must_use]
+    pub fn with_scheduler(mut self, scheduler: Scheduler) -> Self {
+        self.scheduler = scheduler;
+        self
+    }
+
+    /// The scheduler this engine queues work on.
+    pub fn scheduler(&self) -> &Scheduler {
+        &self.scheduler
     }
 
     /// Runs `ops` in order for `user_id` and returns one result per op.
     pub async fn execute(&self, user_id: &str, ops: Vec<OpEnvelope>) -> Vec<OpResult> {
-        let mut session = Session {
-            engine: self,
-            adapters: HashMap::new(),
-        };
+        let mut session = Session::new(self);
         let mut results = Vec::with_capacity(ops.len());
         for env in ops {
             let started = std::time::Instant::now();
@@ -180,6 +219,8 @@ impl OpsEngine {
             Err(f) => return OpOutcome::Failed { reason: f },
         }
         let outcome = match self.run(session, user_id, &env.op).await {
+            // A queued send is accepted, not done: the scheduler sends it later.
+            Ok(()) if matches!(env.op, Op::Send { .. }) => OpOutcome::Pending,
             Ok(()) => OpOutcome::Applied,
             Err(reason) => OpOutcome::Failed { reason },
         };
@@ -247,6 +288,13 @@ impl OpsEngine {
             Op::SaveDraft { draft } => self.save_draft(user_id, draft).await,
             Op::DeleteDraft { draft_id } => {
                 let mut tx = self.store.begin().await.map_err(db)?;
+                if outbox_for_draft(&mut tx, draft_id.as_str())
+                    .await
+                    .map_err(db)?
+                    .is_some()
+                {
+                    return Err("this mail is waiting to be sent; cancel the send first".into());
+                }
                 delete_draft(&mut tx, user_id, draft_id.as_str())
                     .await
                     .map_err(db)?;
@@ -254,12 +302,15 @@ impl OpsEngine {
                 self.store.announce().await;
                 Ok(())
             }
-            Op::Send { draft_id, send_at } => {
-                if send_at.is_some() {
-                    return Err("scheduled sending is not available yet".into());
-                }
-                self.send(s, user_id, draft_id.as_str()).await
+            Op::Send {
+                draft_id,
+                send_at,
+                remind_after_days,
+            } => {
+                self.queue_send(user_id, draft_id.as_str(), *send_at, *remind_after_days)
+                    .await
             }
+            Op::CancelSend { draft_id } => self.cancel_send(user_id, draft_id.as_str()).await,
             Op::Label {
                 thread_ids,
                 add,
@@ -268,7 +319,7 @@ impl OpsEngine {
             Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
             Op::Snooze { .. }
             | Op::Unsnooze { .. }
-            | Op::CancelSend { .. }
+            | Op::Remind { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
             | Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
@@ -900,6 +951,13 @@ impl OpsEngine {
 
     async fn save_draft(&self, user_id: &str, draft: &Draft) -> Result<(), Failure> {
         let mut conn = self.store.pool().acquire().await.map_err(db)?;
+        if outbox_for_draft(&mut conn, draft.id.as_str())
+            .await
+            .map_err(db)?
+            .is_some()
+        {
+            return Err("this mail is waiting to be sent; cancel the send to edit it".into());
+        }
         let identity = get_identity(&mut conn, draft.identity_id.as_str())
             .await
             .map_err(db)?
@@ -922,127 +980,6 @@ impl OpsEngine {
         )
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        self.store.announce().await;
-        Ok(())
-    }
-
-    async fn send(
-        &self,
-        s: &mut Session<'_>,
-        user_id: &str,
-        draft_id: &str,
-    ) -> Result<(), Failure> {
-        let mut conn = self.store.pool().acquire().await.map_err(db)?;
-        let rec = get_draft(&mut conn, draft_id)
-            .await
-            .map_err(db)?
-            .filter(|d| d.user_id == user_id)
-            .ok_or_else(|| "draft not found".to_owned())?;
-        let d = &rec.draft;
-        let identity = get_identity(&mut conn, d.identity_id.as_str())
-            .await
-            .map_err(db)?
-            .ok_or_else(|| "unknown sender identity".to_owned())?;
-        let account = get_account(&mut conn, &rec.account_id)
-            .await
-            .map_err(db)?
-            .ok_or_else(|| "account not found".to_owned())?;
-        // Threading headers of the message being answered.
-        let (in_reply_to, references): (Option<String>, Vec<String>) = match &d.in_reply_to {
-            Some(mid) => match get_message(&mut conn, mid.as_str()).await.map_err(db)? {
-                Some(m) => {
-                    let mut refs = m.headers.references.clone();
-                    if let Some(id) = &m.headers.message_id {
-                        if !refs.contains(id) {
-                            refs.push(id.clone());
-                        }
-                    }
-                    (m.headers.message_id.clone(), refs)
-                }
-                None => (None, Vec::new()),
-            },
-            None => (None, Vec::new()),
-        };
-        let mut files: Vec<OutAttachment> = Vec::new();
-        for a in &d.attachments {
-            let up = get_upload(&mut conn, &a.id)
-                .await
-                .map_err(db)?
-                .filter(|u| u.user_id == user_id)
-                .ok_or_else(|| format!("attachment {} is no longer available", a.filename))?;
-            let data = self
-                .blobs
-                .get_bytes(&up.blob_hash)
-                .await
-                .map_err(|_| format!("attachment {} is no longer available", a.filename))?;
-            files.push(OutAttachment {
-                filename: up.filename,
-                content_type: up.mime,
-                data,
-                content_id: a.content_id.clone(),
-            });
-        }
-        let (body_html, pasted) = extract_data_images(&d.body_html);
-        files.extend(pasted);
-        let sent_mailbox = list_mailboxes(&mut conn, &account.id)
-            .await
-            .map_err(db)?
-            .into_iter()
-            .find(|m| m.role == MailboxRole::Sent);
-        drop(conn);
-
-        let from = Address {
-            name: Some(identity.name.clone()).filter(|n| !n.trim().is_empty()),
-            email: identity.email.clone(),
-        };
-        let domain = identity.email.rsplit('@').next().unwrap_or("localhost");
-        let message_id = format!("{}@{domain}", new_id());
-        let raw = build(&OutgoingMessage {
-            message_id: &message_id,
-            date: now_ms() / 1000,
-            from: &from,
-            to: &d.to,
-            cc: &d.cc,
-            bcc: &d.bcc,
-            subject: &d.subject,
-            body_html: &body_html,
-            body_text: &d.body_text,
-            in_reply_to: in_reply_to.as_deref(),
-            references: &references,
-            attachments: &files,
-        })
-        .map_err(|e| e.to_string())?;
-
-        let adapter = s.adapter(&account).await?;
-        let outcome = adapter
-            .send(
-                &raw,
-                &IdentityInfo {
-                    email: identity.email.clone(),
-                    name: identity.name.clone(),
-                },
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        if !outcome.saved_to_sent {
-            if let Some(sent) = sent_mailbox {
-                // Best effort: the mail is out; a missing copy in Sent must not fail the send.
-                if let Err(e) = adapter
-                    .apply(&ProviderOp::Append {
-                        mailbox: sent.remote_id,
-                        raw: raw.clone(),
-                        seen: true,
-                        draft: false,
-                    })
-                    .await
-                {
-                    tracing::warn!(account = %account.id, error = %e, "could not store a copy in Sent");
-                }
-            }
-        }
-        let mut tx = self.store.begin().await.map_err(db)?;
-        delete_draft(&mut tx, user_id, draft_id).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.store.announce().await;
         Ok(())

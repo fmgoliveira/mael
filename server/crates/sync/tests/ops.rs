@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mael_core::crypto::MasterKey;
+use mael_core::scheduler::{ManualClock, Scheduler, SchedulerConfig};
 use mael_proto::{
     AccountId, AccountStatus, Address, Category, Draft, DraftId, IdentityId, MailboxRole, Op,
     OpEnvelope, OpId, OpOutcome, Provider, ThreadId,
@@ -40,6 +41,7 @@ struct Env {
     blobs: BlobStore,
     server: FakeServer,
     ops: OpsEngine,
+    clock: ManualClock,
     account: AccountRecord,
 }
 
@@ -90,13 +92,21 @@ async fn env_with(extra_folders: bool) -> Env {
     .await
     .unwrap();
     drop(conn);
+    let clock = ManualClock::new(1_800_000_000_000);
     let ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         MasterKey::from_bytes([1; 32]),
         Arc::new(Factory(server.clone())),
-    );
+    )
+    .with_scheduler(Scheduler::with_clock(
+        store.clone(),
+        Arc::new(clock.clone()),
+        SchedulerConfig::default(),
+    ));
+    ops.register_jobs();
     Env {
+        clock,
         _dir: dir,
         store,
         blobs,
@@ -123,6 +133,12 @@ impl Env {
         )
         .await
         .unwrap();
+    }
+
+    /// Moves the clock on and runs whatever became due.
+    async fn pass(&self, secs: u64) -> usize {
+        self.clock.advance(std::time::Duration::from_secs(secs));
+        self.ops.scheduler().run_due().await.unwrap()
     }
 
     async fn run(&self, id: &str, op: Op) -> OpOutcome {
@@ -172,6 +188,10 @@ impl Env {
 
 fn applied(o: &OpOutcome) -> bool {
     matches!(o, OpOutcome::Applied)
+}
+
+fn pending(o: &OpOutcome) -> bool {
+    matches!(o, OpOutcome::Pending)
 }
 
 fn failed(o: &OpOutcome) -> &str {
@@ -498,10 +518,16 @@ async fn drafts_can_be_saved_sent_and_deleted() {
             Op::Send {
                 draft_id: DraftId::new("d1"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
-    assert!(applied(&out), "{out:?}");
+    assert!(pending(&out), "{out:?}");
+    assert!(
+        e.server.sent().is_empty(),
+        "nothing leaves inside the undo window"
+    );
+    assert_eq!(e.pass(11).await, 1);
     let sent = e.server.sent();
     assert_eq!(sent.len(), 1);
     let text = String::from_utf8_lossy(&sent[0]).to_lowercase();
@@ -513,28 +539,19 @@ async fn drafts_can_be_saved_sent_and_deleted() {
         .unwrap();
     assert_eq!(n, 0, "sent drafts are removed");
 
-    // A draft that does not exist, a scheduled send and a bad identity fail cleanly.
+    // A draft that does not exist and a bad identity fail cleanly.
     assert!(failed(
         &e.run(
             "send2",
             Op::Send {
                 draft_id: DraftId::new("nope"),
-                send_at: None
+                send_at: None,
+                remind_after_days: None
             }
         )
         .await
     )
     .contains("not found"));
-    let scheduled = e
-        .run(
-            "send3",
-            Op::Send {
-                draft_id: DraftId::new("d1"),
-                send_at: Some(mael_proto::Timestamp(1)),
-            },
-        )
-        .await;
-    assert!(failed(&scheduled).contains("scheduled"));
     let mut bad = draft("d9");
     bad.identity_id = IdentityId::new("ghost");
     assert!(failed(&e.run("s9", Op::SaveDraft { draft: bad }).await).contains("identity"));
@@ -567,6 +584,7 @@ async fn unknown_threads_and_unsupported_ops_fail_cleanly() {
         .run(
             "c",
             Op::Unsubscribe {
+                mark_done: false,
                 thread_id: ThreadId::new("x"),
             },
         )
@@ -902,10 +920,12 @@ async fn sending_includes_uploaded_files_and_pasted_images() {
             Op::Send {
                 draft_id: DraftId::new("d1"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
-    assert!(applied(&out), "{out:?}");
+    assert!(pending(&out), "{out:?}");
+    e.pass(11).await;
     let raw = e.server.sent().remove(0);
     let parsed = mael_mime::parse(&raw);
     assert!(parsed
@@ -947,6 +967,7 @@ async fn sending_includes_uploaded_files_and_pasted_images() {
             Op::Send {
                 draft_id: DraftId::new("d2"),
                 send_at: None,
+                remind_after_days: None,
             },
         )
         .await;
@@ -1022,4 +1043,425 @@ async fn provider_search_imports_matches_that_were_not_synced() {
     e.server.fail_next(ProviderError::Unsupported);
     let r = e.ops.search_remote(USER, &q, 50).await.unwrap();
     assert_eq!(r.failed, 1);
+}
+
+// ---- Send later and undo send (#43) ----
+
+fn compose(id: &str) -> Draft {
+    Draft {
+        id: DraftId::new(id),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "friend@example.org".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: format!("Subject {id}"),
+        body_html: "<p>Hi</p>".into(),
+        body_text: "Hi".into(),
+        attachments: vec![],
+    }
+}
+
+fn send_op(id: &str, at: Option<i64>) -> Op {
+    Op::Send {
+        draft_id: DraftId::new(id),
+        send_at: at.map(mael_proto::Timestamp),
+        remind_after_days: None,
+    }
+}
+
+async fn outbox_states(e: &Env) -> Vec<String> {
+    mael_store::sqlx::query_scalar("SELECT state FROM outbox WHERE deleted = 0 ORDER BY send_at")
+        .fetch_all(e.store.pool())
+        .await
+        .unwrap()
+}
+
+async fn live_drafts(e: &Env) -> Vec<String> {
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::drafts::list_drafts(&mut conn, USER)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.draft.id.as_str().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn undo_within_the_window_prevents_sending_and_returns_the_draft() {
+    let e = env().await;
+    e.sync().await;
+    assert!(applied(
+        &e.run(
+            "s",
+            Op::SaveDraft {
+                draft: compose("d1")
+            }
+        )
+        .await
+    ));
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+
+    assert!(pending(&e.run("send", send_op("d1", None)).await));
+    assert!(
+        live_drafts(&e).await.is_empty(),
+        "a queued mail is not a draft"
+    );
+    assert_eq!(outbox_states(&e).await, vec!["queued"]);
+
+    e.pass(5).await;
+    let out = e
+        .run(
+            "undo",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+    assert!(outbox_states(&e).await.is_empty());
+    assert_eq!(e.pass(60).await, 0, "the job is gone");
+    assert!(e.server.sent().is_empty());
+
+    // Cancelling again is harmless; the draft can be sent for real afterwards.
+    assert!(applied(
+        &e.run(
+            "undo2",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1")
+            }
+        )
+        .await
+    ));
+    assert!(pending(&e.run("send2", send_op("d1", None)).await));
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn too_late_to_undo_once_it_has_gone_out() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.pass(11).await;
+    let out = e
+        .run(
+            "undo",
+            Op::CancelSend {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("already sent"));
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn the_undo_window_follows_the_setting() {
+    let e = env().await;
+    e.sync().await;
+    assert!(applied(
+        &e.run(
+            "set",
+            Op::SetSetting {
+                key: "undo_seconds".into(),
+                value: serde_json::json!(0),
+            }
+        )
+        .await
+    ));
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    assert_eq!(e.pass(0).await, 1, "no window: it goes at once");
+    assert_eq!(e.server.sent().len(), 1);
+
+    // Larger than the maximum is clamped to 30 s.
+    e.run(
+        "set2",
+        Op::SetSetting {
+            key: "undo_seconds".into(),
+            value: serde_json::json!(600),
+        },
+    )
+    .await;
+    e.run(
+        "s2",
+        Op::SaveDraft {
+            draft: compose("d2"),
+        },
+    )
+    .await;
+    e.run("send2", send_op("d2", None)).await;
+    assert_eq!(e.pass(29).await, 0);
+    assert_eq!(e.pass(2).await, 1);
+    assert_eq!(e.server.sent().len(), 2);
+}
+
+#[tokio::test]
+async fn a_scheduled_mail_goes_out_at_its_time_and_not_before() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let tomorrow = 1_800_000_000_000 + 86_400_000;
+    assert!(pending(&e.run("send", send_op("d1", Some(tomorrow))).await));
+    assert_eq!(outbox_states(&e).await, vec!["queued"]);
+    let scheduled: bool = mael_store::sqlx::query_scalar("SELECT scheduled FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(scheduled);
+
+    assert_eq!(e.pass(86_399).await, 0);
+    assert!(e.server.sent().is_empty());
+    assert_eq!(e.pass(1).await, 1);
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(e.server.list("Sent").len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+    assert!(live_drafts(&e).await.is_empty());
+    assert_eq!(e.pass(86_400).await, 0, "sent exactly once");
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn a_scheduled_mail_can_be_rescheduled_or_cancelled() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let t0 = 1_800_000_000_000;
+    e.run("send", send_op("d1", Some(t0 + 3_600_000))).await;
+    e.run("again", send_op("d1", Some(t0 + 7_200_000))).await;
+    assert_eq!(outbox_states(&e).await.len(), 1, "one entry per draft");
+    assert_eq!(e.pass(3_601).await, 0);
+    assert_eq!(e.pass(3_600).await, 1);
+    assert_eq!(e.server.sent().len(), 1);
+
+    e.run(
+        "s2",
+        Op::SaveDraft {
+            draft: compose("d2"),
+        },
+    )
+    .await;
+    e.run("send2", send_op("d2", Some(t0 + 10_000_000))).await;
+    assert!(applied(
+        &e.run(
+            "cancel",
+            Op::CancelSend {
+                draft_id: DraftId::new("d2")
+            }
+        )
+        .await
+    ));
+    assert_eq!(e.pass(100_000).await, 0);
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(live_drafts(&e).await, vec!["d2"]);
+}
+
+#[tokio::test]
+async fn a_queued_draft_cannot_be_edited_or_deleted() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    let edit = e
+        .run(
+            "edit",
+            Op::SaveDraft {
+                draft: compose("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&edit).contains("cancel"));
+    let del = e
+        .run(
+            "del",
+            Op::DeleteDraft {
+                draft_id: DraftId::new("d1"),
+            },
+        )
+        .await;
+    assert!(failed(&del).contains("cancel"));
+}
+
+#[tokio::test]
+async fn sending_needs_a_recipient() {
+    let e = env().await;
+    e.sync().await;
+    let mut d = compose("d1");
+    d.to.clear();
+    e.run("s", Op::SaveDraft { draft: d }).await;
+    assert!(failed(&e.run("send", send_op("d1", None)).await).contains("recipient"));
+}
+
+#[tokio::test]
+async fn a_provider_that_is_unreachable_is_retried_with_backoff() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.server
+        .fail_next(ProviderError::Offline("no network".into()));
+    assert_eq!(e.pass(11).await, 1);
+    assert!(e.server.sent().is_empty());
+    assert_eq!(
+        outbox_states(&e).await,
+        vec!["queued"],
+        "waits for the retry"
+    );
+    assert_eq!(e.pass(31).await, 1, "retried after the first backoff");
+    assert_eq!(e.server.sent().len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_mail_fails_visibly_and_keeps_the_draft() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.server
+        .fail_next_send(ProviderError::Rejected("recipient refused".into()));
+    e.pass(11).await;
+    assert_eq!(outbox_states(&e).await, vec!["failed"]);
+    let err: String = mael_store::sqlx::query_scalar("SELECT last_error FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(err.contains("recipient refused"));
+    assert_eq!(e.pass(86_400).await, 0, "no retry of a final failure");
+    // The person fixes it and sends again: the failed entry makes way.
+    assert!(pending(&e.run("again", send_op("d1", None)).await));
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+    assert!(outbox_states(&e).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_crash_while_sending_never_sends_twice() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    // The process died after it moved the entry to `sending`.
+    mael_store::sqlx::query("UPDATE outbox SET state = 'sending'")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    e.pass(11).await;
+    assert!(e.server.sent().is_empty());
+    assert_eq!(outbox_states(&e).await, vec!["failed"]);
+    let err: String = mael_store::sqlx::query_scalar("SELECT last_error FROM outbox")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    assert!(err.contains("Sent folder"));
+}
+
+#[tokio::test]
+async fn queued_mail_without_a_job_is_recovered_on_start() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    mael_store::sqlx::query("DELETE FROM job")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(e.ops.recover_outbox().await.unwrap(), 1);
+    assert_eq!(e.ops.recover_outbox().await.unwrap(), 0);
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn the_changes_feed_carries_queued_mail_and_its_removal() {
+    let e = env().await;
+    e.sync().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    let before = e.store.current_modseq().await.unwrap();
+    e.run("send", send_op("d1", Some(1_800_000_000_000 + 3_600_000)))
+        .await;
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let page = mael_store::changes::changes_since(&mut conn, USER, before, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.upserts.outbox.len(), 1);
+    let q = &page.upserts.outbox[0];
+    assert!(q.scheduled);
+    assert_eq!(q.draft.subject, "Subject d1");
+    let state = page.state.0;
+    drop(conn);
+    e.pass(3_601).await;
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    let page = mael_store::changes::changes_since(&mut conn, USER, state, 100)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.deletes.outbox.len(), 1);
 }

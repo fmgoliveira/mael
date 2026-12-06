@@ -191,6 +191,39 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Schedules a job inside the caller's transaction, so the work and its trigger commit
+    /// together. Call [`Scheduler::wake`] after the commit.
+    pub async fn schedule_in(
+        &self,
+        conn: &mut mael_store::sqlx::SqliteConnection,
+        user_id: &str,
+        kind: &str,
+        key: &str,
+        run_at: i64,
+        payload: &serde_json::Value,
+    ) -> Result<(), StoreError> {
+        put_job(
+            conn,
+            user_id,
+            kind,
+            key,
+            run_at,
+            &payload.to_string(),
+            self.now_ms(),
+        )
+        .await
+    }
+
+    /// Removes a job inside the caller's transaction.
+    pub async fn cancel_in(
+        &self,
+        conn: &mut mael_store::sqlx::SqliteConnection,
+        kind: &str,
+        key: &str,
+    ) -> Result<bool, StoreError> {
+        cancel_job(conn, kind, key).await
+    }
+
     /// Removes a job. Returns whether it existed (a job already running still finishes).
     pub async fn cancel(&self, kind: &str, key: &str) -> Result<bool, StoreError> {
         let mut conn = self.inner.store.pool().acquire().await?;
