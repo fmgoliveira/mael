@@ -35,7 +35,7 @@ server has to allow it. In `deploy/.env.example` terms:
 MAEL_CORS_ORIGINS=http://tauri.localhost,tauri://localhost
 ```
 
-Empty by default (the web UI needs none). Nothing is allowed by wildcard.
+Empty by default (the web UI needs none). Nothing is allowed by wildcard. With `npm run tauri dev` the window is served by the Vite dev server, so add `http://localhost:5173` too; a missing origin shows up as "No Mael server answered at that address" on the first screen.
 
 ## How it fits together
 
