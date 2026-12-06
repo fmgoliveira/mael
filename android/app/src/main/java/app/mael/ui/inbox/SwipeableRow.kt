@@ -22,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +42,6 @@ import app.mael.ui.theme.MaelEasing
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /** Spring the row settles with (design system Motion: stiffness 500, damping 0.85). */
 private val SettleSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 500f, visibilityThreshold = Spring.DefaultDisplacementThreshold)
@@ -68,22 +66,25 @@ fun SwipeableRow(
     var width by remember { mutableFloatStateOf(0f) }
     var slot by remember { mutableStateOf(SwipeSlot.None) }
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val colors = MaelTheme.colors
 
+    // While the finger is down the row follows [drag], updated synchronously; the Animatable only runs
+    // the settle and leave animations after release. Nothing is launched per drag step, so no late snap
+    // can lose part of a fast swipe or cancel the animation that fires the action.
+    var drag by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
     val dragState = rememberDraggableState { delta ->
-        scope.launch {
-            offset.snapTo(offset.value + delta)
-            val now = slotAt(offset.value, width)
-            if (now != slot) {
-                if (now != SwipeSlot.None) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                slot = now
-            }
+        drag += delta
+        val now = slotAt(drag, width)
+        if (now != slot) {
+            if (now != SwipeSlot.None) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            slot = now
         }
     }
+    val position = if (dragging) drag else offset.value
 
     val action = config.actionFor(slot)
-    val rightSide = offset.value > 0
+    val rightSide = position > 0
     val idleAction = config.actionFor(if (rightSide) SwipeSlot.RightShort else SwipeSlot.LeftShort)
     val shown = if (action != SwipeAction.None) action else idleAction
     val (soft, solid) = shown.colors(colors)
@@ -110,7 +111,7 @@ fun SwipeableRow(
             .onSizeChanged { width = it.width.toFloat() }
             .semantics { if (enabled) customActions = a11y },
     ) {
-        if (offset.value != 0f) {
+        if (position != 0f) {
             Row(
                 Modifier.matchParentSize().background(panel).padding(horizontal = MaelSpacing.space6),
                 horizontalArrangement = if (rightSide) Arrangement.Start else Arrangement.End,
@@ -124,19 +125,28 @@ fun SwipeableRow(
         }
         Box(
             Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .offset { IntOffset((if (dragging) drag else offset.value).roundToInt(), 0) }
                 .testTag("swipe-row")
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
                     enabled = enabled,
+                    onDragStarted = {
+                        offset.snapTo(offset.value)
+                        drag = offset.value
+                        dragging = true
+                    },
                     onDragStopped = {
-                        val chosen = config.actionFor(slotAt(offset.value, width))
+                        val released = drag
+                        val chosen = config.actionFor(slotAt(released, width))
                         slot = SwipeSlot.None
+                        offset.snapTo(released)
+                        dragging = false
+                        drag = 0f
                         if (chosen == SwipeAction.None) {
                             offset.animateTo(0f, SettleSpring)
                         } else if (chosen in Leaves) {
-                            val target = if (offset.value > 0) width else -width
+                            val target = if (released > 0) width else -width
                             offset.animateTo(target, tween(MaelDuration.durFast, easing = MaelEasing.easeIn))
                             onAction(chosen)
                             offset.snapTo(0f)

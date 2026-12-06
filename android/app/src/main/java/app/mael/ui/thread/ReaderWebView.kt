@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import app.mael.data.reader.ReaderPolicy
 import app.mael.data.reader.ReaderRequest
 import app.mael.data.reader.isExternalLink
+import app.mael.data.reader.isReaderDocument
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
@@ -62,8 +63,10 @@ class ReaderClient(
     /** Every request the page made, with the decision; tests read it. */
     val decisions = java.util.concurrent.CopyOnWriteArrayList<Pair<String, ReaderRequest>>()
 
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url.toString()
+        // The document we loaded ourselves: WebView serves it from memory.
+        if (isReaderDocument(url, request.isForMainFrame)) return null
         val decision = if (request.method == "GET") policy.decide(url) else ReaderRequest.Blocked
         decisions += url to decision
         val client = when (decision) {

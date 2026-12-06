@@ -148,6 +148,13 @@ class ReaderPolicy(private val server: HttpUrl, private val allowImages: Boolean
     }
 }
 
+/**
+ * The reader's own document: WebView routes the page given to `loadDataWithBaseURL` through request
+ * interception as a main-frame `data:text/html` URL. It is the only main-frame load a reader ever makes
+ * (every navigation is refused), so it is let through; a `data:` frame inside the mail is not.
+ */
+fun isReaderDocument(url: String, mainFrame: Boolean): Boolean = mainFrame && url.startsWith("data:text/html")
+
 /** Links the person taps: opened outside the app, and only these schemes. */
 fun isExternalLink(url: String): Boolean {
     val scheme = url.substringBefore(':', "").lowercase()

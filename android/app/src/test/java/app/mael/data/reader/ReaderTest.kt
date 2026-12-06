@@ -96,6 +96,14 @@ class ReaderTest {
     }
 
     @Test
+    fun onlyTheMainFrameDocumentIsLetThrough() {
+        assertTrue(isReaderDocument("data:text/html;charset=utf-8;base64,", mainFrame = true))
+        assertFalse(isReaderDocument("data:text/html;base64,PHNjcmlwdD4=", mainFrame = false))
+        assertFalse(isReaderDocument("https://mail.example.test/", mainFrame = true))
+        assertFalse(isReaderDocument("data:image/svg+xml,<svg/>", mainFrame = true))
+    }
+
+    @Test
     fun onlyWebAndMailLinksLeaveTheApp() {
         assertTrue(isExternalLink("https://example.com"))
         assertTrue(isExternalLink("mailto:a@b.c"))

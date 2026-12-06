@@ -103,7 +103,11 @@ class ReaderWebViewTest {
     }
 
     @Test
-    fun rawMaliciousFixtureExecutesNothing() = assertNothingRan(load(malicious), "Fixture")
+    fun rawMaliciousFixtureExecutesNothing() {
+        // Without the document builder the meta refresh is still there: WebView asks, the client refuses.
+        val loaded = load(malicious)
+        assertNothingRan(loaded, "Fixture", refusedNavigations = listOf("https://evil.example/refresh"))
+    }
 
     @Test
     fun preparedMaliciousFixtureExecutesNothing() {
@@ -118,11 +122,18 @@ class ReaderWebViewTest {
         assertNothingRan(loaded, "Message", proxyAllowed = true)
     }
 
-    private fun assertNothingRan(loaded: Loaded, title: String, proxyAllowed: Boolean = false) {
-        assertEquals("a script ran", title, loaded.title())
-        assertEquals("the reader navigated", emptyList<String>(), loaded.client.navigations.toList())
+    private fun assertNothingRan(
+        loaded: Loaded,
+        title: String,
+        proxyAllowed: Boolean = false,
+        refusedNavigations: List<String> = emptyList(),
+    ) {
+        assertEquals("wrong page title (requests: ${loaded.client.decisions.toList()})", title, loaded.title())
+        // Every attempt reaches the client and is refused (it always returns true); the page must not change.
+        assertEquals("unexpected navigation attempts", refusedNavigations, loaded.client.navigations.toList())
         val url = loaded.url()
-        assertFalse("the reader left its page: $url", url.orEmpty().contains("evil.example"))
+        val own = url == server.toString() || url == "about:blank" || url.orEmpty().startsWith("data:text/html")
+        assertTrue("the reader left its page: $url", own)
         val requests = loaded.client.decisions.toList()
         assertTrue("a script made a request: $requests", requests.none { (u, _) -> "/js-" in u })
         for ((u, d) in requests) {
