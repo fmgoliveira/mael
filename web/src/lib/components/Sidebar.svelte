@@ -355,6 +355,8 @@
     margin: 0;
     padding: 0;
     display: grid;
+    /* A long account name must shrink with an ellipsis, not widen the column past the sidebar. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     width: 100%;
   }
