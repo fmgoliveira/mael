@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * The Windows app has no native title bar. A thin strip along the top drags the window (double
-   * click maximises) and the three buttons sit in the top-right corner, over the page's own margin.
+   * The Windows app has no native title bar and no strip of its own: the window buttons float in
+   * the top-right corner of the page, quiet until hovered, and the page's top margin drags the
+   * window (double click maximises).
    */
   import { invoke } from '../platform/tauri';
   import Icon from './Icon.svelte';
@@ -44,28 +45,30 @@
 </div>
 
 <style>
+  /* The page's own 12px top margin is the grab area. */
   .drag {
     position: fixed;
     top: 0;
     left: 0;
-    right: 138px;
-    height: var(--titlebar-h);
+    right: 120px;
+    height: var(--space-3);
     z-index: 90;
   }
   .controls {
     position: fixed;
-    top: 0;
-    right: 0;
+    top: var(--space-2);
+    right: var(--space-3);
     z-index: 91;
     display: flex;
-    height: var(--titlebar-h);
+    gap: 2px;
   }
   button {
     display: grid;
     place-items: center;
-    width: 46px;
-    height: var(--titlebar-h);
-    color: var(--ink);
+    width: 34px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-subtle);
     transition:
       background-color var(--dur-instant) var(--ease-out),
       color var(--dur-instant) var(--ease-out);

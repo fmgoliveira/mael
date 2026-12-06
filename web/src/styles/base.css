@@ -44,15 +44,6 @@ body,
   margin: 0;
 }
 
-/* The Windows app reserves a strip for its own title bar (TitleBar.svelte). */
-html[data-shell='desktop'] {
-  --titlebar-h: 28px;
-}
-html[data-shell='desktop'] #app {
-  box-sizing: border-box;
-  padding-top: var(--titlebar-h);
-}
-
 body {
   font-family: var(--font-sans);
   font-size: 14px;

@@ -347,7 +347,7 @@
       transform: none;
       width: 100vw;
       max-width: none;
-      height: calc(100dvh - var(--titlebar-h, 0px));
+      height: 100dvh;
       border-radius: 0;
     }
   }
