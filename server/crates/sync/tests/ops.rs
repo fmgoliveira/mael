@@ -2278,3 +2278,140 @@ fn rule_validation_rejects_bad_shapes() {
     ];
     assert!(mael_sync::rules::validate(&r).is_err());
 }
+
+// ---- unsubscribe ----
+
+struct FakePoster(std::sync::Mutex<Vec<String>>, bool);
+
+#[async_trait::async_trait]
+impl mael_sync::unsubscribe::OneClickPoster for FakePoster {
+    async fn post(&self, url: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(url.to_owned());
+        if self.1 {
+            Ok(())
+        } else {
+            Err("status 500".into())
+        }
+    }
+}
+
+#[tokio::test]
+async fn unsubscribing_by_mail_sends_the_request_and_can_clear_the_sender() {
+    let e = env().await;
+    for s in ["one", "two"] {
+        e.server.add_message(
+            "INBOX",
+            &mail(
+                "News <news@brand.example>",
+                s,
+                "List-Unsubscribe: <mailto:leave@brand.example?subject=stop>, <https://brand.example/u>\r\n",
+            ),
+            true,
+        );
+    }
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("one").await;
+    let out = e
+        .run(
+            "u",
+            Op::Unsubscribe {
+                thread_id: t.clone(),
+                mark_done: true,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let sent = e.server.sent();
+    assert_eq!(sent.len(), 1);
+    let text = String::from_utf8_lossy(&sent[0]).into_owned();
+    assert!(text.contains("leave@brand.example"), "{text}");
+    assert!(text.contains("Subject: stop"), "{text}");
+    // Both conversations from that sender are Done; others stay.
+    let inbox = inbox_view(&e).await;
+    assert_eq!(
+        inbox,
+        vec![e.thread_named("lunch").await.as_str().to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn one_click_posts_to_the_list_and_reports_a_refusal() {
+    let mut e = env().await;
+    let ok = std::sync::Arc::new(FakePoster(Default::default(), true));
+    e.ops = e.ops.clone().with_poster(ok.clone());
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@brand.example>",
+            "weekly",
+            "List-Unsubscribe: <https://brand.example/u?t=1>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+        ),
+        true,
+    );
+    e.sync().await;
+    let t = e.thread_named("weekly").await;
+    let op = || Op::Unsubscribe {
+        thread_id: t.clone(),
+        mark_done: false,
+    };
+    assert!(applied(&e.run("u1", op()).await));
+    assert_eq!(
+        *ok.0.lock().unwrap(),
+        vec!["https://brand.example/u?t=1".to_owned()]
+    );
+    assert!(e.server.sent().is_empty());
+    assert_eq!(inbox_view(&e).await.len(), 1, "mark_done was off");
+
+    let bad = std::sync::Arc::new(FakePoster(Default::default(), false));
+    e.ops = e.ops.clone().with_poster(bad);
+    let out = e.run("u2", op()).await;
+    assert!(failed(&out).contains("did not accept"), "{out:?}");
+}
+
+#[tokio::test]
+async fn unsubscribe_fails_clearly_without_a_usable_option() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        true,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Web <w@web.example>",
+            "page only",
+            "List-Unsubscribe: <https://web.example/u>\r\n",
+        ),
+        true,
+    );
+    e.sync().await;
+    let none = e.thread_named("lunch").await;
+    let out = e
+        .run(
+            "a",
+            Op::Unsubscribe {
+                thread_id: none,
+                mark_done: false,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("no unsubscribe option"));
+    let page = e.thread_named("page only").await;
+    let out = e
+        .run(
+            "b",
+            Op::Unsubscribe {
+                thread_id: page,
+                mark_done: false,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("web page"));
+    assert!(e.server.sent().is_empty());
+}

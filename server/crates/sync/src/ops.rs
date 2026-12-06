@@ -44,6 +44,7 @@ pub struct OpsEngine {
     pub(crate) key: MasterKey,
     pub(crate) factory: Arc<dyn AdapterFactory>,
     pub(crate) scheduler: Scheduler,
+    pub(crate) poster: Option<Arc<dyn crate::unsubscribe::OneClickPoster>>,
 }
 
 /// How many of a sender's most recent threads follow a category choice.
@@ -169,7 +170,16 @@ impl OpsEngine {
             key,
             factory,
             scheduler,
+            poster: None,
         }
+    }
+
+    /// Lets the engine make RFC 8058 one-click unsubscribe requests (the server supplies a
+    /// poster that only talks to public addresses).
+    #[must_use]
+    pub fn with_poster(mut self, poster: Arc<dyn crate::unsubscribe::OneClickPoster>) -> Self {
+        self.poster = Some(poster);
+        self
     }
 
     /// Uses this scheduler for queued sends, snoozes and reminders (the server shares one
@@ -379,7 +389,10 @@ impl OpsEngine {
             } => self.remind(user_id, thread_ids, *after_days).await,
             Op::AllowSender { email } => self.allow_sender(user_id, email).await,
             Op::BlockSender { email } => self.block_sender(s, user_id, email).await,
-            Op::Unsubscribe { .. } => Err("this operation is not available yet".into()),
+            Op::Unsubscribe {
+                thread_id,
+                mark_done,
+            } => self.unsubscribe(s, user_id, thread_id, *mark_done).await,
         }
     }
 
