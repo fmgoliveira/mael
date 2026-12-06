@@ -62,7 +62,13 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
     case 'sent':
       return mb.hasRole(t, 'sent');
     case 'done':
-      return mb.hasRole(t, 'archive');
+      // Filed away (archive or a folder of its own), nothing left in the inbox.
+      return (
+        (mb.hasRole(t, 'archive') || mb.hasRole(t, 'custom')) &&
+        !mb.hasRole(t, 'inbox') &&
+        !mb.hasRole(t, 'spam') &&
+        !mb.hasRole(t, 'trash')
+      );
     case 'spam':
       return mb.hasRole(t, 'spam');
     case 'trash':

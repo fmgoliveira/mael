@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { folderTree } from '../mail/folderTree';
   import { library } from '../library/library.svelte';
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
@@ -82,24 +83,8 @@
     custom: 'folder',
   };
 
-  const roleOrder: Mailbox['role'][] = [
-    'inbox',
-    'drafts',
-    'sent',
-    'archive',
-    'spam',
-    'trash',
-    'custom',
-  ];
-
-  function foldersOf(accountId: string): Mailbox[] {
-    return mail.mailboxes
-      .filter((m) => m.account_id === accountId && m.role !== 'snoozed')
-      .sort(
-        (a, b) =>
-          roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || (a.name < b.name ? -1 : 1),
-      );
-  }
+  const foldersOf = (accountId: string) =>
+    folderTree(mail.mailboxes.filter((m) => m.account_id === accountId && m.role !== 'snoozed'));
 </script>
 
 <nav class="sidebar" class:rail aria-label="Mailboxes">
@@ -233,12 +218,19 @@
           </div>
           {#if folders.length}
             <ul class="folders" role="list">
-              {#each folders as f (f.id)}
+              {#each folders as { m: f, depth, label } (f.id)}
                 {@const fv = `mailbox:${f.id}`}
                 <li>
-                  <button class="item sub" class:active={activeView === fv} onclick={() => go(fv)}>
+                  <button
+                    class="item sub"
+                    class:active={activeView === fv}
+                    style:padding-left={depth
+                      ? `calc(var(--space-3) + ${depth} * var(--space-4))`
+                      : null}
+                    onclick={() => go(fv)}
+                  >
                     <Icon name={roleIcon[f.role]} size={14} />
-                    <span class="label">{f.name}</span>
+                    <span class="label">{label}</span>
                     {#if f.unread_count}<span class="count">{f.unread_count}</span>{/if}
                   </button>
                 </li>

@@ -284,13 +284,17 @@ pub async fn list_page(
         View::Sent => (role_clause("sent"), None),
         View::Spam => (role_clause("spam"), None),
         View::Trash => (role_clause("trash"), None),
-        // Done = filed away and nothing left in the inbox (Gmail keeps archived mail in All Mail
-        // together with inbox mail, so the archive alone is not enough).
+        // Done = filed away (archive, or moved into a folder of its own) and nothing left in the
+        // inbox (Gmail keeps archived mail in All Mail together with inbox mail, so the archive
+        // alone is not enough). Spam and Trash have their own views.
         View::Done => (
             format!(
-                "{} AND NOT {}",
+                "({} OR {}) AND NOT {} AND NOT {} AND NOT {}",
                 role_clause("archive"),
-                role_clause("inbox")
+                role_clause("custom"),
+                role_clause("inbox"),
+                role_clause("spam"),
+                role_clause("trash")
             ),
             None,
         ),
