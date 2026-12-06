@@ -12,6 +12,7 @@ mod library;
 mod oauth;
 mod ops;
 mod productivity;
+mod push;
 mod search;
 mod threads;
 mod uploads;
@@ -88,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         .merge(productivity::routes())
         .merge(search::routes())
         .merge(avatars::routes())
+        .merge(push::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

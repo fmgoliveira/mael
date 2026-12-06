@@ -25,6 +25,7 @@ impl OpsEngine {
         if let Err(e) = self.run_hooks(account, &arrivals).await {
             tracing::warn!(account = %account.id, reason = %e, "hooks for new mail failed");
         }
+        self.notify_arrivals(account, &arrivals).await;
     }
 
     async fn run_hooks(&self, account: &AccountRecord, arrivals: &[Arrival]) -> Result<(), String> {

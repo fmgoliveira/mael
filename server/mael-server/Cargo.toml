@@ -20,6 +20,7 @@ anyhow.workspace = true
 axum.workspace = true
 mael-core.workspace = true
 mael-proto.workspace = true
+mael-push.workspace = true
 mael-gmail.workspace = true
 mael-graph.workspace = true
 mael-imap.workspace = true

@@ -7,6 +7,7 @@ pub mod cli;
 pub mod config;
 pub mod providers;
 pub mod proxy;
+pub mod push;
 pub mod state;
 pub mod static_files;
 pub mod unsub;
@@ -100,7 +101,17 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         store.clone(),
         config.master_key.clone(),
     ));
-    let ops = OpsEngine::new(
+    let push =
+        match &config.fcm_credentials {
+            Some(path) => {
+                let http = mael_core::tls::http_client().map_err(|e| anyhow::anyhow!("{e}"))?;
+                Some(mael_push::FcmClient::from_file(path, http).map_err(|e| {
+                    anyhow::anyhow!("MAEL_FCM_CREDENTIALS ({}): {e}", path.display())
+                })?)
+            }
+            None => None,
+        };
+    let mut ops = OpsEngine::new(
         store.clone(),
         blobs.clone(),
         config.master_key.clone(),
@@ -109,6 +120,9 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
     .with_poster(Arc::new(unsub::HttpPoster {
         allow_private: false,
     }));
+    if let Some(fcm) = &push {
+        ops = ops.with_notifier(Arc::new(push::FcmNotifier::new(store.clone(), fcm.clone())));
+    }
     ops.register_jobs();
     let supervisor = Supervisor::new(
         store.clone(),
@@ -141,6 +155,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         ops,
         oauth,
         img_allow_private: false,
+        push,
         key: config.master_key.clone(),
         trust_proxy: config.trust_proxy,
         cors_origins: config.cors_origins.clone(),

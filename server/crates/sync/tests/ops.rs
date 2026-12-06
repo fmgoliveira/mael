@@ -2415,3 +2415,101 @@ async fn unsubscribe_fails_clearly_without_a_usable_option() {
     assert!(failed(&out).contains("web page"));
     assert!(e.server.sent().is_empty());
 }
+
+// ---- push notifications ----
+
+#[derive(Default, Clone)]
+struct Pushes(Arc<std::sync::Mutex<Vec<(String, String, String)>>>);
+
+#[async_trait]
+impl mael_sync::notify::NewMailNotifier for Pushes {
+    async fn new_mail(&self, user_id: &str, account_id: &str, thread_id: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((user_id.into(), account_id.into(), thread_id.into()));
+    }
+}
+
+async fn env_with_pushes() -> (Env, Pushes) {
+    let mut e = env().await;
+    let pushes = Pushes::default();
+    e.ops = e.ops.clone().with_notifier(Arc::new(pushes.clone()));
+    e.sync().await;
+    (e, pushes)
+}
+
+#[tokio::test]
+async fn a_person_in_the_inbox_notifies_once_with_ids_only() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Ana <ana@friend.example>",
+            "lunch",
+            "In-Reply-To: <lunch-Ana <ana@friend.example>>\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    let t = e.thread_named("lunch").await;
+    let got = pushes.0.lock().unwrap().clone();
+    assert_eq!(got, vec![(USER.into(), "a1".into(), t.as_str().to_owned())]);
+}
+
+#[tokio::test]
+async fn newsletters_do_not_notify_by_default_but_can_be_enabled() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@list.example>",
+            "weekly",
+            "List-Unsubscribe: <mailto:u@list.example>\r\nPrecedence: bulk\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_ne!(e.category_of("weekly").await, "people");
+    assert!(pushes.0.lock().unwrap().is_empty());
+
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::settings::set_setting(
+        &mut conn,
+        USER,
+        mael_sync::notify::NOTIFY_CATEGORIES,
+        &serde_json::json!(["people", "invitations", "newsletters", "notifications"]),
+        1,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@list.example>",
+            "weekly 2",
+            "List-Unsubscribe: <mailto:u@list.example>\r\nPrecedence: bulk\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(pushes.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn mail_from_yourself_does_not_notify() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Me <me@example.com>", "note to self", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert!(pushes.0.lock().unwrap().is_empty());
+}

@@ -45,6 +45,7 @@ pub struct OpsEngine {
     pub(crate) factory: Arc<dyn AdapterFactory>,
     pub(crate) scheduler: Scheduler,
     pub(crate) poster: Option<Arc<dyn crate::unsubscribe::OneClickPoster>>,
+    pub(crate) notifier: Option<crate::notify::SharedNotifier>,
 }
 
 /// How many of a sender's most recent threads follow a category choice.
@@ -171,6 +172,7 @@ impl OpsEngine {
             factory,
             scheduler,
             poster: None,
+            notifier: None,
         }
     }
 

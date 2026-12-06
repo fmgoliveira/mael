@@ -38,4 +38,6 @@ pub struct AppState {
     pub indexer: mael_search::indexer::Indexer,
     /// Lets the image proxy contact private addresses (tests only; always false in production).
     pub img_allow_private: bool,
+    /// Firebase sender; `None` when `MAEL_FCM_CREDENTIALS` is not set.
+    pub push: Option<mael_push::FcmClient>,
 }

@@ -74,3 +74,11 @@ written together, so expect lower on real mail; add misses to
 ## M5: Windows app
 
 - `MAEL_CORS_ORIGINS` (comma-separated origins, empty by default) makes the API answer cross-origin requests from those origins only: preflight `OPTIONS` before authentication, `Access-Control-Allow-Origin` echoing the matching origin, `Authorization`/`Content-Type`/`X-Request-Id` allowed, `Retry-After`/`X-Request-Id`/`Content-Disposition` exposed. No credentials mode (the API uses bearer tokens). The Windows app's window is `http://tauri.localhost`. See `docs/desktop.md`.
+
+## M6: push (FCM)
+
+- `MAEL_FCM_CREDENTIALS` is the path of a Firebase service-account key. Unset: push is off and the endpoints below still work (the status says `enabled: false`). A key that cannot be read stops the server at start-up with the variable's name in the message.
+- `PUT /push/token {token}` stores the calling device's FCM token (one per device, a token moves if another device registers it); `DELETE /push/token` forgets it; `GET /push/status` answers `{enabled, registered}`. Tokens of revoked devices are skipped, and tokens FCM reports as unregistered are deleted.
+- What notifies: mail that arrives in an inbox in a live sync, after rules, the Gatekeeper and snooze have acted, when the conversation is still in the inbox, unread, not muted, screened or snoozed, was not sent by you, and its category is in the `notify.categories` setting (default `["people","invitations"]`). One push per conversation per sync pass.
+- Payload: FCM data message (high priority, no `notification` block) with `type=new_mail`, `account_id`, `thread_id`. Never subject, sender or body: the app fetches the conversation itself. Quiet hours are not implemented yet.
+- Crate `mael-push` (`FcmClient`): signs an RS256 JWT with the service-account key (`jsonwebtoken`, pure-Rust `rust_crypto` backend, no C toolchain), exchanges it for an access token (cached until 2 minutes before expiry), posts to `fcm.googleapis.com/v1/projects/<id>/messages:send`.

@@ -9,6 +9,7 @@ pub mod gatekeeper;
 pub mod hooks;
 pub mod identity;
 pub mod ingest;
+pub mod notify;
 pub mod ops;
 pub mod outbox;
 pub mod profile;
