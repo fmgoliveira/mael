@@ -589,7 +589,7 @@ impl ProviderAdapter for GmailAdapter {
             .get(
                 &format!("/messages/{remote_id}"),
                 &[("format", "raw".to_owned())],
-                Cost::Normal,
+                Cost::Interactive,
             )
             .await?;
         decode_raw(

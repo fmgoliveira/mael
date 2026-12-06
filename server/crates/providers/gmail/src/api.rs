@@ -61,6 +61,9 @@ pub enum Cost {
     Normal = 5,
     /// messages.send.
     Send = 100,
+    /// A message the person just opened: never waits behind background sync (it may push the
+    /// budget into debt, which the background calls then pay off by waiting).
+    Interactive = 6,
 }
 
 pub(crate) struct Bucket {
@@ -142,7 +145,20 @@ impl Client {
     }
 
     async fn spend(&self, cost: Cost) {
-        let need = f64::from(cost as u8);
+        let need = if matches!(cost, Cost::Interactive) {
+            5.0
+        } else {
+            f64::from(cost as u8)
+        };
+        if matches!(cost, Cost::Interactive) {
+            let mut b = self.bucket.lock().await;
+            let cap = self.tuning.units_per_second;
+            let now = Instant::now();
+            b.tokens = (b.tokens + now.duration_since(b.last).as_secs_f64() * cap).min(cap);
+            b.last = now;
+            b.tokens -= need;
+            return;
+        }
         loop {
             let wait = {
                 let mut b = self.bucket.lock().await;
