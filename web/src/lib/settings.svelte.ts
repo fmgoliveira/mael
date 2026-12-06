@@ -26,6 +26,8 @@ export interface Settings {
   signatureAbove: boolean;
   /** Put `-- ` before the signature in the plain-text part. */
   signatureDelimiter: boolean;
+  /** Dark theme: invert the colours of styled mail that has no dark theme of its own. */
+  darkMail: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -41,6 +43,7 @@ export const DEFAULTS: Settings = {
   hiddenGroups: [],
   signatureAbove: true,
   signatureDelimiter: false,
+  darkMail: false,
 };
 
 /** Settings that follow the person to every device. The rest describe this screen or this device. */
@@ -54,6 +57,7 @@ export const SYNCED: readonly (keyof Settings)[] = [
   'hiddenGroups',
   'signatureAbove',
   'signatureDelimiter',
+  'darkMail',
 ];
 
 const KEY = 'mael.settings';

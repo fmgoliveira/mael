@@ -15,6 +15,8 @@ export interface RenderOptions {
   inlineImages?: ReadonlyMap<string, string>;
   /** The app's colours, used for plain mail. Default: light. */
   theme?: ReaderTheme;
+  /** Opt-in: in a dark theme, styled mail without a dark theme of its own is colour-inverted. */
+  invert?: boolean;
 }
 
 export interface Rendered {
@@ -25,6 +27,8 @@ export interface Rendered {
   hasQuote: boolean;
   /** Drawn on the app's background in the app's colours (plain mail) instead of a white card. */
   native: boolean;
+  /** The frame must carry the inversion filter (see `RenderOptions.invert`). */
+  inverted: boolean;
 }
 
 import { LIGHT } from './lightTokens';
@@ -118,6 +122,23 @@ export function readerTheme(): ReaderTheme {
   };
 }
 
+/** `#rrggbb` with every channel inverted, so that after the frame's invert filter it shows `hex`. */
+export function invertHex(hex: string): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
+  if (!m) return '#000000';
+  const c = [m[1]!, m[2]!, m[3]!].map((h) => (255 - parseInt(h, 16)).toString(16).padStart(2, '0'));
+  return `#${c.join('')}`;
+}
+
+/** Extra rules of the inverted reader: page colours pre-inverted, images flipped back. */
+function invertCss(t: ReaderTheme): string {
+  return `
+  html, body { background: ${invertHex(t.bg)}; }
+  body { color: ${invertHex(t.ink)}; }
+  img { filter: invert(1) hue-rotate(180deg); }
+`;
+}
+
 function baseCss(t: ReaderTheme, native: boolean): string {
   return `
   :root { color-scheme: ${native && t.dark ? 'dark' : 'light'}; }
@@ -195,16 +216,24 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
   const theme = o.theme ?? LIGHT_READER;
   const ownDark = !!darkCss && theme.dark;
   const native = ownDark || isPlainHtml(doc);
+  const inverted = !native && !!o.invert && theme.dark;
   if (native) {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
   const hasQuote = foldQuote(doc);
   return {
-    srcdoc: wrap(doc.body.innerHTML, o.origin, theme, native, ownDark ? darkCss : ''),
+    srcdoc: wrap(
+      doc.body.innerHTML,
+      o.origin,
+      theme,
+      native,
+      (ownDark ? darkCss : '') + (inverted ? invertCss(theme) : ''),
+    ),
     blockedImages: blocked,
     hasQuote,
     native,
+    inverted,
   };
 }
 
@@ -240,6 +269,7 @@ export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'them
     blockedImages: 0,
     hasQuote: !!split,
     native: true,
+    inverted: false,
   };
 }
 

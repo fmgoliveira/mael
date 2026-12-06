@@ -3,6 +3,7 @@
   import { loadInline } from '../mail/bodies';
   import { inlineImageUrls, readerTheme, renderHtml, renderText } from '../mail/render';
   import { theme } from '../theme.svelte';
+  import { settings } from '../settings.svelte';
 
   let {
     body,
@@ -35,7 +36,13 @@
     void theme.mode; // re-render when the person switches theme
     const colours = readerTheme();
     return body.html
-      ? renderHtml(body.html, { allowImages, origin, inlineImages: inline, theme: colours })
+      ? renderHtml(body.html, {
+          allowImages,
+          origin,
+          inlineImages: inline,
+          theme: colours,
+          invert: settings.value.darkMail,
+        })
       : renderText(body.text ?? '', { origin, theme: colours });
   });
 
@@ -69,6 +76,7 @@
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
     class:native={rendered.native}
+    class:inverted={rendered.inverted}
     onload={attach}
   ></iframe>
 {:else}
@@ -83,6 +91,10 @@
     background: #fff;
     border-radius: var(--radius-sm);
     color-scheme: light;
+  }
+  iframe.inverted {
+    background: transparent;
+    filter: invert(1) hue-rotate(180deg);
   }
   iframe.native {
     background: transparent;

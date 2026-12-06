@@ -130,6 +130,25 @@
     </div>
   </div>
 
+  <h3 class="s-label">Reading</h3>
+  <div class="s-card">
+    <div class="s-row">
+      <label class="grow" for="dark-mail">
+        <div class="name">Dark mode for styled mail</div>
+        <div class="sub">
+          In the dark theme, invert the colours of newsletters that only come in white. Images keep
+          their colours. Off by default: the result can look odd on some designs.
+        </div>
+      </label>
+      <input
+        id="dark-mail"
+        type="checkbox"
+        checked={settings.value.darkMail}
+        onchange={(e) => settings.set('darkMail', e.currentTarget.checked)}
+      />
+    </div>
+  </div>
+
   <h3 class="s-label">General</h3>
   <div class="s-card">
     <div class="s-row">
