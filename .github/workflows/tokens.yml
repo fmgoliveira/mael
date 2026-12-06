@@ -7,12 +7,14 @@ on:
       - "design/**"
       - "web/src/styles/tokens.css"
       - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
+      - "android/app/src/main/res/values*/mael_colors.xml"
       - ".github/workflows/tokens.yml"
   pull_request:
     paths:
       - "design/**"
       - "web/src/styles/tokens.css"
       - "android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt"
+      - "android/app/src/main/res/values*/mael_colors.xml"
       - ".github/workflows/tokens.yml"
 
 permissions:

@@ -7,6 +7,7 @@
 // Outputs (paths relative to the repo root, which is the parent of this folder):
 //   web/src/styles/tokens.css
 //   android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt
+//   android/app/src/main/res/values/mael_colors.xml (+ values-night): window colours before Compose draws
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,8 @@ const HEADER = 'Generated from design/tokens.json — do not edit';
 export const OUTPUTS = {
   css: 'web/src/styles/tokens.css',
   kotlin: 'android/app/src/main/java/app/mael/ui/theme/MaelTokens.kt',
+  androidColors: 'android/app/src/main/res/values/mael_colors.xml',
+  androidColorsNight: 'android/app/src/main/res/values-night/mael_colors.xml',
 };
 
 /** "bg-sidebar" -> "bgSidebar", "account-1" -> "account1". */
@@ -165,10 +168,25 @@ export function renderKotlin(tokens) {
   return L.join('\n').replace(/\n+$/, '\n');
 }
 
+// ---------------------------------------------------------------- Android resources
+
+/** Colour tokens as Android colour resources (`mael_bg_sidebar`), for XML themes and the launcher. */
+export function renderAndroidColors(tokens, theme) {
+  const rows = tokens.color.tokens.map(
+    (t) => `    <color name="mael_${t.name.replace(/-/g, '_')}">#${argb(t.value[theme]).slice(2)}</color>`,
+  );
+  return ['<?xml version="1.0" encoding="utf-8"?>', `<!-- ${HEADER} -->`, '<resources>', ...rows, '</resources>', ''].join('\n');
+}
+
 // ---------------------------------------------------------------- main
 
 export function generate(tokens) {
-  return { [OUTPUTS.css]: renderCss(tokens), [OUTPUTS.kotlin]: renderKotlin(tokens) };
+  return {
+    [OUTPUTS.css]: renderCss(tokens),
+    [OUTPUTS.kotlin]: renderKotlin(tokens),
+    [OUTPUTS.androidColors]: renderAndroidColors(tokens, 'light'),
+    [OUTPUTS.androidColorsNight]: renderAndroidColors(tokens, 'dark'),
+  };
 }
 
 function main(argv) {

@@ -34,6 +34,20 @@ test('every colour has the right value per theme in CSS', () => {
   }
 });
 
+test('Android colour resources carry every colour per theme as #AARRGGBB', () => {
+  const light = out[OUTPUTS.androidColors];
+  const dark = out[OUTPUTS.androidColorsNight];
+  const argb = (hex) => {
+    const h = hex.replace('#', '').toUpperCase();
+    return h.length === 6 ? `#FF${h}` : `#${h.slice(6)}${h.slice(0, 6)}`;
+  };
+  for (const t of tokens.color.tokens) {
+    const name = `mael_${t.name.replace(/-/g, '_')}`;
+    assert.ok(light.includes(`<color name="${name}">${argb(t.value.light)}</color>`), `light ${t.name}`);
+    assert.ok(dark.includes(`<color name="${name}">${argb(t.value.dark)}</color>`), `dark ${t.name}`);
+  }
+});
+
 test('system dark mode block respects a forced light theme', () => {
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\n {2}:root:not\(\[data-theme="light"\]\)/);
 });
