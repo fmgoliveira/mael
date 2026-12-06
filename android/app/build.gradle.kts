@@ -51,6 +51,9 @@ android {
         checkDependencies = true
     }
 
+    // The web composer's bodies for fixed inputs (web/fixtures): the editor device test must match them.
+    sourceSets.getByName("androidTest").assets.directories.add("../../web/fixtures")
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
