@@ -6,9 +6,11 @@ import app.mael.data.proto.Identity
 import app.mael.data.proto.Message
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.Op
+import app.mael.data.proto.Setting
 import app.mael.data.proto.Signature
 import app.mael.data.proto.ThreadDetail
 import app.mael.data.proto.ThreadSummary
+import app.mael.data.settings.SyncedSettings
 import app.mael.data.sync.OpQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.JsonElement
 
 /** What screens read and do: cached mail with pending ops overlaid, and actions that go through the queue. */
 class MailRepository(
@@ -26,6 +29,18 @@ class MailRepository(
     val accounts: Flow<List<Account>> = cache.accounts()
     val identities: Flow<List<Identity>> = cache.identities()
     val signatures: Flow<List<Signature>> = cache.signatures()
+
+    /** Settings synced across devices. */
+    val settings: Flow<SyncedSettings> = combine(cache.settings(), cache.ops()) { rows, ops ->
+        // Overlay settings changed here that the server has not echoed yet.
+        val local = ops.mapNotNull { it.op as? Op.SetSetting }.associate { it.key to it.value }
+        SyncedSettings.from(rows.filter { it.key !in local } + local.map { (k, v) -> Setting(k, v) })
+    }.distinctUntilChanged()
+
+    /** Lower-cased addresses of the user (accounts and send-as identities). */
+    val ownAddresses: Flow<Set<String>> = combine(cache.accounts(), cache.identities()) { a, i ->
+        (a.map { it.email } + i.map { it.email }).mapTo(HashSet()) { it.lowercase() }
+    }
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
     val mailboxIndex: Flow<MailboxIndex> = cache.mailboxes().map(::MailboxIndex)
@@ -62,6 +77,11 @@ class MailRepository(
 
     /** Applies [op] at once (overlay) and queues it for the server. Returns the queue id (for undo). */
     suspend fun perform(op: Op): String = queue.enqueue(op).id
+
+    /** Changes a synced setting on every device. */
+    suspend fun setSetting(key: String, value: JsonElement) {
+        perform(Op.SetSetting(key, value))
+    }
 
     /** Undoes an op that has not been sent yet. */
     suspend fun cancel(queueId: String): Boolean = queue.cancel(queueId)

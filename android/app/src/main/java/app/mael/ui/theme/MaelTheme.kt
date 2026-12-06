@@ -50,6 +50,10 @@ data class MaelColors(
     val scrim: Color,
     /** `account-1` … `account-12`, in order. */
     val accounts: List<Color>,
+    /** `label-<hue>-bg`, hues in token order: gray, brown, orange, yellow, green, blue, purple, pink, red. */
+    val labelBg: List<Color>,
+    /** `label-<hue>-ink`, same order as [labelBg]. */
+    val labelInk: List<Color>,
 ) {
     /** Colour of an account by its position (0-based), wrapping after twelve. */
     fun account(index: Int): Color = accounts[Math.floorMod(index, accounts.size)]
@@ -66,6 +70,14 @@ private val LightColors = with(MaelColorsLight) {
             account1, account2, account3, account4, account5, account6,
             account7, account8, account9, account10, account11, account12,
         ),
+        labelBg = listOf(
+            labelGrayBg, labelBrownBg, labelOrangeBg, labelYellowBg, labelGreenBg,
+            labelBlueBg, labelPurpleBg, labelPinkBg, labelRedBg,
+        ),
+        labelInk = listOf(
+            labelGrayInk, labelBrownInk, labelOrangeInk, labelYellowInk, labelGreenInk,
+            labelBlueInk, labelPurpleInk, labelPinkInk, labelRedInk,
+        ),
     )
 }
 
@@ -79,6 +91,14 @@ private val DarkColors = with(MaelColorsDark) {
         accounts = listOf(
             account1, account2, account3, account4, account5, account6,
             account7, account8, account9, account10, account11, account12,
+        ),
+        labelBg = listOf(
+            labelGrayBg, labelBrownBg, labelOrangeBg, labelYellowBg, labelGreenBg,
+            labelBlueBg, labelPurpleBg, labelPinkBg, labelRedBg,
+        ),
+        labelInk = listOf(
+            labelGrayInk, labelBrownInk, labelOrangeInk, labelYellowInk, labelGreenInk,
+            labelBlueInk, labelPurpleInk, labelPinkInk, labelRedInk,
         ),
     )
 }

@@ -10,9 +10,11 @@ import app.mael.data.auth.AuthRepository
 import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
 import app.mael.data.db.RoomMailCache
+import app.mael.data.mail.Actions
 import app.mael.data.mail.MailRepository
 import app.mael.data.net.ApiClient
 import app.mael.data.net.normalizeServerUrl
+import app.mael.data.settings.PrefsRepository
 import app.mael.data.sync.OpQueue
 import app.mael.data.sync.SyncEngine
 import app.mael.data.sync.SyncWorker
@@ -75,6 +77,8 @@ class AppContainer(private val app: Application) {
     }
 
     val mail: MailRepository by lazy { MailRepository(cache, api, queue) }
+    val actions: Actions by lazy { Actions(mail) }
+    val prefs: PrefsRepository by lazy { PrefsRepository(app) }
 
     @Volatile private var foreground = false
 

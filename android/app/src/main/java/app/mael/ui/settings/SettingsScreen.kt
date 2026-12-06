@@ -51,6 +51,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(MaelSpacing.space4),
             verticalArrangement = Arrangement.spacedBy(MaelSpacing.space4),
         ) {
+            ListSettings(container)
             SettingsGroup(title = "Account") {
                 SettingsRow(label = "Signed in as", hint = session?.email ?: "")
                 SettingsRow(label = "Server", hint = session?.serverUrl ?: "")

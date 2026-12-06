@@ -1,0 +1,94 @@
+package app.mael.data.mail
+
+import app.mael.data.proto.Category
+import app.mael.data.proto.MailboxRole
+import app.mael.data.proto.Op
+import app.mael.data.proto.ThreadSummary
+import kotlinx.coroutines.flow.first
+
+/** A done action the user can take back from the toast. */
+data class Undoable(val message: String, val queueId: String, val inverse: List<Op>)
+
+/**
+ * Thread actions with their undo. Port of web/src/lib/actions/index.ts: undo withdraws the op if
+ * it has not left yet, otherwise sends the inverse (restoring exact labels where needed).
+ */
+class Actions(private val repo: MailRepository) {
+    private fun plural(n: Int, one: String, many: String) = if (n == 1) one else many.replace("{n}", n.toString())
+
+    suspend fun done(ts: List<ThreadSummary>): Undoable? {
+        if (ts.isEmpty()) return null
+        val ids = ts.map { it.id }
+        return Undoable(
+            plural(ts.size, "Marked as done", "{n} conversations marked as done"),
+            repo.perform(Op.Archive(ids)),
+            listOf(Op.Undone(ids)),
+        )
+    }
+
+    suspend fun notDone(ts: List<ThreadSummary>): Undoable? {
+        if (ts.isEmpty()) return null
+        val ids = ts.map { it.id }
+        return Undoable(
+            plural(ts.size, "Moved back to the inbox", "{n} conversations moved back"),
+            repo.perform(Op.Undone(ids)),
+            listOf(Op.Archive(ids)),
+        )
+    }
+
+    /** Pins unless every thread is already pinned. No toast: the row visibly moves. */
+    suspend fun pin(ts: List<ThreadSummary>, pinned: Boolean = !ts.all { it.pinned }) {
+        if (ts.isNotEmpty()) repo.perform(Op.Pin(ts.map { it.id }, pinned))
+    }
+
+    /** Marks read when any is unread, else unread. */
+    suspend fun markRead(ts: List<ThreadSummary>, read: Boolean = ts.any { it.unread }) {
+        if (ts.isNotEmpty()) repo.perform(Op.MarkRead(ts.map { it.id }, read))
+    }
+
+    suspend fun trash(ts: List<ThreadSummary>): Undoable? {
+        if (ts.isEmpty()) return null
+        val mb = repo.mailboxIndex.first()
+        val inverse = ts.flatMap { t ->
+            val trashId = mb.find(t.accountId, MailboxRole.Trash)
+            listOfNotNull(
+                Op.Label(listOf(t.id), add = t.labels, remove = listOfNotNull(trashId)),
+                if (t.pinned) Op.Pin(listOf(t.id), true) else null,
+            )
+        }
+        return Undoable(
+            plural(ts.size, "Moved to Trash", "{n} conversations moved to Trash"),
+            repo.perform(Op.Trash(ts.map { it.id })),
+            inverse,
+        )
+    }
+
+    suspend fun snooze(ts: List<ThreadSummary>, until: Long, label: String): Undoable? {
+        if (ts.isEmpty()) return null
+        val ids = ts.map { it.id }
+        return Undoable(
+            plural(ts.size, "Snoozed until $label", "{n} conversations snoozed until $label"),
+            repo.perform(Op.Snooze(ids, until)),
+            listOf(Op.Unsnooze(ids)),
+        )
+    }
+
+    suspend fun setCategory(ts: List<ThreadSummary>, category: Category): Undoable? {
+        val moving = ts.filter { it.category != category }
+        if (moving.isEmpty()) return null
+        val inverse = moving.groupBy { it.category }.map { (prev, list) ->
+            Op.SetCategory(list.map { it.id }, prev, applyToSender = true)
+        }
+        return Undoable(
+            "Moved to ${category.name}",
+            repo.perform(Op.SetCategory(moving.map { it.id }, category, applyToSender = true)),
+            inverse,
+        )
+    }
+
+    /** Takes an action back. */
+    suspend fun undo(u: Undoable) {
+        if (repo.cancel(u.queueId)) return
+        u.inverse.forEach { repo.perform(it) }
+    }
+}
