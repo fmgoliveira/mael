@@ -63,6 +63,10 @@ export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolea
       return mb.hasRole(t, 'sent');
     case 'done':
       return mb.hasRole(t, 'archive');
+    case 'spam':
+      return mb.hasRole(t, 'spam');
+    case 'trash':
+      return mb.hasRole(t, 'trash');
     case 'category':
       return t.category === arg && mb.hasRole(t, 'inbox');
     default:
@@ -86,6 +90,10 @@ export function viewTitle(view: ViewId, accounts: Account[], mailboxes: MailboxI
       return 'Sent';
     case 'done':
       return 'Done';
+    case 'spam':
+      return 'Spam';
+    case 'trash':
+      return 'Trash';
     case 'account':
       return accounts.find((a) => a.id === arg)?.name ?? 'Account';
     case 'mailbox':

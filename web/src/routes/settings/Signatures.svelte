@@ -3,9 +3,48 @@
   import { library, newId } from '../../lib/library/library.svelte';
   import { settings } from '../../lib/settings.svelte';
   import type { Signature } from '../../lib/proto/Signature';
+  import type { Identity } from '../../lib/proto/Identity';
+  import { api, ApiException } from '../../lib/api';
+  import { onMount } from 'svelte';
 
   let editing = $state<Signature | null>(null);
   let error = $state('');
+  let identities = $state<Identity[]>([]);
+  /** The signature whose "default for" panel is open. */
+  let defaultsOf = $state<string | null>(null);
+
+  async function loadIdentities() {
+    try {
+      identities = await api.get<Identity[]>('/identities');
+    } catch {
+      /* the list works without it */
+    }
+  }
+  onMount(loadIdentities);
+
+  const usedBy = (s: Signature) =>
+    identities.filter((i) => i.signature_new === s.id || i.signature_reply === s.id).length;
+
+  /** Makes `s` the default of an address for new mail or for replies, or clears it. */
+  async function toggleDefault(
+    i: Identity,
+    kind: 'signature_new' | 'signature_reply',
+    s: Signature,
+  ) {
+    try {
+      await api.patch(`/identities/${encodeURIComponent(i.id)}`, {
+        name: null,
+        is_default: null,
+        signature_new: null,
+        signature_reply: null,
+        [kind]: i[kind] === s.id ? '' : s.id,
+      });
+      await loadIdentities();
+      error = '';
+    } catch (e) {
+      error = e instanceof ApiException ? e.message : 'Could not save the default.';
+    }
+  }
 
   const blank = (): Signature => ({ id: newId(), name: '', html: '' });
 
@@ -68,9 +107,47 @@
       {#each library.signatures as s (s.id)}
         <li class="s-row">
           <span class="grow">{s.name}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={defaultsOf === s.id}
+            onclick={() => (defaultsOf = defaultsOf === s.id ? null : s.id)}
+          >
+            Default for{usedBy(s) ? ` (${usedBy(s)})` : ''}
+          </Button>
           <Button size="sm" variant="ghost" onclick={() => (editing = { ...s })}>Edit</Button>
           <Button size="sm" variant="danger" onclick={() => remove(s)}>Delete</Button>
         </li>
+        {#if defaultsOf === s.id}
+          <li class="s-row defaults">
+            <table>
+              <thead><tr><th>Address</th><th>New mail</th><th>Replies</th></tr></thead>
+              <tbody>
+                {#each identities as i (i.id)}
+                  <tr>
+                    <td>{i.name ? `${i.name} ` : ''}&lt;{i.email}&gt;</td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label="{s.name} for new mail from {i.email}"
+                        checked={i.signature_new === s.id}
+                        onchange={() => toggleDefault(i, 'signature_new', s)}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label="{s.name} for replies from {i.email}"
+                        checked={i.signature_reply === s.id}
+                        onchange={() => toggleDefault(i, 'signature_reply', s)}
+                      />
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </li>
+        {/if}
       {:else}
         <li class="s-row"><span class="empty">No signatures yet.</span></li>
       {/each}
@@ -104,6 +181,29 @@
 </section>
 
 <style>
+  .defaults {
+    display: block;
+    background: var(--bg-inset);
+  }
+  .defaults table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .defaults th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--ink-subtle);
+    padding: var(--space-1) var(--space-2);
+  }
+  .defaults th:not(:first-child),
+  .defaults td:not(:first-child) {
+    width: 90px;
+    text-align: center;
+  }
+  .defaults td {
+    padding: var(--space-1) var(--space-2);
+  }
   .form {
     display: flex;
     flex-direction: column;

@@ -229,6 +229,7 @@ async fn denied_consent_missing_refresh_token_and_wrong_account_are_reported() {
                 status: mael_proto::AccountStatus::AuthError,
                 status_detail: Some("revoked".into()),
                 created_at: 1,
+                position: 0,
             },
         )
         .await
@@ -276,6 +277,7 @@ async fn reconnecting_clears_auth_error() {
                 status: mael_proto::AccountStatus::AuthError,
                 status_detail: Some("revoked".into()),
                 created_at: 1,
+                position: 0,
             },
         )
         .await

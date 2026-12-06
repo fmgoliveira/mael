@@ -18,6 +18,7 @@ const acct = (over: Partial<Account> = {}): Account =>
     color: 1,
     status: 'ok',
     status_detail: null,
+    position: 0,
     ...over,
   }) as Account;
 

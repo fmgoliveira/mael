@@ -287,6 +287,11 @@ impl Client {
             .map_err(|e| ProviderError::Protocol(format!("unreadable response: {e}")))
     }
 
+    /// The Graph root (`…/v1.0`), for resources outside the mailbox (`/users/…`).
+    pub fn root(&self) -> &str {
+        self.ep.api.strip_suffix("/me").unwrap_or(&self.ep.api)
+    }
+
     fn resolve(&self, path_or_url: &str) -> String {
         if path_or_url.starts_with("http://") || path_or_url.starts_with("https://") {
             path_or_url.to_owned()

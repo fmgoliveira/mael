@@ -34,4 +34,8 @@ status: AccountStatus,
 /**
  * Why the account is not `ok` (the last provider error, never mail content).
  */
-status_detail: string | null, };
+status_detail: string | null, 
+/**
+ * Place in the person's own ordering (0 first).
+ */
+position: number, };

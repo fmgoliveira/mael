@@ -301,6 +301,16 @@ class MailState {
     this.commit();
   }
 
+  /** Shows a new account order at once (positions follow the list). */
+  applyOrder(ids: string[]): void {
+    ids.forEach((id, position) => {
+      const a = this.accountMap.get(id as AccountId);
+      if (a) this.accountMap.set(a.id, { ...a, position });
+    });
+    this.dirty.meta = true;
+    this.commit();
+  }
+
   /** Hides a removed account at once together with everything that belonged to it. */
   dropAccount(id: string): void {
     this.accountMap.delete(id);
@@ -357,7 +367,7 @@ class MailState {
     this.commitTimer = null;
     if (force || this.dirty.meta) {
       this.accounts = [...this.accountMap.values()].sort(
-        (a, b) => a.color - b.color || (a.name < b.name ? -1 : 1),
+        (a, b) => a.position - b.position || (a.name < b.name ? -1 : 1),
       );
       this.identities = [...this.identityMap.values()];
       this.mailboxes = [...this.mailboxMap.values()];

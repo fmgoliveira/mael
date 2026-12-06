@@ -34,6 +34,16 @@ pub struct Account {
     pub status: AccountStatus,
     /// Why the account is not `ok` (the last provider error, never mail content).
     pub status_detail: Option<String>,
+    /// Place in the person's own ordering (0 first).
+    pub position: u32,
+}
+
+/// `PUT /accounts/order`: the accounts in the order the person wants them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReorderAccountsRequest {
+    /// Account ids, first to last. Accounts left out go after these.
+    pub ids: Vec<AccountId>,
 }
 
 /// Sync health of an account, reported by the server's sync supervisor.

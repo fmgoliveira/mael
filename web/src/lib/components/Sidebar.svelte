@@ -60,6 +60,8 @@
     { view: 'drafts', label: 'Drafts', icon: 'file', count: mail.drafts.length },
     { view: 'sent', label: 'Sent', icon: 'send' },
     { view: 'done', label: 'Done', icon: 'check-circle' },
+    { view: 'spam', label: 'Spam', icon: 'alert' },
+    { view: 'trash', label: 'Trash', icon: 'trash' },
   ]);
 
   let expanded = $state<Record<string, boolean>>({});

@@ -11,6 +11,7 @@ export const account = (id = 'a1', color = 1): Account => ({
   provider: 'imap',
   color,
   status_detail: null,
+  position: 0,
   status: 'ok',
 });
 

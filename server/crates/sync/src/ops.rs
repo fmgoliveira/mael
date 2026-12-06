@@ -6,11 +6,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use mael_core::crypto::MasterKey;
 use mael_mime::{build, extract_data_images, OutAttachment, OutgoingMessage};
 use mael_proto::{
     Address, Category, Draft, MailboxRole, MessageFlags, Op, OpEnvelope, OpOutcome, OpResult,
+    Provider,
 };
 use mael_store::accounts::{get_account, get_identity, list_identities, AccountRecord};
 use mael_store::blobs::BlobStore;
@@ -1164,6 +1166,99 @@ impl OpsEngine {
             }
         }
         Ok(report)
+    }
+
+    /// A sender's picture from the providers' address books (Gmail and Outlook accounts, in turn).
+    /// Answers, including "none", are cached: pictures for a week, misses for a day.
+    pub async fn avatar(
+        &self,
+        user_id: &str,
+        email: &str,
+    ) -> Result<Option<crate::adapter::RemotePhoto>, String> {
+        use mael_store::avatars::{self, Cached};
+        const HIT_TTL: i64 = 7 * 24 * 3600 * 1000;
+        const MISS_TTL: i64 = 24 * 3600 * 1000;
+        let email = email.trim().to_lowercase();
+        let now = now_ms();
+        {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            match avatars::get(&mut conn, user_id, &email, now - HIT_TTL)
+                .await
+                .map_err(db)?
+            {
+                Some(Cached::Photo {
+                    content_type,
+                    bytes,
+                }) => {
+                    return Ok(crate::adapter::RemotePhoto::sniff(bytes)
+                        .filter(|p| p.content_type == content_type))
+                }
+                // A miss is believed for a day only.
+                Some(Cached::None)
+                    if avatars::get(&mut conn, user_id, &email, now - MISS_TTL)
+                        .await
+                        .map_err(db)?
+                        .is_some() =>
+                {
+                    return Ok(None)
+                }
+                Some(Cached::None) => {}
+                None => {}
+            }
+        }
+        let accounts = {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            mael_store::accounts::list_accounts(&mut conn, user_id)
+                .await
+                .map_err(db)?
+        };
+        let mut found = None;
+        let mut asked = 0;
+        let mut errors = 0;
+        for account in accounts {
+            if !matches!(account.provider, Provider::Gmail | Provider::Graph) {
+                continue;
+            }
+            asked += 1;
+            let secrets = match load_account_secrets(&self.store, &self.key, &account.id).await {
+                Ok(s) => s,
+                Err(_) => {
+                    errors += 1;
+                    continue;
+                }
+            };
+            let Ok(mut adapter) = self.factory.create(&account, &secrets).await else {
+                errors += 1;
+                continue;
+            };
+            let got = tokio::time::timeout(Duration::from_secs(10), async {
+                adapter.connect().await?;
+                adapter.photo(&email).await
+            })
+            .await;
+            match got {
+                Ok(Ok(Some(p))) => {
+                    found = Some(p);
+                    break;
+                }
+                Ok(Ok(None)) => {}
+                _ => errors += 1,
+            }
+        }
+        // A provider that failed may know the answer: do not cache "none" for a failure.
+        if found.is_some() || (asked > 0 && errors == 0) || asked == 0 {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            avatars::put(
+                &mut conn,
+                user_id,
+                &email,
+                found.as_ref().map(|p| (p.content_type, p.bytes.as_slice())),
+                now,
+            )
+            .await
+            .map_err(db)?;
+        }
+        Ok(found)
     }
 
     async fn search_account(

@@ -249,6 +249,43 @@ pub struct RemoteContact {
     pub name: Option<String>,
 }
 
+/// A contact's picture as the provider holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePhoto {
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub content_type: &'static str,
+    /// The image bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// Largest picture kept.
+pub const MAX_PHOTO_BYTES: usize = 512 * 1024;
+
+impl RemotePhoto {
+    /// Accepts bytes only if they really are a small PNG, JPEG, GIF or WebP (the provider's
+    /// `Content-Type` is not trusted).
+    pub fn sniff(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > MAX_PHOTO_BYTES {
+            return None;
+        }
+        let content_type = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "image/jpeg"
+        } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+            "image/png"
+        } else if bytes.starts_with(b"GIF8") {
+            "image/gif"
+        } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            "image/webp"
+        } else {
+            return None;
+        };
+        Some(Self {
+            content_type,
+            bytes,
+        })
+    }
+}
+
 /// What to look for when the provider's own index is searched. Only the positive conditions of
 /// the user's query: the provider is asked for candidates, and the server's own search decides
 /// what finally matches (negation, exact phrases, flags the provider cannot express).
@@ -358,10 +395,33 @@ pub trait ProviderAdapter: Send {
         Ok(Vec::new())
     }
 
+    /// The picture the provider has for an address (address book, then the organisation's
+    /// directory). `None` when it has none or this provider has no pictures.
+    async fn photo(&mut self, _email: &str) -> ProviderResult<Option<RemotePhoto>> {
+        Ok(None)
+    }
+
     /// Waits up to `timeout` for the provider to signal changes. Returns true if something may
     /// have changed. The default just sleeps, so the caller polls.
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {
         tokio::time::sleep(timeout).await;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod photo_tests {
+    use super::*;
+
+    #[test]
+    fn only_real_small_images_are_kept() {
+        assert_eq!(
+            RemotePhoto::sniff(vec![0xFF, 0xD8, 0xFF, 0xE0, 1]).map(|p| p.content_type),
+            Some("image/jpeg")
+        );
+        assert!(RemotePhoto::sniff(b"<svg onload=alert(1)>".to_vec()).is_none());
+        assert!(RemotePhoto::sniff(vec![0x89, b'P', b'N', b'G', 0, 0, 0]).is_some());
+        assert!(RemotePhoto::sniff(vec![0xFF; MAX_PHOTO_BYTES + 1]).is_none());
+        assert!(RemotePhoto::sniff(Vec::new()).is_none());
     }
 }

@@ -292,6 +292,7 @@ async fn finish(
                 status: AccountStatus::Syncing,
                 status_detail: None,
                 created_at: now_ms(),
+                position: 0,
             };
             upsert_account(&mut tx, &rec).await.map_err(internal)?;
             upsert_identity(

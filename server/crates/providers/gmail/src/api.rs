@@ -1,5 +1,6 @@
 //! Thin Gmail REST client: auth header, rate budget, retries and error mapping.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mael_core::oauth::{OAuthError, TokenSource};
@@ -33,7 +34,7 @@ impl Endpoints {
 /// Retry and rate knobs; tests use fast ones.
 #[derive(Debug, Clone, Copy)]
 pub struct Tuning {
-    /// Quota units per second the client spends at most (Google allows 250 per user).
+    /// Quota units per second the client spends at most (Google allows about 250 per user; the budget is shared by everything that talks to one account, with headroom).
     pub units_per_second: f64,
     /// First retry delay; doubles per attempt.
     pub backoff: Duration,
@@ -44,7 +45,7 @@ pub struct Tuning {
 impl Default for Tuning {
     fn default() -> Self {
         Self {
-            units_per_second: 150.0,
+            units_per_second: 80.0,
             backoff: Duration::from_secs(1),
             retries: 5,
         }
@@ -62,9 +63,24 @@ pub enum Cost {
     Send = 100,
 }
 
-struct Bucket {
+pub(crate) struct Bucket {
     tokens: f64,
     last: Instant,
+}
+
+/// The rate budget of one Google account, shared by every client opened for it (sync, send,
+/// search, pictures), because Google counts per user, not per connection.
+#[derive(Clone)]
+pub struct Budget(Arc<Mutex<Bucket>>);
+
+impl Budget {
+    /// A full budget.
+    pub fn new(tuning: Tuning) -> Self {
+        Self(Arc::new(Mutex::new(Bucket {
+            tokens: tuning.units_per_second,
+            last: Instant::now(),
+        })))
+    }
 }
 
 /// Authenticated access to one mailbox.
@@ -73,7 +89,7 @@ pub struct Client {
     tokens: TokenSource,
     pub(crate) ep: Endpoints,
     tuning: Tuning,
-    bucket: Mutex<Bucket>,
+    bucket: Arc<Mutex<Bucket>>,
 }
 
 /// A Gmail error body: `{"error": {"code": 404, "message": "...", "errors": [{"reason": "..."}]}}`.
@@ -102,15 +118,17 @@ fn auth_err(e: OAuthError) -> ProviderError {
 impl Client {
     /// Creates a client.
     pub fn new(tokens: TokenSource, ep: Endpoints, tuning: Tuning) -> Self {
+        Self::with_budget(tokens, ep, tuning, Budget::new(tuning))
+    }
+
+    /// Creates a client that spends from a budget shared with other clients of the same account.
+    pub fn with_budget(tokens: TokenSource, ep: Endpoints, tuning: Tuning, budget: Budget) -> Self {
         Self {
             http: tokens.http().clone(),
             tokens,
             ep,
             tuning,
-            bucket: Mutex::new(Bucket {
-                tokens: tuning.units_per_second,
-                last: Instant::now(),
-            }),
+            bucket: budget.0,
         }
     }
 
@@ -255,6 +273,31 @@ impl Client {
         res.json()
             .await
             .map_err(|e| ProviderError::Protocol(format!("unreadable response: {e}")))
+    }
+
+    /// Fetches a profile picture from Google's image hosts, without credentials. Any other host is refused.
+    pub async fn fetch_photo(&self, url: &str) -> ProviderResult<Vec<u8>> {
+        let parsed = reqwest::Url::parse(url)
+            .map_err(|_| ProviderError::Protocol("bad photo url".into()))?;
+        let host = parsed.host_str().unwrap_or_default();
+        let ok = parsed.scheme() == "https"
+            && (host.ends_with(".googleusercontent.com") || host.ends_with(".ggpht.com"));
+        if !ok {
+            return Err(ProviderError::Rejected("photo host not allowed".into()));
+        }
+        let res = self
+            .http
+            .get(parsed)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Offline(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(ProviderError::NotFound("no photo".into()));
+        }
+        res.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| ProviderError::Offline(e.to_string()))
     }
 
     /// `POST` with a JSON body, returning JSON (`{}` for empty answers).

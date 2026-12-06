@@ -96,6 +96,7 @@ async fn a_reply_threads_in_the_recipients_mailbox() {
         status: AccountStatus::Syncing,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     upsert_account(&mut store.pool().acquire().await.unwrap(), &account)
         .await

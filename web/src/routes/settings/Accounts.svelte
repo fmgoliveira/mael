@@ -2,6 +2,7 @@
   import { api, ApiException } from '../../lib/api';
   import { statusText } from '../../lib/accounts/presets';
   import Button from '../../lib/components/Button.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
   import type { Account } from '../../lib/proto/Account';
   import { mail } from '../../lib/sync/mail.svelte';
   import { toasts } from '../../lib/toast.svelte';
@@ -45,6 +46,25 @@
     }
   }
 
+  /** Moves an account one place up or down; the server keeps the order for every device. */
+  async function move(a: Account, by: -1 | 1) {
+    const ids = mail.accounts.map((x) => x.id);
+    const i = ids.indexOf(a.id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    const before = mail.accounts;
+    mail.applyOrder(ids);
+    try {
+      const saved = await api.put<Account[]>('/accounts/order', { ids });
+      for (const acc of saved) mail.applyAccount(acc);
+      error = '';
+    } catch (e) {
+      for (const acc of before) mail.applyAccount(acc);
+      error = e instanceof ApiException ? e.message : 'Could not save the order.';
+    }
+  }
+
   function rename(a: Account, e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const v = input.value.trim();
@@ -84,9 +104,27 @@
 
   {#if mail.accounts.length}
     <ul class="s-card">
-      {#each mail.accounts as a (a.id)}
+      {#each mail.accounts as a, i (a.id)}
         {@const st = statusText(a.status)}
         <li class="s-row">
+          <span class="order">
+            <button
+              type="button"
+              aria-label="Move {a.name} up"
+              disabled={i === 0}
+              onclick={() => move(a, -1)}
+            >
+              <Icon name="chevron-up" size={14} />
+            </button>
+            <button
+              type="button"
+              aria-label="Move {a.name} down"
+              disabled={i === mail.accounts.length - 1}
+              onclick={() => move(a, 1)}
+            >
+              <Icon name="chevron-down" size={14} />
+            </button>
+          </span>
           <span class="dot" style:background="var(--account-{a.color})" aria-hidden="true"></span>
           <div class="meta">
             <input
@@ -151,6 +189,34 @@
 </section>
 
 <style>
+  .order {
+    display: inline-flex;
+    flex-direction: column;
+    flex: none;
+  }
+  .order button {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--ink-subtle);
+    cursor: pointer;
+  }
+  .order button:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--ink);
+  }
+  .order button:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .order button:focus-visible {
+    outline: 2px solid var(--accent);
+  }
   header {
     display: flex;
     align-items: flex-start;

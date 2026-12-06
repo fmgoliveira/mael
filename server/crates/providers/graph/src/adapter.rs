@@ -652,6 +652,71 @@ impl ProviderAdapter for GraphAdapter {
         Ok(out)
     }
 
+    async fn photo(&mut self, email: &str) -> ProviderResult<Option<RemotePhoto>> {
+        #[derive(Deserialize)]
+        struct Id {
+            id: String,
+        }
+        #[derive(Deserialize)]
+        struct List {
+            #[serde(default)]
+            value: Vec<Id>,
+        }
+        // Not having the permission or the picture is "no picture", never an error.
+        fn quiet(r: ProviderResult<Vec<u8>>) -> ProviderResult<Option<RemotePhoto>> {
+            match r {
+                Ok(b) => Ok(RemotePhoto::sniff(b)),
+                Err(
+                    ProviderError::Auth(_)
+                    | ProviderError::Rejected(_)
+                    | ProviderError::NotFound(_),
+                ) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+        let filter = format!(
+            "emailAddresses/any(a:a/address eq '{}')",
+            email.replace('\'', "''")
+        );
+        let found: Option<List> = match self
+            .client
+            .get(
+                "/contacts",
+                &[
+                    ("$filter", filter),
+                    ("$select", "id".into()),
+                    ("$top", "1".into()),
+                ],
+                &[],
+            )
+            .await
+        {
+            Ok(l) => Some(l),
+            Err(ProviderError::Auth(_) | ProviderError::Rejected(_)) => None,
+            Err(e) => return Err(e),
+        };
+        if let Some(c) = found.and_then(|l| l.value.into_iter().next()) {
+            let got = quiet(
+                self.client
+                    .get_bytes(&format!("/contacts/{}/photo/$value", enc(&c.id)))
+                    .await,
+            )?;
+            if got.is_some() {
+                return Ok(got);
+            }
+        }
+        // People in the same organisation have a directory picture.
+        quiet(
+            self.client
+                .get_bytes(&format!(
+                    "{}/users/{}/photo/$value",
+                    self.client.root(),
+                    enc(email)
+                ))
+                .await,
+        )
+    }
+
     async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
         #[derive(Deserialize)]
         struct Person {

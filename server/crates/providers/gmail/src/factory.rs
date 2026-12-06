@@ -14,7 +14,7 @@ use mael_sync::adapter::{ProviderAdapter, ProviderError};
 use mael_sync::supervisor::AdapterFactory;
 
 use crate::adapter::GmailAdapter;
-use crate::api::{Client, Endpoints, Tuning};
+use crate::api::{Budget, Client, Endpoints, Tuning};
 
 /// [`AdapterFactory`] for Gmail accounts.
 pub struct GmailFactory {
@@ -30,6 +30,8 @@ pub struct GmailFactory {
     pub tuning: Tuning,
     /// Access tokens kept between calls.
     pub tokens: TokenCache,
+    /// Rate budget per account, shared by every adapter opened for it.
+    budgets: std::sync::Mutex<HashMap<String, Budget>>,
 }
 
 impl GmailFactory {
@@ -42,6 +44,7 @@ impl GmailFactory {
             endpoints: Endpoints::production(),
             tuning: Tuning::default(),
             tokens: TokenCache::default(),
+            budgets: Default::default(),
         }
     }
 }
@@ -79,7 +82,14 @@ impl AdapterFactory for GmailFactory {
                     }),
                 )
             });
-        let client = Client::new(tokens, self.endpoints.clone(), self.tuning);
+        let budget = self
+            .budgets
+            .lock()
+            .expect("budget map")
+            .entry(account.id.clone())
+            .or_insert_with(|| Budget::new(self.tuning))
+            .clone();
+        let client = Client::with_budget(tokens, self.endpoints.clone(), self.tuning, budget);
         Ok(Box::new(GmailAdapter::new(client)))
     }
 }

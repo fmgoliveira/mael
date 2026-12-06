@@ -795,6 +795,71 @@ impl ProviderAdapter for GmailAdapter {
             .collect())
     }
 
+    async fn photo(&mut self, email: &str) -> ProviderResult<Option<RemotePhoto>> {
+        #[derive(Deserialize)]
+        struct Photo {
+            url: Option<String>,
+            #[serde(default)]
+            default: bool,
+        }
+        #[derive(Deserialize)]
+        struct Email {
+            value: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Person {
+            #[serde(default)]
+            photos: Vec<Photo>,
+            #[serde(rename = "emailAddresses", default)]
+            emails: Vec<Email>,
+        }
+        #[derive(Deserialize)]
+        struct Hit {
+            person: Person,
+        }
+        #[derive(Deserialize)]
+        struct Res {
+            #[serde(default)]
+            results: Vec<Hit>,
+        }
+        let q = [
+            ("query", email.to_owned()),
+            ("readMask", "photos,emailAddresses".into()),
+            ("pageSize", "10".into()),
+        ];
+        let res: Res = match self
+            .client
+            .get("people:/people:searchContacts", &q, Cost::Light)
+            .await
+        {
+            Ok(r) => r,
+            // No contacts permission, or nothing found: no picture.
+            Err(
+                ProviderError::Auth(_) | ProviderError::Rejected(_) | ProviderError::NotFound(_),
+            ) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let url = res
+            .results
+            .into_iter()
+            .filter(|h| {
+                h.person.emails.iter().any(|e| {
+                    e.value
+                        .as_deref()
+                        .is_some_and(|v| v.eq_ignore_ascii_case(email))
+                })
+            })
+            .flat_map(|h| h.person.photos)
+            .find(|p| !p.default)
+            .and_then(|p| p.url);
+        let Some(url) = url else { return Ok(None) };
+        match self.client.fetch_photo(&url).await {
+            Ok(bytes) => Ok(RemotePhoto::sniff(bytes)),
+            Err(ProviderError::NotFound(_) | ProviderError::Rejected(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn contacts(&mut self) -> ProviderResult<Vec<RemoteContact>> {
         #[derive(Deserialize)]
         struct Person {

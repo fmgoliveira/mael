@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, inlineImageUrls, readerCsp, renderHtml, renderText } from './render';
+import {
+  escapeHtml,
+  inlineImageUrls,
+  LIGHT_READER,
+  readerCsp,
+  renderHtml,
+  renderText,
+} from './render';
 
 const origin = 'https://mail.example.com';
 const html = (s: string, allow = false) => renderHtml(s, { allowImages: allow, origin });
@@ -68,6 +75,41 @@ describe('renderHtml', () => {
 
   it('does not fold when the quote is the whole message', () => {
     expect(html('<blockquote>Forwarded text</blockquote>').hasQuote).toBe(false);
+  });
+});
+
+describe('plain mail', () => {
+  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eee', dark: true };
+  it('unstyled html is drawn in the app colours, not on white', () => {
+    const r = renderHtml('<div>Olá<br>tudo bem?</div>', {
+      allowImages: false,
+      origin,
+      theme: dark,
+    });
+    expect(r.native).toBe(true);
+    expect(r.srcdoc).toContain('background: transparent');
+    expect(r.srcdoc).toContain('color-scheme: dark');
+  });
+  it('styled mail keeps its white card', () => {
+    for (const h of [
+      '<table><tr><td>x</td></tr></table>',
+      '<p style="color:#123456">x</p>',
+      '<div><img src="data:image/png;base64,AAAA"></div>',
+      '<div style="background:#eee">x</div>',
+    ])
+      expect(renderHtml(h, { allowImages: false, origin, theme: dark }).native).toBe(false);
+  });
+  it('folds a quoted plain-text reply and keeps the attribution visible', () => {
+    const r = renderText('Thanks!\n\nOn Mon, Nov 30, Ada <a@x.pt> wrote:\n> Hi\n> there\n', {
+      origin,
+    });
+    expect(r.hasQuote).toBe(true);
+    expect(r.srcdoc).toContain('wrote:');
+    expect(r.srcdoc.indexOf('wrote:')).toBeLessThan(r.srcdoc.indexOf('<details'));
+    expect(r.srcdoc).toContain('Hi\nthere');
+  });
+  it('does not fold when the whole body is a quote', () => {
+    expect(renderText('> only quoted', { origin }).hasQuote).toBe(false);
   });
 });
 

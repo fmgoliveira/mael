@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { MessageBody } from '../proto/MessageBody';
   import { loadInline } from '../mail/bodies';
-  import { inlineImageUrls, renderHtml, renderText } from '../mail/render';
+  import { inlineImageUrls, readerTheme, renderHtml, renderText } from '../mail/render';
+  import { theme } from '../theme.svelte';
 
   let {
     body,
@@ -31,9 +32,11 @@
   const rendered = $derived.by(() => {
     if (!inline) return null;
     const origin = location.origin;
+    void theme.mode; // re-render when the person switches theme
+    const colours = readerTheme();
     return body.html
-      ? renderHtml(body.html, { allowImages, origin, inlineImages: inline })
-      : renderText(body.text ?? '', { origin });
+      ? renderHtml(body.html, { allowImages, origin, inlineImages: inline, theme: colours })
+      : renderText(body.text ?? '', { origin, theme: colours });
   });
 
   $effect(() => {
@@ -65,6 +68,7 @@
     referrerpolicy="no-referrer"
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
+    class:native={rendered.native}
     onload={attach}
   ></iframe>
 {:else}
@@ -79,6 +83,10 @@
     background: #fff;
     border-radius: var(--radius-sm);
     color-scheme: light;
+  }
+  iframe.native {
+    background: transparent;
+    color-scheme: normal;
   }
   .loading {
     border-radius: var(--radius-sm);

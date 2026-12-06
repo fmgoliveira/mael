@@ -46,6 +46,7 @@ async fn seed(app: &TestApp, user: &str) {
             status: AccountStatus::Ok,
             status_detail: None,
             created_at: 1,
+            position: 0,
         },
     )
     .await

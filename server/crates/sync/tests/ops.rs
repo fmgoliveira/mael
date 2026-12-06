@@ -68,6 +68,7 @@ async fn env_with(extra_folders: bool) -> Env {
         status: AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     let mut conn = store.pool().acquire().await.unwrap();
     upsert_account(&mut conn, &account).await.unwrap();

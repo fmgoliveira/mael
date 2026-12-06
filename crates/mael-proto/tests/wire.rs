@@ -317,6 +317,7 @@ fn core_types_round_trip() {
         color: 2,
         status: AccountStatus::AuthError,
         status_detail: Some("token revoked".into()),
+        position: 0,
     });
     round_trip(&Identity {
         id: IdentityId::new("i1"),

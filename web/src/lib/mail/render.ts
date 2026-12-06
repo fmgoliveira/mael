@@ -13,6 +13,8 @@ export interface RenderOptions {
   origin: string;
   /** Replaces inline `cid:` image URLs (already rewritten to the server's inline route) with data: URLs. */
   inlineImages?: ReadonlyMap<string, string>;
+  /** The app's colours, used for plain mail. Default: light. */
+  theme?: ReaderTheme;
 }
 
 export interface Rendered {
@@ -21,6 +23,8 @@ export interface Rendered {
   blockedImages: number;
   /** Whether a trailing quote was folded behind "•••". */
   hasQuote: boolean;
+  /** Drawn on the app's background in the app's colours (plain mail) instead of a white card. */
+  native: boolean;
 }
 
 import { LIGHT } from './lightTokens';
@@ -78,24 +82,75 @@ function foldQuote(doc: Document): boolean {
   return false;
 }
 
-const BASE_CSS = `
-  :root { color-scheme: light; }
-  html, body { margin: 0; padding: 0; background: ${LIGHT.bg}; }
+/** Colours the reader uses: the app's own in "native" mode, the light tokens otherwise. */
+export interface ReaderTheme {
+  bg: string;
+  bgInset: string;
+  accentSoft: string;
+  accentInk: string;
+  ink: string;
+  inkMuted: string;
+  lineStrong: string;
+  dark: boolean;
+}
+
+export const LIGHT_READER: ReaderTheme = { ...LIGHT, dark: false };
+
+/** Reads the current app theme from the page's CSS variables (falls back to light). */
+export function readerTheme(): ReaderTheme {
+  if (typeof document === 'undefined') return LIGHT_READER;
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => cs.getPropertyValue(`--${name}`).trim() || fallback;
+  const bg = v('bg', LIGHT.bg);
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(bg);
+  const luma = m
+    ? 0.299 * parseInt(m[1]!, 16) + 0.587 * parseInt(m[2]!, 16) + 0.114 * parseInt(m[3]!, 16)
+    : 255;
+  return {
+    bg,
+    bgInset: v('bg-inset', LIGHT.bgInset),
+    accentSoft: v('accent-soft', LIGHT.accentSoft),
+    accentInk: v('accent-ink', LIGHT.accentInk),
+    ink: v('ink', LIGHT.ink),
+    inkMuted: v('ink-muted', LIGHT.inkMuted),
+    lineStrong: v('line-strong', LIGHT.lineStrong),
+    dark: luma < 128,
+  };
+}
+
+function baseCss(t: ReaderTheme, native: boolean): string {
+  return `
+  :root { color-scheme: ${native && t.dark ? 'dark' : 'light'}; }
+  html, body { margin: 0; padding: 0; background: ${native ? 'transparent' : t.bg}; }
   html { overflow-y: hidden; }
-  body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${LIGHT.ink}; overflow-wrap: anywhere; word-break: break-word; }
+  body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; }
   body > * { max-width: 100%; }
   img { max-width: 100%; height: auto; }
   table { max-width: 100%; }
-  a { color: ${LIGHT.accentInk}; }
+  a { color: ${t.accentInk}; }
   pre, code { white-space: pre-wrap; font-family: ui-monospace, Consolas, "JetBrains Mono", monospace; }
-  img[data-mael-src]:not([src]) { display: inline-block; min-width: 24px; min-height: 24px; background: ${LIGHT.bgInset}; outline: 1px dashed ${LIGHT.lineStrong}; }
+  img[data-mael-src]:not([src]) { display: inline-block; min-width: 24px; min-height: 24px; background: ${t.bgInset}; outline: 1px dashed ${t.lineStrong}; }
   details.mael-quote { margin-top: 12px; }
-  details.mael-quote > summary { display: inline-block; cursor: pointer; padding: 0 8px; border-radius: 4px; background: ${LIGHT.bgInset}; color: ${LIGHT.inkMuted}; list-style: none; line-height: 18px; user-select: none; }
+  details.mael-quote > summary { display: inline-block; cursor: pointer; padding: 0 8px; border-radius: 4px; background: ${t.bgInset}; color: ${t.inkMuted}; list-style: none; line-height: 18px; user-select: none; }
   details.mael-quote > summary::-webkit-details-marker { display: none; }
-  details.mael-quote[open] > summary { background: ${LIGHT.accentSoft}; color: ${LIGHT.accentInk}; }
+  details.mael-quote[open] > summary { background: ${t.accentSoft}; color: ${t.accentInk}; }
   details.mael-quote > :not(summary) { opacity: .92; }
-  blockquote { margin: 8px 0 8px 4px; padding-left: 12px; border-left: 3px solid ${LIGHT.lineStrong}; color: ${LIGHT.inkMuted}; }
+  blockquote { margin: 8px 0 8px 4px; padding-left: 12px; border-left: 3px solid ${t.lineStrong}; color: ${t.inkMuted}; }
 `;
+}
+
+/**
+ * A message with no styling of its own (no colours, tables, images or style sheets) is "plain": it
+ * reads on the app's own background and colours instead of a white card.
+ */
+export function isPlainHtml(doc: Document): boolean {
+  if (doc.querySelector('table, img, style, center, [bgcolor], [background], font[color]'))
+    return false;
+  for (const el of doc.querySelectorAll('[style]')) {
+    if (/color|background|gradient/i.test(el.getAttribute('style') ?? '')) return false;
+  }
+  return true;
+}
 
 /** Builds the iframe document for an HTML body. */
 export function renderHtml(html: string, o: RenderOptions): Rendered {
@@ -135,20 +190,53 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer nofollow');
   }
+  const native = isPlainHtml(doc);
+  if (native) {
+    // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
+    for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
+  }
   const hasQuote = foldQuote(doc);
-  return { srcdoc: wrap(doc.body.innerHTML, o.origin), blockedImages: blocked, hasQuote };
+  const theme = o.theme ?? LIGHT_READER;
+  return {
+    srcdoc: wrap(doc.body.innerHTML, o.origin, theme, native),
+    blockedImages: blocked,
+    hasQuote,
+    native,
+  };
 }
 
-/** Plain-text bodies: escaped, links made clickable, line breaks kept. */
-export function renderText(text: string, o: Pick<RenderOptions, 'origin'>): Rendered {
-  const escaped = escapeHtml(text).replace(
-    /\bhttps?:\/\/[^\s<>"')]+/g,
-    (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${u}</a>`,
-  );
+/** Splits a trailing ">" quote off a plain-text body; the "On … wrote:" line stays visible above it. */
+export function splitTextQuote(text: string): { head: string; quote: string } | null {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let end = lines.length;
+  while (end > 0 && !lines[end - 1]!.trim()) end--;
+  let start = end;
+  while (start > 0 && (lines[start - 1]!.startsWith('>') || !lines[start - 1]!.trim())) start--;
+  while (start < end && !lines[start]!.startsWith('>')) start++;
+  if (start >= end) return null;
+  const head = lines.slice(0, start).join('\n');
+  if (!head.trim()) return null;
+  return { head: head.replace(/\s+$/, ''), quote: lines.slice(start, end).join('\n') };
+}
+
+/** Plain-text bodies: escaped, links made clickable, line breaks kept, a trailing quote folded. */
+export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'theme'>): Rendered {
+  const linkify = (t: string) =>
+    escapeHtml(t).replace(
+      /\bhttps?:\/\/[^\s<>"')]+/g,
+      (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${u}</a>`,
+    );
+  const split = splitTextQuote(text);
+  const pre = (t: string) => `<div style="white-space:pre-wrap">${linkify(t)}</div>`;
+  const body = split
+    ? pre(split.head) +
+      `<details class="mael-quote"><summary aria-label="Show quoted text">•••</summary>${pre(split.quote.replace(/^> ?/gm, ''))}</details>`
+    : pre(text);
   return {
-    srcdoc: wrap(`<div style="white-space:pre-wrap">${escaped}</div>`, o.origin),
+    srcdoc: wrap(body, o.origin, o.theme ?? LIGHT_READER, true),
     blockedImages: 0,
-    hasQuote: false,
+    hasQuote: !!split,
+    native: true,
   };
 }
 
@@ -165,11 +253,11 @@ export function readerCsp(origin: string): string {
   return `default-src 'none'; img-src data: ${origin}/api/v1/img; style-src 'unsafe-inline'; font-src data:`;
 }
 
-function wrap(bodyHtml: string, origin: string): string {
+function wrap(bodyHtml: string, origin: string, theme: ReaderTheme, native: boolean): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(readerCsp(origin))}">` +
     `<meta name="referrer" content="no-referrer"><base target="_blank">` +
-    `<style>${BASE_CSS}</style></head><body>${bodyHtml}</body></html>`
+    `<style>${baseCss(theme, native)}</style></head><body>${bodyHtml}</body></html>`
   );
 }

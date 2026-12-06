@@ -2,6 +2,7 @@
 
 mod accounts;
 mod auth;
+mod avatars;
 mod changes;
 mod error;
 mod events;
@@ -56,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .merge(uploads::routes())
         .merge(library::routes())
         .merge(search::routes())
+        .merge(avatars::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

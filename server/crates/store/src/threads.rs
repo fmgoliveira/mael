@@ -220,13 +220,17 @@ pub enum View {
     Sent,
     /// Archived ("Done") threads.
     Done,
+    /// Threads with a message in a Spam mailbox.
+    Spam,
+    /// Threads with a message in a Trash mailbox.
+    Trash,
     /// Inbox threads of one Smart Inbox category.
     Category(Category),
 }
 
 impl View {
     /// Parses the `view` query value: `all_inboxes`, `account:<id>`, `mailbox:<id>`, `pinned`,
-    /// `drafts`, `sent`, `done` or `category:<people|invitations|notifications|newsletters>`.
+    /// `drafts`, `sent`, `done`, `spam`, `trash` or `category:<people|invitations|notifications|newsletters>`.
     pub fn parse(s: &str) -> Option<View> {
         let (head, arg) = match s.split_once(':') {
             Some((h, a)) if !a.is_empty() => (h, Some(a)),
@@ -239,6 +243,8 @@ impl View {
             ("drafts", None) => View::Drafts,
             ("sent", None) => View::Sent,
             ("done", None) => View::Done,
+            ("spam", None) => View::Spam,
+            ("trash", None) => View::Trash,
             ("account", Some(a)) => View::Account(a.to_owned()),
             ("mailbox", Some(a)) => View::Mailbox(a.to_owned()),
             ("category", Some(a)) => View::Category(enum_from_str(a).ok()?),
@@ -276,6 +282,8 @@ pub async fn list_page(
         View::Pinned => ("thread.pinned = 1".to_owned(), None),
         View::Drafts => (role_clause("drafts"), None),
         View::Sent => (role_clause("sent"), None),
+        View::Spam => (role_clause("spam"), None),
+        View::Trash => (role_clause("trash"), None),
         // Done = filed away and nothing left in the inbox (Gmail keeps archived mail in All Mail
         // together with inbox mail, so the archive alone is not enough).
         View::Done => (

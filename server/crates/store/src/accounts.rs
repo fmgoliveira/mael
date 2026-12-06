@@ -31,6 +31,8 @@ pub struct AccountRecord {
     pub status_detail: Option<String>,
     /// Creation time (unix ms).
     pub created_at: i64,
+    /// Place in the person's own ordering (read from the database; [`set_account_order`] changes it).
+    pub position: i64,
 }
 
 impl AccountRecord {
@@ -44,6 +46,7 @@ impl AccountRecord {
             color: self.color,
             status: self.status,
             status_detail: self.status_detail.clone(),
+            position: self.position.max(0) as u32,
         }
     }
 
@@ -59,6 +62,7 @@ impl AccountRecord {
             status: enum_from_str(r.get::<&str, _>("status"))?,
             status_detail: r.get("status_detail"),
             created_at: r.get("created_at"),
+            position: r.get("position"),
         })
     }
 }
@@ -70,8 +74,9 @@ pub async fn upsert_account(conn: &mut SqliteConnection, a: &AccountRecord) -> R
         .fetch_optional(&mut *conn)
         .await?;
     let res = sqlx::query(
-        "INSERT INTO account (id, user_id, name, email, provider, color, config, status, status_detail, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        "INSERT INTO account (id, user_id, name, email, provider, color, config, status, status_detail, created_at, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                 (SELECT COALESCE(MAX(position) + 1, 0) FROM account WHERE user_id = ?2))
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, email = excluded.email,
              provider = excluded.provider, color = excluded.color, config = excluded.config,
              status = excluded.status, status_detail = excluded.status_detail
@@ -118,7 +123,7 @@ pub async fn list_accounts(
     user_id: &str,
 ) -> Result<Vec<AccountRecord>> {
     let rows = sqlx::query(
-        "SELECT * FROM account WHERE user_id = ?1 AND deleted = 0 ORDER BY created_at, id",
+        "SELECT * FROM account WHERE user_id = ?1 AND deleted = 0 ORDER BY position, created_at, id",
     )
     .bind(user_id)
     .fetch_all(conn)
@@ -128,9 +133,10 @@ pub async fn list_accounts(
 
 /// Lists live accounts of every user (the sync supervisor starts one task per account).
 pub async fn list_all_accounts(conn: &mut SqliteConnection) -> Result<Vec<AccountRecord>> {
-    let rows = sqlx::query("SELECT * FROM account WHERE deleted = 0 ORDER BY created_at, id")
-        .fetch_all(conn)
-        .await?;
+    let rows =
+        sqlx::query("SELECT * FROM account WHERE deleted = 0 ORDER BY position, created_at, id")
+            .fetch_all(conn)
+            .await?;
     rows.iter().map(AccountRecord::from_row).collect()
 }
 
@@ -473,4 +479,40 @@ pub async fn add_manual_identity(
     .await?;
     touch(conn, "identity", "identity", user_id, &id, false).await?;
     get_identity(conn, &id).await
+}
+
+/// Puts the user's accounts in the given order (ids not listed keep their relative order, after
+/// the listed ones). Bumps `modseq` for every account whose place changed.
+pub async fn set_account_order(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    ids: &[String],
+) -> Result<()> {
+    let current = list_accounts(&mut *conn, user_id).await?;
+    let mut order: Vec<&str> = ids
+        .iter()
+        .filter(|i| current.iter().any(|a| &a.id == *i))
+        .map(String::as_str)
+        .collect();
+    order.dedup();
+    for a in &current {
+        if !order.contains(&a.id.as_str()) {
+            order.push(&a.id);
+        }
+    }
+    for (pos, id) in order.iter().enumerate() {
+        let changed = sqlx::query(
+            "UPDATE account SET position = ?1 WHERE id = ?2 AND user_id = ?3 AND position IS NOT ?1",
+        )
+        .bind(pos as i64)
+        .bind(id)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if changed > 0 {
+            touch(conn, "account", "account", user_id, id, false).await?;
+        }
+    }
+    Ok(())
 }

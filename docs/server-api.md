@@ -52,3 +52,10 @@ written together, so expect lower on real mail; add misses to
   pending placement until the mailbox is resynced.
 - CONDSTORE/QRESYNC is not used yet (the test server lacks it); sync diffs flags against known state.
 - TLS and STARTTLS paths, and SMTP AUTH, are not covered by the GreenMail tests (plain, loopback only).
+
+### Follow-ups after the M3 PR
+
+- `GET /avatars?email=` (bearer): a sender's picture from the Google People contacts or the Microsoft contacts/directory, `404` when there is none. Cached in `avatar` (pictures a week, misses a day). Needs the contacts scopes already requested at sign-in; Outlook directory pictures for colleagues also need `User.ReadBasic.All`, which is not requested.
+- `PUT /accounts/order` with `{ "ids": [...] }` stores the person's account order (`Account.position`); the web no longer sorts accounts by colour.
+- `view=spam` and `view=trash` list threads in the Spam and Trash mailboxes.
+- Gmail calls share one rate budget per account (80 units/s), so sync, send, search and pictures together stay under Google's per-user quota.

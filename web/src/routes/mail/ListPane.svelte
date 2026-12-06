@@ -175,33 +175,35 @@
   <header class="bar">
     {@render leading?.()}
     {#if searchText !== null}
-      <SearchField
-        bind:this={field}
-        value={searchText}
-        oncommit={(v) => {
-          q = v;
-          router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
-        }}
-        onescape={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
-      />
-      {#if q.trim()}
-        {#if naming === null}
-          <Button variant="ghost" size="sm" onclick={() => (naming = '')}>Save as view</Button>
-        {:else}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input
-            class="sfield name"
-            placeholder="View name"
-            aria-label="View name"
-            autofocus
-            bind:value={naming}
-            onkeydown={(e) => {
-              if (e.key === 'Enter') void saveView();
-              else if (e.key === 'Escape') naming = null;
-            }}
-          />
+      <div class="searchbox">
+        <SearchField
+          bind:this={field}
+          value={searchText}
+          oncommit={(v) => {
+            q = v;
+            router.go({ name: 'mail', view: `search:${v}`, threadId: null }, true);
+          }}
+          onescape={() => router.go({ name: 'mail', view: 'all_inboxes', threadId: null })}
+        />
+        {#if q.trim()}
+          {#if naming === null}
+            <Button variant="ghost" size="sm" onclick={() => (naming = '')}>Save as view</Button>
+          {:else}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="sfield name"
+              placeholder="View name"
+              aria-label="View name"
+              autofocus
+              bind:value={naming}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') void saveView();
+                else if (e.key === 'Escape') naming = null;
+              }}
+            />
+          {/if}
         {/if}
-      {/if}
+      </div>
     {:else}
       <h1>{title}</h1>
       {#if saved}
@@ -228,7 +230,7 @@
         </Button>
       {/if}
     {/if}
-    <span class="spacer"></span>
+    {#if searchText === null}<span class="spacer"></span>{/if}
     <div class="viewmenu">
       <Button
         variant="ghost"
@@ -401,6 +403,16 @@
     height: 68px;
     padding: 0 var(--space-4) 0 var(--space-6);
     flex: none;
+  }
+  /* The search page's field sits in the middle of the pane, not stretched edge to edge. */
+  .searchbox {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 680px;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   h1 {
     margin: 0;

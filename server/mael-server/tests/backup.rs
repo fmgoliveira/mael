@@ -18,6 +18,7 @@ fn account() -> AccountRecord {
         status: mael_proto::AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     }
 }
 

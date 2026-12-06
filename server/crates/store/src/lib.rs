@@ -9,6 +9,7 @@
 
 pub mod accounts;
 pub mod attachments;
+pub mod avatars;
 pub mod blobs;
 pub mod changes;
 mod codec;

@@ -58,6 +58,7 @@ async fn env() -> Env {
         status: AccountStatus::Ok,
         status_detail: None,
         created_at: 1,
+        position: 0,
     };
     let mut tx = app.state.store.begin().await.unwrap();
     upsert_account(&mut tx, &account).await.unwrap();

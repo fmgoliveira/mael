@@ -52,6 +52,7 @@ export class MockServer {
       color: 1,
       status: 'ok',
       status_detail: null,
+      position: 0,
     },
     {
       id: 'a2',
@@ -61,6 +62,7 @@ export class MockServer {
       color: 2,
       status: 'ok',
       status_detail: null,
+      position: 1,
     },
   ];
   mailboxes: Mailbox[] = [];

@@ -2,16 +2,18 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use mael_core::auth::AuthContext;
 use mael_core::secrets::put_secret;
 use mael_proto::{
     Account, AccountId, AccountPatch, AccountStatus, ConnectionSecurity, CreateAccountRequest,
-    Identity, IdentityId, ImapSettings, MailboxRole, Provider, TestAccountResponse,
+    Identity, IdentityId, ImapSettings, MailboxRole, Provider, ReorderAccountsRequest,
+    TestAccountResponse,
 };
 use mael_store::accounts::{
-    delete_account, get_account, list_accounts, upsert_account, upsert_identity, AccountRecord,
+    delete_account, get_account, list_accounts, set_account_order, upsert_account, upsert_identity,
+    AccountRecord,
 };
 use mael_store::mailboxes::list_mailboxes;
 use mael_store::new_id;
@@ -27,6 +29,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounts", get(list).post(create))
         .route("/accounts/test", post(test))
+        .route("/accounts/order", put(reorder))
         .route("/accounts/{id}", get(show).patch(patch).delete(remove))
 }
 
@@ -172,6 +175,7 @@ async fn create(
         status: AccountStatus::Syncing,
         status_detail: None,
         created_at: now_ms(),
+        position: 0,
     };
     upsert_account(&mut tx, &rec).await?;
     put_secret(
@@ -241,6 +245,20 @@ async fn test(
             detail: Some("the server did not answer in time".into()),
         },
     }))
+}
+
+async fn reorder(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Json(p): Json<ReorderAccountsRequest>,
+) -> Result<Json<Vec<Account>>, ApiError> {
+    let ids: Vec<String> = p.ids.iter().map(|i| i.as_str().to_owned()).collect();
+    let mut tx = state.store.begin().await?;
+    set_account_order(&mut tx, &ctx.user_id, &ids).await?;
+    tx.commit().await?;
+    let mut conn = state.store.pool().acquire().await?;
+    let list = list_accounts(&mut conn, &ctx.user_id).await?;
+    Ok(Json(list.iter().map(|a| a.to_proto()).collect()))
 }
 
 async fn patch(
