@@ -32,6 +32,8 @@ pub struct ParsedMessage {
     pub headers: MessageHeaders,
     /// Raw `List-Unsubscribe` value (`<mailto:...>, <https://...>`).
     pub list_unsubscribe: Option<String>,
+    /// Raw `List-Unsubscribe-Post` value (`List-Unsubscribe=One-Click` for RFC 8058).
+    pub list_unsubscribe_post: Option<String>,
     /// Raw `List-Id` value.
     pub list_id: Option<String>,
     /// `Auto-Submitted` value (`auto-generated`, `auto-replied`, `no`).
@@ -120,6 +122,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
                 references: vec![],
             },
             list_unsubscribe: None,
+            list_unsubscribe_post: None,
             list_id: None,
             auto_submitted: None,
             precedence: None,
@@ -229,6 +232,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
     ParsedMessage {
         headers,
         list_unsubscribe: raw_header(&msg, "List-Unsubscribe"),
+        list_unsubscribe_post: raw_header(&msg, "List-Unsubscribe-Post"),
         list_id: raw_header(&msg, "List-Id"),
         auto_submitted: raw_header(&msg, "Auto-Submitted"),
         precedence: raw_header(&msg, "Precedence"),

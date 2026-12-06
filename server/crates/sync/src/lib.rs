@@ -18,3 +18,4 @@ pub mod rules;
 pub mod snooze;
 pub mod supervisor;
 pub mod threading;
+pub mod unsubscribe;

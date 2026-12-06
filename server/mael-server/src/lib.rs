@@ -9,6 +9,7 @@ pub mod providers;
 pub mod proxy;
 pub mod state;
 pub mod static_files;
+pub mod unsub;
 
 use std::net::SocketAddr;
 
@@ -104,7 +105,10 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         blobs.clone(),
         config.master_key.clone(),
         factory.clone(),
-    );
+    )
+    .with_poster(Arc::new(unsub::HttpPoster {
+        allow_private: false,
+    }));
     ops.register_jobs();
     let supervisor = Supervisor::new(
         store.clone(),
