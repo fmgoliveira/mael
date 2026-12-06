@@ -1,0 +1,11 @@
+[
+  {
+    "state": 7,
+    "t": "state"
+  },
+  {
+    "account_id": "a1",
+    "status": "syncing",
+    "t": "account_status"
+  }
+]

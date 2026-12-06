@@ -1,0 +1,6 @@
+{
+  "access_expires_in": 900,
+  "access_token": "acc",
+  "device_id": "dev1",
+  "refresh_token": "ref"
+}

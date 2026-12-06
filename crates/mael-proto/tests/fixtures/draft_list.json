@@ -1,0 +1,34 @@
+{
+  "drafts": [
+    {
+      "attachments": [
+        {
+          "content_id": null,
+          "filename": "notes.pdf",
+          "id": "u1",
+          "mime": "application/pdf",
+          "size": 12345
+        }
+      ],
+      "bcc": [
+        {
+          "email": "me@example.com",
+          "name": null
+        }
+      ],
+      "body_html": "<p>Looks good.</p>",
+      "body_text": "Looks good.",
+      "cc": [],
+      "id": "d1",
+      "identity_id": "i1",
+      "in_reply_to": "m1",
+      "subject": "Re: Q1 planning",
+      "to": [
+        {
+          "email": "ana@example.com",
+          "name": "Ana"
+        }
+      ]
+    }
+  ]
+}

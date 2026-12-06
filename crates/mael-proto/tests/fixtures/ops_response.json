@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "id": "o0",
+      "status": "applied"
+    },
+    {
+      "id": "o1",
+      "status": "pending"
+    },
+    {
+      "id": "o2",
+      "reason": "Thread is gone",
+      "status": "failed"
+    }
+  ]
+}

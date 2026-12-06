@@ -1,0 +1,268 @@
+{
+  "deletes": {
+    "accounts": [
+      "a9"
+    ],
+    "identities": [],
+    "mailboxes": [
+      "mb9"
+    ],
+    "messages": [
+      "m9"
+    ],
+    "outbox": [
+      "q9"
+    ],
+    "rules": [],
+    "signatures": [
+      "s9"
+    ],
+    "templates": [],
+    "threads": [
+      "t9"
+    ],
+    "views": []
+  },
+  "has_more": true,
+  "state": 4242,
+  "upserts": {
+    "accounts": [
+      {
+        "color": 3,
+        "email": "me@example.com",
+        "id": "a1",
+        "name": "Work",
+        "position": 0,
+        "provider": "gmail",
+        "status": "auth_error",
+        "status_detail": "Sign in again"
+      }
+    ],
+    "identities": [
+      {
+        "account_id": "a1",
+        "email": "me@example.com",
+        "hidden": false,
+        "id": "i1",
+        "is_default": true,
+        "kind": "manual",
+        "name": "Me",
+        "signature_new": "s1",
+        "signature_reply": null
+      }
+    ],
+    "mailboxes": [
+      {
+        "account_id": "a1",
+        "id": "mb-work",
+        "name": "Work",
+        "parent_id": "mb-root",
+        "role": "custom",
+        "total_count": 40,
+        "unread_count": 2
+      }
+    ],
+    "messages": [
+      {
+        "account_id": "a1",
+        "flags": {
+          "answered": true,
+          "draft": false,
+          "flagged": true,
+          "seen": false
+        },
+        "has_attachments": true,
+        "headers": {
+          "bcc": [],
+          "cc": [
+            {
+              "email": "bo@example.com",
+              "name": "Bo"
+            }
+          ],
+          "date": 1796000000000,
+          "from": [
+            {
+              "email": "ana@example.com",
+              "name": "Ana Ribeiro"
+            }
+          ],
+          "in_reply_to": "prev@example.com",
+          "message_id": "abc@example.com",
+          "references": [
+            "prev@example.com"
+          ],
+          "reply_to": [],
+          "subject": "Q1 planning",
+          "to": [
+            {
+              "email": "me@example.com",
+              "name": null
+            }
+          ]
+        },
+        "id": "m1",
+        "mailbox_ids": [
+          "inbox"
+        ],
+        "size": 48213,
+        "snippet": "Can you review the deck?",
+        "thread_id": "t1"
+      }
+    ],
+    "outbox": [
+      {
+        "account_id": "a1",
+        "draft": {
+          "attachments": [
+            {
+              "content_id": null,
+              "filename": "notes.pdf",
+              "id": "u1",
+              "mime": "application/pdf",
+              "size": 12345
+            }
+          ],
+          "bcc": [
+            {
+              "email": "me@example.com",
+              "name": null
+            }
+          ],
+          "body_html": "<p>Looks good.</p>",
+          "body_text": "Looks good.",
+          "cc": [],
+          "id": "d1",
+          "identity_id": "i1",
+          "in_reply_to": "m1",
+          "subject": "Re: Q1 planning",
+          "to": [
+            {
+              "email": "ana@example.com",
+              "name": "Ana"
+            }
+          ]
+        },
+        "error": null,
+        "id": "q1",
+        "scheduled": false,
+        "send_at": 1796000010000,
+        "state": "queued"
+      }
+    ],
+    "rules": [
+      {
+        "actions": [
+          {
+            "action": "label",
+            "mailbox_id": "mb-work"
+          },
+          {
+            "action": "done"
+          },
+          {
+            "action": "set_category",
+            "category": "newsletters"
+          }
+        ],
+        "conditions": [
+          {
+            "field": "from",
+            "value": "shop.example"
+          },
+          {
+            "field": "has_attachment",
+            "value": true
+          },
+          {
+            "account_id": "a1",
+            "field": "account"
+          },
+          {
+            "category": "notifications",
+            "field": "category"
+          }
+        ],
+        "enabled": true,
+        "id": "r1",
+        "match_any": false,
+        "name": "Receipts",
+        "origin": "category",
+        "position": 0
+      }
+    ],
+    "settings": [
+      {
+        "key": "swipe",
+        "value": {
+          "nested": [
+            1,
+            true,
+            null
+          ],
+          "right_short": "done"
+        }
+      }
+    ],
+    "signatures": [
+      {
+        "html": "<p>— Me</p>",
+        "id": "s1",
+        "name": "Work"
+      }
+    ],
+    "templates": [
+      {
+        "html": "<p>Hi {first_name}</p>",
+        "id": "tp1",
+        "name": "Intro",
+        "subject": "Hello {first_name}"
+      }
+    ],
+    "threads": [
+      {
+        "account_id": "a1",
+        "category": "people",
+        "has_attachments": true,
+        "id": "t1",
+        "labels": [
+          "inbox",
+          "mb-work"
+        ],
+        "last_date": 1796000000000,
+        "message_count": 3,
+        "muted": true,
+        "participants": [
+          {
+            "email": "ana@example.com",
+            "name": "Ana Ribeiro"
+          },
+          {
+            "email": "me@example.com",
+            "name": null
+          }
+        ],
+        "pinned": true,
+        "reminder_at": null,
+        "screened": false,
+        "snippet": "Can you review the deck?",
+        "snoozed_until": 1796100000000,
+        "sort_date": 1796000100000,
+        "subject": "Q1 planning",
+        "unread": true,
+        "wake_reason": "snooze"
+      }
+    ],
+    "views": [
+      {
+        "filter": "from:ann",
+        "group_by": "sender",
+        "icon": null,
+        "id": "v1",
+        "name": "VIPs",
+        "position": 1,
+        "sort": "unread_first"
+      }
+    ]
+  }
+}
