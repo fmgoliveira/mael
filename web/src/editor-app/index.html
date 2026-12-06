@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data:; frame-src 'self'"
+    />
+    <title>Mael editor</title>
+  </head>
+  <body>
+    <div id="editor"></div>
+    <div id="signature" hidden></div>
+    <div id="quote" hidden>
+      <button type="button" id="quote-toggle" aria-label="Show quoted text" aria-expanded="false">
+        •••
+      </button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

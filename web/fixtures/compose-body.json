@@ -1,0 +1,62 @@
+[
+  {
+    "name": "empty",
+    "input": {
+      "editorHtml": "",
+      "signatureId": null,
+      "signatureHtml": "",
+      "quote": null,
+      "signatureAbove": true,
+      "signatureDelimiter": false
+    },
+    "output": {
+      "html": "",
+      "text": ""
+    }
+  },
+  {
+    "name": "formatted text",
+    "input": {
+      "editorHtml": "<p>Hi <strong>Ada</strong>, <em>see</em> <u>this</u> <s>old</s> <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://example.com\">link</a>.</p><ul><li><p>one</p></li><li><p>two</p></li></ul><ol><li><p>first</p></li></ol><blockquote><p>quoted</p></blockquote><p><span style=\"color: rgb(176, 50, 42); font-size: 18px\">big red</span> <code>x = 1</code></p>",
+      "signatureId": null,
+      "signatureHtml": "",
+      "quote": null,
+      "signatureAbove": true,
+      "signatureDelimiter": false
+    },
+    "output": {
+      "html": "<div style=\"font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1F1F1D\"><p style=\"margin:0 0 10px 0\">Hi <strong>Ada</strong>, <em>see</em> <u>this</u> <s>old</s> <a href=\"https://example.com\" style=\"color:#3E4FA8;text-decoration:underline\">link</a>.</p><ul style=\"margin:0 0 10px 0;padding-left:24px\"><li style=\"margin:0 0 4px 0\">one</li><li style=\"margin:0 0 4px 0\">two</li></ul><ol style=\"margin:0 0 10px 0;padding-left:24px\"><li style=\"margin:0 0 4px 0\">first</li></ol><blockquote style=\"margin:8px 0 10px 4px;padding-left:12px;border-left:3px solid #D6D6D3;color:#6B6A66\"><p style=\"margin:0 0 10px 0\">quoted</p></blockquote><p style=\"margin:0 0 10px 0\"><span style=\"color:rgb(176, 50, 42);font-size:18px\">big red</span> <code style=\"font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:13px;background:#F3F3F1;padding:1px 4px;border-radius:3px\">x = 1</code></p></div>",
+      "text": "Hi Ada, see this old link (https://example.com).\n\n- one\n- two\n\n1. first\n\n> quoted\n\nbig red x = 1"
+    }
+  },
+  {
+    "name": "reply with signature above the quote",
+    "input": {
+      "editorHtml": "<p>Thanks!</p>",
+      "signatureId": "sig1",
+      "signatureHtml": "<table><tr><td><b>Ada Lovelace</b><br>Analyst</td></tr></table>",
+      "quote": "<div style=\"margin-top:16px;color:#6B6A66\">On 1 Jan 2026, Ada &lt;ada@example.com&gt; wrote:</div><blockquote style=\"margin:8px 0 0 4px;padding-left:12px;border-left:3px solid #D6D6D3\"><p>Original</p></blockquote>",
+      "signatureAbove": true,
+      "signatureDelimiter": false
+    },
+    "output": {
+      "html": "<div style=\"font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1F1F1D\"><p style=\"margin:0 0 10px 0\">Thanks!</p></div><div data-mael-signature=\"sig1\"><table><tr><td><b>Ada Lovelace</b><br>Analyst</td></tr></table></div><div style=\"margin-top:16px;color:#6B6A66\">On 1 Jan 2026, Ada &lt;ada@example.com&gt; wrote:</div><blockquote style=\"margin:8px 0 0 4px;padding-left:12px;border-left:3px solid #D6D6D3\"><p>Original</p></blockquote>",
+      "text": "Thanks!\n\nAda Lovelace\nAnalyst\n\nOn 1 Jan 2026, Ada <ada@example.com> wrote:\n> Original"
+    }
+  },
+  {
+    "name": "reply with signature below the quote and the -- delimiter",
+    "input": {
+      "editorHtml": "<p>Thanks!</p>",
+      "signatureId": "sig1",
+      "signatureHtml": "<b>Ada</b>",
+      "quote": "<div style=\"margin-top:16px;color:#6B6A66\">On 1 Jan 2026, Ada &lt;ada@example.com&gt; wrote:</div><blockquote style=\"margin:8px 0 0 4px;padding-left:12px;border-left:3px solid #D6D6D3\"><p>Original</p></blockquote>",
+      "signatureAbove": false,
+      "signatureDelimiter": true
+    },
+    "output": {
+      "html": "<div style=\"font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1F1F1D\"><p style=\"margin:0 0 10px 0\">Thanks!</p></div><div style=\"margin-top:16px;color:#6B6A66\">On 1 Jan 2026, Ada &lt;ada@example.com&gt; wrote:</div><blockquote style=\"margin:8px 0 0 4px;padding-left:12px;border-left:3px solid #D6D6D3\"><p>Original</p></blockquote><div data-mael-signature=\"sig1\"><b>Ada</b></div>",
+      "text": "Thanks!\n\nOn 1 Jan 2026, Ada <ada@example.com> wrote:\n> Original\n\n-- \nAda"
+    }
+  }
+]

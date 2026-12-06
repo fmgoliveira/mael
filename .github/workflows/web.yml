@@ -3,9 +3,9 @@ name: Web
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "android/app/src/main/assets/editor/**", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "android/app/src/main/assets/editor/**", ".github/workflows/web.yml"]
 
 permissions:
   contents: read
@@ -43,6 +43,12 @@ jobs:
         run: npm test
       - if: steps.detect.outputs.present == 'true'
         run: npm run build
+      - name: Android editor bundle is up to date
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          npm run build:editor
+          git add -N ../android/app/src/main/assets/editor
+          git diff --exit-code --stat -- ../android/app/src/main/assets/editor || { echo "Run npm run build:editor in web/ and commit the result."; exit 1; }
 
   e2e:
     runs-on: ubuntu-latest

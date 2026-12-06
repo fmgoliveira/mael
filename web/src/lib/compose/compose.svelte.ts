@@ -5,7 +5,7 @@ import type { ReplyIdentity } from '../proto/ReplyIdentity';
 import type { Template } from '../proto/Template';
 import { api } from '../api';
 import { library } from '../library/library.svelte';
-import { assemble, extractSignature, signatureText, wrapSignature } from '../library/signature';
+import { extractSignature } from '../library/signature';
 import { fill } from '../library/templates';
 import { settings } from '../settings.svelte';
 import { whenText } from '../schedule';
@@ -13,7 +13,8 @@ import { loadBody } from '../mail/bodies';
 import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
 import { ui, type ComposeRequest } from '../ui.svelte';
-import { toEmailHtml, toPlainText } from '../editor/serialize';
+import { toPlainText } from '../editor/serialize';
+import { draftBody } from './body';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
 
 /** Plain text as editor paragraphs (a mailto: body). */
@@ -304,11 +305,14 @@ class Composer {
 
   /** The draft as it goes to the server: email-safe body plus quote. */
   async toDraft(w: ComposeWindow): Promise<Draft> {
-    const own = toEmailHtml(w.editorHtml);
-    const sig = wrapSignature(w.signatureId ?? '', w.signatureHtml);
-    const html = assemble(own, sig, w.quote, settings.value.signatureAbove);
-    const sigText = signatureText(w.signatureHtml, settings.value.signatureDelimiter, toPlainText);
-    const text = toPlainText(assemble(own, '', w.quote, true));
+    const body = draftBody({
+      editorHtml: w.editorHtml,
+      signatureId: w.signatureId,
+      signatureHtml: w.signatureHtml,
+      quote: w.quote,
+      signatureAbove: settings.value.signatureAbove,
+      signatureDelimiter: settings.value.signatureDelimiter,
+    });
     return {
       id: w.id,
       identity_id: w.identityId,
@@ -317,12 +321,8 @@ class Composer {
       cc: $state.snapshot(w.cc),
       bcc: $state.snapshot(w.bcc),
       subject: w.subject,
-      body_html: html,
-      body_text: sigText
-        ? settings.value.signatureAbove
-          ? `${toPlainText(own)}\n\n${sigText}\n\n${toPlainText(w.quote ?? '')}`.trim()
-          : `${text}\n\n${sigText}`
-        : text,
+      body_html: body.html,
+      body_text: body.text,
       attachments: $state.snapshot(w.attachments),
     };
   }
