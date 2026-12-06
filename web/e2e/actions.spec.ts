@@ -195,3 +195,22 @@ test('Move to applies the chosen folder: no script error, the conversation leave
   await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('buttons with a title get the app tooltip, with the key as a hint', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().click();
+  const move = page.getByRole('button', { name: 'Move to folder' });
+  await move.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('Move to');
+  await expect(tip.locator('kbd')).toHaveText('V');
+  // The browser's own tooltip is gone.
+  await expect(move).not.toHaveAttribute('title', /.+/);
+  await page.mouse.move(5, 5);
+  await expect(tip).toBeHidden();
+});
