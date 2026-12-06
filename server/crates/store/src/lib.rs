@@ -80,7 +80,9 @@ impl Store {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
             .foreign_keys(false)
-            .busy_timeout(Duration::from_secs(10));
+            // Writers queue behind each other; a big initial sync of several accounts holds the lock for long
+            // stretches, and a short timeout turned that into "database is locked" errors.
+            .busy_timeout(Duration::from_secs(60));
         let pool = SqlitePoolOptions::new()
             .max_connections(4)
             .connect_with(options)
