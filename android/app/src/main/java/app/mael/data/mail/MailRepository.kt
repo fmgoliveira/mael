@@ -46,6 +46,9 @@ class MailRepository(
     /** Every mailbox of every account. */
     val mailboxes: Flow<List<Mailbox>> = cache.mailboxes()
 
+    /** Every synced thread (the composer's address book is built from their participants). */
+    val threads: Flow<List<ThreadSummary>> = cache.threads()
+
     /** Mailbox lookup, rebuilt when mailboxes change. */
     val mailboxIndex: Flow<MailboxIndex> = cache.mailboxes().map(::MailboxIndex)
 

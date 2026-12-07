@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -59,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mael.AppContainer
+import app.mael.ui.components.Avatar
 import app.mael.ui.components.Button
 import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.ButtonVariant
@@ -220,6 +223,9 @@ private fun Header(state: ComposerState, onClose: () -> Unit, onAttach: () -> Un
 @Composable
 private fun Fields(state: ComposerState, vm: ComposerViewModel) {
     val colors = MaelTheme.colors
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    var focused by remember { mutableStateOf<TextFieldState?>(null) }
+    val focus: (TextFieldState, Boolean) -> Unit = { f, on -> if (on) focused = f else if (focused == f) focused = null }
     Column(Modifier.fillMaxWidth().panel(colors)) {
         if (state.identities.size > 1) {
             FieldRow("From") {
@@ -236,17 +242,20 @@ private fun Fields(state: ComposerState, vm: ComposerViewModel) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
         }
         FieldRow("To") {
-            InlineField("To", vm.to, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f))
+            InlineField("To", vm.to, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.to, it) })
             if (!state.showCc) Button("Cc", onClick = vm::toggleCc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
             if (!state.showBcc) Button("Bcc", onClick = vm::toggleBcc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
         }
+        Suggestions(vm.to, contacts, focused == vm.to)
         if (state.showCc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Cc") { InlineField("Cc", vm.cc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f)) }
+            FieldRow("Cc") { InlineField("Cc", vm.cc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.cc, it) }) }
+            Suggestions(vm.cc, contacts, focused == vm.cc)
         }
         if (state.showBcc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Bcc") { InlineField("Bcc", vm.bcc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f)) }
+            FieldRow("Bcc") { InlineField("Bcc", vm.bcc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.bcc, it) }) }
+            Suggestions(vm.bcc, contacts, focused == vm.bcc)
         }
         Hairline(Modifier.fillMaxWidth().height(1.dp))
         FieldRow(null) {
@@ -276,6 +285,7 @@ private fun InlineField(
     modifier: Modifier,
     placeholder: String? = null,
     strong: Boolean = false,
+    onFocus: (Boolean) -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val style = (if (strong) MaelTheme.type.bodyStrong else MaelTheme.type.body).copy(color = colors.ink)
@@ -285,7 +295,7 @@ private fun InlineField(
         cursorBrush = SolidColor(colors.accent),
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = keyboard,
-        modifier = modifier.padding(vertical = MaelSpacing.space2).semantics { contentDescription = label },
+        modifier = modifier.padding(vertical = MaelSpacing.space2).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = label },
         decorator = { inner ->
             Box {
                 if (placeholder != null && state.text.isEmpty()) Text(placeholder, style = style.copy(color = colors.inkSubtle))
@@ -293,6 +303,38 @@ private fun InlineField(
             }
         },
     )
+}
+
+/** People matching what is being typed in a recipient field (web `RecipientField` suggestions). */
+@Composable
+private fun Suggestions(field: TextFieldState, contacts: List<Contact>, shown: Boolean) {
+    if (!shown) return
+    val text = field.text.toString()
+    val matches = remember(text, contacts) {
+        suggest(contacts, typedToken(text), parseAddresses(text).first.map { it.email.lowercase() }.toSet(), limit = 4)
+    }
+    if (matches.isEmpty()) return
+    val colors = MaelTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space1).padding(bottom = MaelSpacing.space1).semantics { contentDescription = "Suggestions" }) {
+        matches.forEach { c ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(MaelRadius.radiusMd))
+                    .clickable(role = Role.Button) { field.setTextAndPlaceCursorAtEnd(completeToken(text, c.address)) }
+                    .padding(horizontal = MaelSpacing.space3),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
+            ) {
+                Avatar(c.address, size = 28.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(c.name ?: c.email, style = MaelTheme.type.body, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (c.name != null) Text(c.email, style = MaelTheme.type.caption, color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 @Composable

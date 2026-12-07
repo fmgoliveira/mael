@@ -31,7 +31,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
@@ -80,6 +84,11 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
     val cc = TextFieldState()
     val bcc = TextFieldState()
     val subject = TextFieldState()
+
+    /** People from the synced threads, for recipient suggestions. */
+    val contacts: StateFlow<List<Contact>> = combine(c.mail.threads, c.mail.ownAddresses, ::buildContacts)
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _state = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = _state
