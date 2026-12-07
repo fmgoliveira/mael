@@ -60,7 +60,8 @@ export const SECTION_HEIGHT = 44;
 export function entryHeight(kind: string, density: Density): number {
   if (kind === 'header') return HEADER_HEIGHT;
   if (kind === 'section') return SECTION_HEIGHT;
-  if (kind === 'stack') return Math.max(STACK_HEIGHT, ROW_HEIGHT[density]);
+  // At least 44 px, but never as tall as a three-line comfortable row: a bundle is one line.
+  if (kind === 'stack') return Math.max(STACK_HEIGHT, Math.min(ROW_HEIGHT[density], 56));
   return ROW_HEIGHT[density];
 }
 

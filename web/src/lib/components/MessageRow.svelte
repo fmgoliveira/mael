@@ -68,6 +68,7 @@
 >
   {#if density === 'compact'}
     <span class="dot" class:on={thread.unread}></span>
+    {#if thread.unread}<span class="sr-only">Unread</span>{/if}
     <span class="acct" style:background="var(--account-{account?.color ?? 1})" title={account?.name}
     ></span>
     <span class="sender">
@@ -93,7 +94,9 @@
           title={account?.name}
         ></span>
       {/if}
+      <!-- Drawn over the avatar's corner (comfortable) or in the row's left gutter (cozy), so it never takes a slot. -->
       <span class="dot" class:on={thread.unread}></span>
+      {#if thread.unread}<span class="sr-only">Unread</span>{/if}
     </span>
     <span class="stack">
       <span class="line">
@@ -369,14 +372,26 @@
     margin-block: 0;
   }
   .lead {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
     flex: none;
   }
-  .comfortable .lead {
-    flex-direction: row-reverse;
-    margin-left: -4px;
+  .cozy .lead .dot {
+    position: absolute;
+    left: -12px;
+    top: calc(50% - 4px);
+  }
+  .comfortable .lead .dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 10px;
+    height: 10px;
+  }
+  .comfortable .lead .dot.on {
+    box-shadow: 0 0 0 2px var(--bg);
   }
   .stack {
     display: flex;
