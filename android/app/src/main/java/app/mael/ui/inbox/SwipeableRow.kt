@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
+import app.mael.ui.components.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -122,7 +122,7 @@ fun SwipeableRow(
                 horizontalArrangement = if (rightSide) Arrangement.Start else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                shown.icon()?.let { Icon(it, contentDescription = null, tint = tint) }
+                shown.icon()?.let { Icon(it, tint = tint) }
                 if (action != SwipeAction.None) {
                     Text(action.label, style = MaelTheme.type.label, color = tint, modifier = Modifier.padding(horizontal = MaelSpacing.space2))
                 }

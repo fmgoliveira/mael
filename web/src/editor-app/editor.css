@@ -11,7 +11,8 @@
 html,
 body {
   margin: 0;
-  background: var(--bg);
+  /* The app draws the page behind the WebView (transparent), so the editor sits on its card. */
+  background: transparent;
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-text-size-adjust: 100%;

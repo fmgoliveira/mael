@@ -19,6 +19,8 @@ import app.mael.data.proto.Identity
 import app.mael.data.proto.Message
 import app.mael.data.proto.Op
 import app.mael.data.proto.ReplyIdentity
+import app.mael.data.proto.Signature
+import app.mael.data.proto.Template
 import app.mael.data.reader.escapeHtml
 import app.mael.data.settings.SyncedSettings
 import app.mael.ui.format.whenText
@@ -58,6 +60,12 @@ data class ComposerState(
     val sending: Boolean = false,
     /** Why the message cannot go yet, shown when the person tries. */
     val problem: String? = null,
+    /** The signature in the message (null: none) and the ones to choose from. */
+    val signatureId: String? = null,
+    val signatures: List<Signature> = emptyList(),
+    val templates: List<Template> = emptyList(),
+    /** Remind me if nobody answers within this many days (null: no reminder). */
+    val remindDays: Int? = null,
 ) {
     val identity: Identity? get() = identities.firstOrNull { it.id == identityId }
 }
@@ -109,6 +117,10 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             ).collect { changed() }
         }
         viewModelScope.launch { bridge.readies.collect { if (built) seed() } }
+        viewModelScope.launch { c.mail.signatures.collect { list -> _state.update { it.copy(signatures = list) } } }
+        viewModelScope.launch {
+            runCatching { c.settingsApi.templates() }.onSuccess { list -> _state.update { it.copy(templates = list) } }
+        }
         viewModelScope.launch {
             bridge.changes.collect { e ->
                 editorEmpty = e.empty
@@ -165,6 +177,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         val split = bridge.extractSignature(d.bodyHtml)
         signatureId = split.id
         signatureHtml = split.html
+        _state.update { it.copy(signatureId = split.id) }
         editorHtml = split.rest
         editorEmpty = split.rest.isBlank()
         inReplyTo = d.inReplyTo
@@ -231,8 +244,36 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         if (wasDefault) {
             signatureId = defaultOf(id)
             signatureHtml = signatureOf(signatureId)
+            _state.update { it.copy(signatureId = signatureId) }
         }
     }
+
+    /** Puts another signature in the message, or none. */
+    fun chooseSignature(id: String?) {
+        viewModelScope.launch {
+            signatureId = id
+            signatureHtml = signatureOf(id)
+            _state.update { it.copy(signatureId = id) }
+            bridge.insertSignature(signatureId, signatureHtml)
+            changed()
+        }
+    }
+
+    /** Adds a template's text after what is written, filled for the first recipient; its subject when there is none. */
+    fun applyTemplate(id: String) {
+        val t = _state.value.templates.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val person = recipients(to).first.firstOrNull()
+            editorHtml = bridge.getHtml() + fillTemplate(t.html, person, html = true)
+            editorEmpty = editorHtml.isBlank()
+            bridge.setHtml(editorHtml)
+            val s = t.subject
+            if (!s.isNullOrBlank() && subject.text.isBlank()) subject.setTextAndPlaceCursorAtEnd(fillTemplate(s, person, html = false))
+            changed()
+        }
+    }
+
+    fun setRemind(days: Int?) = _state.update { it.copy(remindDays = days) }
 
     fun toggleCc() = _state.update { it.copy(showCc = !it.showCc) }
     fun toggleBcc() = _state.update { it.copy(showBcc = !it.showBcc) }
@@ -330,7 +371,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
                 autosave?.cancel()
                 val draft = toDraft()
                 c.mail.perform(Op.SaveDraft(draft))
-                val queued = c.mail.perform(Op.Send(draftId, sendAt = at))
+                val queued = c.mail.perform(Op.Send(draftId, sendAt = at, remindAfterDays = s.remindDays))
                 val window = settings.undoSeconds
                 val message = if (at != null) "Scheduled for ${whenText(at)}" else "Message sent"
                 val undo = if (at != null || window > 0) {
