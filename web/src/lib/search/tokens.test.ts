@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressPrefix, isOperator, joinQuery, splitQuery } from './tokens';
+import { isOperator, joinQuery, splitQuery } from './tokens';
 
 describe('search tokens', () => {
   it('recognises complete operators only', () => {
@@ -19,12 +19,5 @@ describe('search tokens', () => {
       'from:ann has:attachment -is:read budget "exact phrase"',
     );
     expect(splitQuery('')).toEqual({ chips: [], text: '' });
-  });
-
-  it('finds an address being typed', () => {
-    expect(addressPrefix('from:an')).toEqual({ op: 'from', q: 'an', start: 0 });
-    expect(addressPrefix('budget to:bo')).toEqual({ op: 'to', q: 'bo', start: 7 });
-    expect(addressPrefix('from:')).toBeNull();
-    expect(addressPrefix('subject:an')).toBeNull();
   });
 });

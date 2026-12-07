@@ -11,6 +11,8 @@ export const LIGHT = {
   ink: '#1F1F1D',
   inkMuted: '#6B6A66',
   lineStrong: '#D6D6D3',
+  findMatch: '#FCE38A',
+  findCurrent: '#F7B955',
 } as const;
 
 /** Token name for each `LIGHT` key (for the drift test). */
@@ -22,6 +24,8 @@ export const LIGHT_TOKEN_NAMES: Record<keyof typeof LIGHT, string> = {
   ink: 'ink',
   inkMuted: 'ink-muted',
   lineStrong: 'line-strong',
+  findMatch: 'find-match',
+  findCurrent: 'find-current',
 };
 
 /** Text colours offered in the composer: the label inks, the only text colours that pass contrast on white. */

@@ -11,6 +11,7 @@
   import ListPane from './ListPane.svelte';
   import ReaderPane from './ReaderPane.svelte';
   import { ui } from '../../lib/ui.svelte';
+  import { list } from '../../lib/list.svelte';
 
   let { view, threadId }: { view: string; threadId: string | null } = $props();
 
@@ -67,6 +68,18 @@
       else settings.toggleSidebar();
     };
     return () => (ui.sidebarToggle = () => {});
+  });
+
+  // A conversation that leaves (done, deleted, moved, snoozed, marked unread) closes: back to the
+  // list, or with the list beside the reader, on to the conversation the cursor moved to.
+  $effect(() => {
+    ui.threadsLeft = (ids) => {
+      const r = router.route;
+      if (r.name !== 'mail' || !r.threadId || !ids.includes(r.threadId)) return;
+      const next = split && list.cursorId && !ids.includes(list.cursorId) ? list.cursorId : null;
+      router.go({ name: 'mail', view: r.view, threadId: next });
+    };
+    return () => (ui.threadsLeft = () => {});
   });
 
   const sidebarProps = $derived({
