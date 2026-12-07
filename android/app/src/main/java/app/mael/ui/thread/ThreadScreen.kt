@@ -120,20 +120,9 @@ fun ThreadScreen(
     val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
     val reply: (String, Message?) -> Unit = { mode, m -> m?.let { onCompose(Routes.Composer(mode, threadId = it.threadId, messageId = it.id)) } }
     val thread = state.thread
-    val list = rememberLazyListState()
-
     // The dock steps aside while reading down and comes back on the way up (or at the end).
-    var dockShown by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(list) {
-        var last = 0 to 0
-        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { now ->
-            val down = now.first > last.first || (now.first == last.first && now.second > last.second + 8)
-            val up = now.first < last.first || (now.first == last.first && now.second < last.second - 8)
-            if (down) dockShown = false
-            if (up || !list.canScrollForward) dockShown = true
-            if (down || up) last = now
-        }
-    }
+    // Read only inside [Isolated], so showing or hiding the dock does not recompose the conversation.
+    val dockShown = rememberSaveable { mutableStateOf(true) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -143,13 +132,10 @@ fun ThreadScreen(
             when {
                 thread == null && state.loaded -> EmptyState("This conversation is gone. It may have been moved or deleted on another device.")
                 thread == null -> Skeleton(Modifier.padding(MaelSpacing.space4))
-                else -> LazyColumn(
-                    state = list,
-                    contentPadding = PaddingValues(start = MaelSpacing.space3, end = MaelSpacing.space3, top = MaelSpacing.space2, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    item(key = "head") {
+                else -> ConversationList(
+                    messages = state.messages,
+                    onDock = { dockShown.value = it },
+                    head = {
                         Head(
                             subject = thread.subject,
                             account = accounts.firstOrNull { it.id == thread.accountId }?.takeIf { accounts.size > 1 },
@@ -158,35 +144,34 @@ fun ThreadScreen(
                             count = thread.messageCount,
                             modifier = Modifier.sharedThread(thread.id),
                         )
-                    }
-                    itemsIndexed(state.messages, key = { _, m -> m.id }) { i, m ->
-                        val open = state.isOpen(m, i)
-                        LaunchedEffect(open, m.id) { if (open) vm.loadBody(m.id) }
-                        MessageCard(
-                            message = m,
-                            open = open,
-                            own = state.own,
-                            body = state.bodies[m.id],
-                            allowImages = state.imagesAllowed(m),
-                            dark = state.darkFor(m),
-                            original = state.darkOverride[m.id] == false,
-                            server = server,
-                            baseHttp = container.baseHttp,
-                            apiHttp = container.apiHttp,
-                            onToggle = { vm.toggle(m, i) },
-                            onRetry = { vm.loadBody(m.id) },
-                            onShowImages = { vm.showImages(m.id) },
-                            onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
-                            onToggleDark = { vm.toggleDark(m) },
-                            onReply = { mode -> reply(mode, m) },
-                        )
-                    }
+                    },
+                ) { i, m ->
+                    val open = state.isOpen(m, i)
+                    LaunchedEffect(open, m.id) { if (open) vm.loadBody(m.id) }
+                    MessageCard(
+                        message = m,
+                        open = open,
+                        own = state.own,
+                        body = state.bodies[m.id],
+                        allowImages = state.imagesAllowed(m),
+                        dark = state.darkFor(m),
+                        original = state.darkOverride[m.id] == false,
+                        server = server,
+                        baseHttp = container.baseHttp,
+                        apiHttp = container.apiHttp,
+                        onToggle = { vm.toggle(m, i) },
+                        onRetry = { vm.loadBody(m.id) },
+                        onShowImages = { vm.showImages(m.id) },
+                        onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
+                        onToggleDark = { vm.toggleDark(m) },
+                        onReply = { mode -> reply(mode, m) },
+                    )
                 }
             }
         }
-        if (thread != null) {
+        if (thread != null) Isolated(Modifier.align(Alignment.BottomCenter)) {
             Dock(
-                shown = dockShown,
+                shown = dockShown.value,
                 pinned = thread.pinned,
                 onReply = { reply("reply", state.last) },
                 onReplyAll = { reply("reply_all", state.last) },
@@ -195,7 +180,6 @@ fun ThreadScreen(
                 onDone = { vm.done(onBack) },
                 onPin = vm::pin,
                 onMore = { more = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
@@ -234,6 +218,10 @@ fun ThreadScreen(
         )
     }
 }
+
+/** Its own recomposition scope: state read in [content] recomposes only [content]. */
+@Composable
+private fun Isolated(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier) { content() }
 
 /** Subject (web `.t-title`) and the meta line: account, Pinned, Snoozed until…, message count. */
 @OptIn(ExperimentalLayoutApi::class)

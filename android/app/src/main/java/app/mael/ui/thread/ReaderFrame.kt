@@ -63,6 +63,7 @@ fun ReaderFrame(
         readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original)
     }
     val policy = remember(server, allowImages) { ReaderPolicy(server, allowImages) }
+    val pool = LocalReaderPool.current
     Box(
         modifier
             .fillMaxWidth()
@@ -73,9 +74,12 @@ fun ReaderFrame(
     ) {
         AndroidView(
             factory = { ctx ->
-                ReaderTouchFrame(ctx).apply {
-                    addView(readerWebView(ctx), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                val make = { c: android.content.Context ->
+                    ReaderTouchFrame(c).apply {
+                        addView(readerWebView(c), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    }
                 }
+                pool?.obtain(body.messageId, ctx, make) ?: make(ctx)
             },
             update = { frame: ReaderTouchFrame ->
                 val view = frame.getChildAt(0) as WebView
@@ -85,7 +89,8 @@ fun ReaderFrame(
                     view.loadDataWithBaseURL(server.newBuilder().encodedPath("/").build().toString(), doc.html, "text/html", "utf-8", null)
                 }
             },
-            onRelease = { frame -> (frame.getChildAt(0) as? WebView)?.destroy() },
+            // A pooled reader outlives its card (see [ReaderPool]); any other is done with.
+            onRelease = { frame -> if (pool?.owns(frame) != true) (frame.getChildAt(0) as? WebView)?.destroy() },
             modifier = Modifier.fillMaxWidth().testTag("reader"),
         )
     }

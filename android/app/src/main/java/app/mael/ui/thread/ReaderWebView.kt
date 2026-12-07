@@ -40,9 +40,12 @@ fun lockDown(view: WebView) {
         builtInZoomControls = false
         setSupportZoom(false)
         safeBrowsingEnabled = true
+        offscreenPreRaster = true
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
     view.isVerticalScrollBarEnabled = false
+    // The conversation scrolls, never the body: no edge glow or stretch of its own.
+    view.overScrollMode = android.view.View.OVER_SCROLL_NEVER
     view.isHorizontalScrollBarEnabled = true
     view.isLongClickable = true
     view.setBackgroundColor(Color.TRANSPARENT)
@@ -105,5 +108,23 @@ class ReaderClient(
         WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 }
 
+/**
+ * A WebView whose vertical scroll is set only by its [ReaderTouchFrame] (the conversation scrolls, not the
+ * body): any scroll of its own, say from the start of a drag, snaps back to [pinnedY]. Sideways panning of
+ * wide mail stays free.
+ */
+class PinnedWebView(context: Context) : WebView(context) {
+    var pinnedY = 0
+        set(value) {
+            field = value
+            if (scrollY != value) scrollTo(scrollX, value)
+        }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (t != pinnedY) scrollTo(l, pinnedY)
+    }
+}
+
 /** A locked-down reader WebView. */
-fun readerWebView(context: Context): WebView = WebView(context).also(::lockDown)
+fun readerWebView(context: Context): PinnedWebView = PinnedWebView(context).also(::lockDown)

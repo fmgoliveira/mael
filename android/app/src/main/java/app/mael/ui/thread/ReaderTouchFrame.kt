@@ -4,17 +4,75 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import kotlin.math.abs
 
 /**
- * Holds a reader WebView inside the conversation's list. A WebView asks its parents not to intercept touches
+ * Holds a reader WebView inside the conversation's list.
+ *
+ * Size: the frame is as tall as the whole message, but the WebView inside is never taller than the window.
+ * It is kept over the part of the message on screen and scrolled to match, so the list moves a window-sized
+ * view instead of one as tall as a long newsletter (whose drawing cost grew with its height and made scrolling
+ * lag). The page is laid out once at the WebView's size; only its position and scroll change while scrolling.
+ *
+ * Touch: a WebView asks its parents not to intercept touches
  * as soon as it could pan (wide mail), which would leave the list unable to scroll from a drag that starts on
  * a body. This frame passes that request on only once the drag is clearly sideways, so vertical drags always
  * scroll the conversation and sideways ones still pan wide mail; taps and long presses are untouched.
  */
 @SuppressLint("ViewConstructor")
 class ReaderTouchFrame(context: Context) : FrameLayout(context) {
+    private val web: PinnedWebView? get() = getChildAt(0) as? PinnedWebView
+    private val spot = IntArray(2)
+
+    /** Height of the whole message, measured from the page. */
+    private var full = 0
+
+    /** Height the WebView is laid out at: the message's, at most the window's. */
+    private var window = 0
+
+    private val follow = ViewTreeObserver.OnPreDrawListener {
+        place()
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(follow)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(follow)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val child = web ?: return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        // Unbounded, the WebView measures to its page's height.
+        child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        full = child.measuredHeight
+        val screen = rootView?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        window = minOf(full, screen)
+        setMeasuredDimension(width, resolveSize(full, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val child = web ?: return super.onLayout(changed, left, top, right, bottom)
+        child.layout(0, 0, right - left, window)
+        place()
+    }
+
+    /** Puts the WebView over the visible part of the message and scrolls the page to match. */
+    private fun place() {
+        val child = web ?: return
+        if (window <= 0 || child.height != window) return
+        getLocationInWindow(spot)
+        val top = (-spot[1]).coerceIn(0, (full - window).coerceAtLeast(0))
+        if (child.top != top) child.offsetTopAndBottom(top - child.top)
+        child.pinnedY = top
+    }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
