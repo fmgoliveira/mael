@@ -147,6 +147,12 @@
     void options.length;
     active = 0;
   });
+  // A long list scrolls: keep the highlighted row in view while stepping with the arrows.
+  let pop: HTMLUListElement | undefined = $state();
+  $effect(() => {
+    void active;
+    pop?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  });
 
   function onkeydown(e: KeyboardEvent) {
     const kind = options[0]?.kind;
@@ -267,7 +273,7 @@
     />
   </div>
   {#if options.length}
-    <ul class="pop" role="listbox" aria-label="Suggestions">
+    <ul class="pop" bind:this={pop} role="listbox" aria-label="Suggestions">
       {#each options as o, i (o.label + i)}
         <li role="option" aria-selected={i === active}>
           <button
@@ -380,6 +386,8 @@
     top: calc(100% + var(--space-1));
     left: 0;
     right: 0;
+    max-height: min(360px, 60vh);
+    overflow-y: auto;
     margin: 0;
     padding: var(--space-1);
     list-style: none;

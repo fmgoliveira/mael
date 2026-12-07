@@ -154,7 +154,7 @@ export function valueSuggestions(
         s.label.toLowerCase().includes(needle) ||
         (s.sub ?? '').toLowerCase().includes(needle),
     )
-    .slice(0, 8)
+    .slice(0, 20)
     .map((s) => ({ label: s.label, sub: s.sub, token: `${neg}${op}:${quoteIf(s.value)}` }));
 }
 

@@ -43,6 +43,9 @@ describe('search suggestions', () => {
     expect(tokens('has', '')).toEqual(['has:attachment']);
     expect(tokens('category', 'news')).toEqual(['category:newsletters']);
     expect(tokens('in', 'done')).toEqual(['in:archive']);
+    expect(tokens('in', '')).toEqual(
+      expect.arrayContaining(['in:inbox', 'in:spam', 'in:trash', 'in:clients']),
+    );
     expect(tokens('in', 'cli')).toEqual(['in:clients']);
     expect(tokens('label', '')).toEqual(['label:clients', 'label:"q1 plans"']);
     expect(tokens('account', 'work')).toEqual(['account:me@work.test']);
