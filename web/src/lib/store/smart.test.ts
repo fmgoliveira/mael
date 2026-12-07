@@ -84,6 +84,19 @@ describe('buildEntries', () => {
     expect(tops[i + 1]! - tops[i]!).toBe(44);
   });
 
+  it('folds Pinned into one summary row too', () => {
+    const entries = buildEntries(sample(), opts({ collapsed: ['pinned'] }));
+    expect(entries[0]).toMatchObject({ kind: 'stack', group: 'pinned', count: 1 });
+    expect(entries.some((e) => e.kind === 'header' && e.group === 'pinned')).toBe(false);
+    const open = buildEntries(sample(), opts());
+    expect(open[0]).toMatchObject({
+      kind: 'header',
+      group: 'pinned',
+      collapsible: true,
+      bulk: false,
+    });
+  });
+
   it('does not collapse People even if listed', () => {
     const entries = buildEntries(sample(), opts({ collapsed: ['people'] }));
     expect(entries.some((e) => e.kind === 'stack')).toBe(false);

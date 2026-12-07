@@ -46,7 +46,7 @@ export const GROUP_TITLES: Record<Group, string> = {
   notifications: 'Notifications',
   newsletters: 'Newsletters',
 };
-const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
+const COLLAPSIBLE: Group[] = ['pinned', 'invitations', 'notifications', 'newsletters'];
 
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
 export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
@@ -139,7 +139,7 @@ function pushGroup(
   const collapsible = COLLAPSIBLE.includes(group);
   const collapsed = collapsible && o.collapsed.includes(group);
   // A collapsed bundle is just its summary row; an open one gets a header to fold it again.
-  if ((header && !collapsed) || group === 'pinned') {
+  if ((header || group === 'pinned') && !collapsed) {
     out.push({
       kind: 'header',
       key: `h:${group}`,
@@ -149,7 +149,7 @@ function pushGroup(
       unread,
       collapsible,
       collapsed,
-      bulk: collapsible,
+      bulk: collapsible && group !== 'pinned',
     });
   }
   if (collapsed) {

@@ -190,9 +190,22 @@
 {#snippet entryRow(e: Entry)}
   {#if e.kind === 'header'}
     <div class="header">
-      <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
-      <span class="gname">{e.title}</span>
-      <span class="gc">{e.count}</span>
+      {#if e.collapsible}
+        <button
+          class="htoggle"
+          aria-expanded={!e.collapsed}
+          title="Collapse {e.title}"
+          onclick={() => toggleCollapsed(e.group)}
+        >
+          <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
+          <span class="gname">{e.title}</span>
+          <span class="gc">{e.count}</span>
+        </button>
+      {:else}
+        <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
+        <span class="gname">{e.title}</span>
+        <span class="gc">{e.count}</span>
+      {/if}
       {#if e.bulk}
         <button class="bulk" onclick={() => actions.done(groupIds(e.group))}>Mark all done</button>
       {/if}
@@ -335,6 +348,28 @@
     transform: rotate(180deg);
   }
   .hbtn:hover {
+    background: var(--bg-hover);
+  }
+  /* The whole label folds the group, like the bundle rows unfold it. */
+  .htoggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    align-self: stretch;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .header:has(.htoggle) {
+    margin-inline: var(--space-2);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    transition: background-color var(--dur-instant) var(--ease-out);
+  }
+  .header:has(.htoggle:hover) {
     background: var(--bg-hover);
   }
   .bulk {
