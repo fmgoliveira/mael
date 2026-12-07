@@ -117,6 +117,11 @@ fn all_ops() -> Vec<Op> {
             thread_id: ThreadId::new("t1"),
             mark_done: true,
         },
+        Op::CreateLabel {
+            mailbox_id: MailboxId::new("m9"),
+            account_id: AccountId::new("a1"),
+            name: "Receipts".into(),
+        },
         Op::SetSetting {
             key: "density".into(),
             value: json!({"mode": "compact"}),
@@ -131,6 +136,7 @@ fn all_ops() -> Vec<Op> {
             | Op::Trash { .. }
             | Op::Move { .. }
             | Op::Label { .. }
+            | Op::CreateLabel { .. }
             | Op::MarkRead { .. }
             | Op::Star { .. }
             | Op::Pin { .. }

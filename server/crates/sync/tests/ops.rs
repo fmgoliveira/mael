@@ -2513,3 +2513,100 @@ async fn mail_from_yourself_does_not_notify() {
     e.sync_live().await;
     assert!(pushes.0.lock().unwrap().is_empty());
 }
+
+// ---- creating labels ----
+
+#[tokio::test]
+async fn a_new_label_exists_at_the_provider_and_can_be_used_at_once() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    let id = mael_proto::MailboxId::new("new-label-1");
+    for op_id in ["c1", "c2"] {
+        let out = e
+            .run(
+                op_id,
+                Op::CreateLabel {
+                    mailbox_id: id.clone(),
+                    account_id: AccountId::new("a1"),
+                    name: "Receipts".into(),
+                },
+            )
+            .await;
+        assert!(applied(&out), "{op_id} (a retry is harmless): {out:?}");
+    }
+    assert_eq!(e.mailbox_id("Receipts").await, "new-label-1");
+
+    let out = e
+        .run(
+            "c3",
+            Op::Label {
+                thread_ids: vec![t.clone()],
+                add: vec![id.clone()],
+                remove: vec![],
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.server.list("Receipts").len(), 1);
+}
+
+#[tokio::test]
+async fn bad_label_names_and_duplicates_are_refused() {
+    let e = env().await;
+    e.sync().await;
+    for (i, name) in ["", " Padded", "a/b", "back\\slash", "tab\tname"]
+        .iter()
+        .enumerate()
+    {
+        let out = e
+            .run(
+                &format!("b{i}"),
+                Op::CreateLabel {
+                    mailbox_id: mael_proto::MailboxId::new(format!("x{i}")),
+                    account_id: AccountId::new("a1"),
+                    name: (*name).into(),
+                },
+            )
+            .await;
+        assert!(!failed(&out).is_empty(), "{name:?} should be refused");
+    }
+    let long = "x".repeat(101);
+    let out = e
+        .run(
+            "long",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xl"),
+                account_id: AccountId::new("a1"),
+                name: long,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("100"));
+    // A name that exists already (any case) is refused, folders included.
+    let out = e
+        .run(
+            "dup",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xd"),
+                account_id: AccountId::new("a1"),
+                name: "archive".into(),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("already exists"), "{out:?}");
+    // Somebody else's account is not found.
+    let out = e
+        .run(
+            "other",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xo"),
+                account_id: AccountId::new("nope"),
+                name: "Fine".into(),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not found"));
+}

@@ -382,6 +382,14 @@ impl OpsEngine {
                 add,
                 remove,
             } => self.label(s, user_id, thread_ids, add, remove).await,
+            Op::CreateLabel {
+                mailbox_id,
+                account_id,
+                name,
+            } => {
+                self.create_label(s, user_id, mailbox_id.as_str(), account_id.as_str(), name)
+                    .await
+            }
             Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
             Op::Snooze { thread_ids, until } => self.snooze(s, user_id, thread_ids, until.0).await,
             Op::Unsnooze { thread_ids } => self.unsnooze_now(s, user_id, thread_ids).await,
