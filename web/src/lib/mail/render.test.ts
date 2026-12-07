@@ -37,7 +37,7 @@ describe('renderHtml', () => {
     expect(blocked.srcdoc).not.toContain(' src="/api/v1/img');
     const allowed = html(src, true);
     expect(allowed.blockedImages).toBe(0);
-    expect(allowed.srcdoc).toContain('src="/api/v1/img?u=abc&amp;sig=def"');
+    expect(allowed.srcdoc).toContain(`src="${origin}/api/v1/img?u=abc&amp;sig=def"`);
   });
 
   it('never turns a non-proxy URL into a loadable src', () => {
