@@ -20,6 +20,8 @@
     <color name="mael_on_accent">#FF0E1430</color>
     <color name="mael_accent_soft">#FF232B47</color>
     <color name="mael_accent_ink">#FF9BAEFF</color>
+    <color name="mael_find_match">#FF6E5A12</color>
+    <color name="mael_find_current">#FF8A5C0A</color>
     <color name="mael_snooze">#FFF0B354</color>
     <color name="mael_snooze_soft">#FF3A2E17</color>
     <color name="mael_done">#FF5BC98F</color>
