@@ -82,14 +82,17 @@
   type Option = { label: string; sub?: string; pick: () => void };
   const options = $derived.by((): Option[] => {
     if (!focused) return [];
-    if (addr)
+    // Captured: `addr` is derived from `text`, so it is gone as soon as `pick` clears the operator.
+    const a = addr;
+    if (a)
       return people.map((p) => ({
         label: p.name || p.email,
         sub: p.name ? p.email : undefined,
         pick: () => {
-          text = text.slice(0, addr.start).trim();
-          addChip(`${addr.op}:${p.email}`);
+          text = text.slice(0, a.start).trim();
+          addChip(`${a.op}:${p.email}`);
           active = 0;
+          input?.focus();
         },
       }));
     if (!text.trim() && !chips.length)
@@ -206,7 +209,8 @@
       }}
       onblur={() => {
         // Let a click on a suggestion land first.
-        setTimeout(() => (focused = false), 120);
+        // Focus may already be back (a chip's buttons hand it back to the box).
+        setTimeout(() => (focused = document.activeElement === input), 120);
         const w = text.trim();
         if (isOperator(w)) {
           text = '';

@@ -32,6 +32,7 @@ vi.mock('../sync/mail.svelte', () => ({
 
 import { toasts } from '../toast.svelte';
 import { list } from '../list.svelte';
+import { ui } from '../ui.svelte';
 import * as actions from './index';
 
 const ops = () => state.dispatched as Op[];
@@ -125,6 +126,38 @@ describe('action → op mapping', () => {
     state.threads.set('9', thread('9', { unread: true }));
     await actions.markRead(['9']);
     expect(ops()[0]).toEqual({ op: 'mark_read', thread_ids: ['9'], read: true });
+  });
+
+  it('read and unread show a toast whose undo restores each conversation', async () => {
+    state.cancelResult = false;
+    state.threads.set('9', thread('9', { unread: true }));
+    await actions.markRead(['9', '1'], true);
+    expect(toasts.items[0]!.message).toBe('2 conversations marked as read');
+    toasts.undoLatest();
+    await vi.waitFor(() => expect(ops()).toHaveLength(2));
+    expect(ops()[1]).toEqual({ op: 'mark_read', thread_ids: ['9'], read: false });
+    await actions.markRead(['1'], false);
+    expect(toasts.items.at(-1)!.message).toBe('Marked as unread');
+  });
+
+  it('the automatic mark-read on opening is quiet', async () => {
+    state.threads.set('9', thread('9', { unread: true }));
+    await actions.markRead(['9'], true, { quiet: true });
+    expect(toasts.items).toEqual([]);
+  });
+
+  it('closes an open conversation when it leaves the list, or is marked unread', async () => {
+    const left: string[][] = [];
+    ui.threadsLeft = (ids) => left.push(ids);
+    await actions.done(['1']);
+    await actions.trash(['2']);
+    await actions.snooze(['3'], Date.now() + 3_600_000);
+    await actions.markRead(['1'], false);
+    await actions.markRead(['1'], true);
+    await actions.pin(['1']);
+    await actions.blockSender('x@y.z', ['2']);
+    expect(left).toEqual([['1'], ['2'], ['3'], ['1'], ['2']]);
+    ui.threadsLeft = () => {};
   });
 
   it('uses the selection, else the cursor, when no ids are passed', async () => {

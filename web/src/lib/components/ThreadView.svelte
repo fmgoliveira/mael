@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as actions from '../actions';
   import type { Message } from '../proto/Message';
   import { router } from '../router.svelte';
@@ -13,6 +14,7 @@
   import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import EmptyState from './EmptyState.svelte';
+  import FindBar from './FindBar.svelte';
   import Icon from './Icon.svelte';
   import LabelChip from './LabelChip.svelte';
   import MessageCard from './MessageCard.svelte';
@@ -46,8 +48,29 @@
     loaded = false;
   });
 
+  /** Find in conversation: every message opens while there is something to find. */
+  let finding = $state(false);
+  let scroller: HTMLElement | undefined = $state();
+  let column: HTMLElement | undefined = $state();
+  // Ctrl+F looks for an open conversation; a different one closes the bar.
+  $effect(() => {
+    untrack(() => ui.readers++);
+    return () =>
+      untrack(() => {
+        ui.readers--;
+        ui.closeFind();
+      });
+  });
+  $effect(() => {
+    void threadId;
+    untrack(() => ui.closeFind());
+  });
+  $effect(() => {
+    if (!ui.find.open) finding = false;
+  });
+
   const isOpen = (m: Message, i: number) =>
-    toggled[m.id] ?? (i === messages.length - 1 || !m.flags.seen);
+    (finding && ui.find.open) || (toggled[m.id] ?? (i === messages.length - 1 || !m.flags.seen));
 
   const starred = $derived(starOverride ?? messages.some((m) => m.flags.flagged));
 
@@ -64,7 +87,7 @@
     if (!t?.unread || mode === 'manual') return;
     const id = t.id;
     const timer = setTimeout(
-      () => void actions.markRead([id], true),
+      () => void actions.markRead([id], true, { quiet: true }),
       mode === 'immediately' ? 0 : 1000,
     );
     return () => clearTimeout(timer);
@@ -140,9 +163,13 @@
     </header>
   {/if}
 
+  {#if ui.find.open}
+    <FindBar root={column} {scroller} onsearching={(on) => (finding = on)} />
+  {/if}
+
   {#key threadId}
-    <div class="scroll">
-      <div class="column">
+    <div class="scroll" bind:this={scroller}>
+      <div class="column" bind:this={column}>
         <h1 class="t-title">{thread.subject || '(no subject)'}</h1>
         <div class="meta">
           {#if account}<span class="acct">
@@ -200,7 +227,7 @@
             <Button
               size="sm"
               variant="ghost"
-              onclick={() => actions.blockSender(thread.participants[0]?.email ?? '')}
+              onclick={() => actions.blockSender(thread.participants[0]?.email ?? '', [threadId])}
             >
               Block
             </Button>

@@ -5,6 +5,7 @@ import { list } from '../list.svelte';
 import { mail } from '../sync/mail.svelte';
 import { whenText } from '../schedule';
 import { toasts } from '../toast.svelte';
+import { ui } from '../ui.svelte';
 
 /** Runs `op`, then offers Undo. Undo withdraws the op if it has not left yet, otherwise sends the inverse. */
 async function perform(op: Op, message: string, inverse: Op[], toast = true): Promise<void> {
@@ -33,12 +34,18 @@ function resolve(ids?: string[]): ThreadSummary[] {
   return threadsOf(ids?.length ? ids : list.targets());
 }
 
+/** The threads leave the list: the cursor moves to a neighbour and an open conversation closes. */
+function leave(tids: string[]): void {
+  list.settleAfterRemoval(tids);
+  if (tids.length) ui.threadsLeft(tids);
+}
+
 /** Mark as done (archive). */
 export async function done(ids?: string[]): Promise<void> {
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
-  list.settleAfterRemoval(tids);
+  leave(tids);
   await perform(
     { op: 'archive', thread_ids: tids },
     plural(ts.length, 'Marked as done', '{n} conversations marked as done'),
@@ -51,7 +58,7 @@ export async function notDone(ids?: string[]): Promise<void> {
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
-  list.settleAfterRemoval(tids);
+  leave(tids);
   await perform(
     { op: 'undone', thread_ids: tids },
     plural(ts.length, 'Moved back to the inbox', '{n} conversations moved back'),
@@ -73,12 +80,34 @@ export async function pin(ids?: string[], pinned?: boolean): Promise<void> {
   );
 }
 
-/** Mark read or unread. With no explicit value, toggles based on the first target. */
-export async function markRead(ids?: string[], read?: boolean): Promise<void> {
+/**
+ * Mark read or unread. With no explicit value, marks read if any target is unread.
+ * Marking unread closes an open conversation (reading it would mark it read again).
+ * `quiet` is for the automatic mark-read on opening: no toast.
+ */
+export async function markRead(
+  ids?: string[],
+  read?: boolean,
+  opts: { quiet?: boolean } = {},
+): Promise<void> {
   const ts = resolve(ids);
   if (!ts.length) return;
   const value = read ?? ts.some((t) => t.unread);
-  await perform({ op: 'mark_read', thread_ids: ts.map((t) => t.id), read: value }, '', [], false);
+  const tids = ts.map((t) => t.id);
+  if (!value) ui.threadsLeft(tids);
+  // Undo restores only the conversations this changed.
+  const changed = ts.filter((t) => t.unread === value).map((t) => t.id);
+  const inverse: Op[] = changed.length
+    ? [{ op: 'mark_read', thread_ids: changed, read: !value }]
+    : [];
+  await perform(
+    { op: 'mark_read', thread_ids: tids, read: value },
+    value
+      ? plural(ts.length, 'Marked as read', '{n} conversations marked as read')
+      : plural(ts.length, 'Marked as unread', '{n} conversations marked as unread'),
+    inverse,
+    !opts.quiet,
+  );
 }
 
 /** Delete (move to Trash). */
@@ -86,7 +115,7 @@ export async function trash(ids?: string[]): Promise<void> {
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
-  list.settleAfterRemoval(tids);
+  leave(tids);
   // Restore every thread's exact previous labels (and pin) on undo.
   const inverse: Op[] = ts.flatMap((t) => {
     const trashId = mail.mb.find(t.account_id, 'trash');
@@ -108,7 +137,7 @@ export async function move(ids: string[] | undefined, mailboxId: string): Promis
   const ts = resolve(ids);
   if (!ts.length) return;
   const name = mail.mb.get(mailboxId)?.name ?? 'folder';
-  list.settleAfterRemoval(ts.map((t) => t.id));
+  leave(ts.map((t) => t.id));
   const inverse: Op[] = ts.map((t) => ({
     op: 'label',
     thread_ids: [t.id],
@@ -157,7 +186,7 @@ export async function snooze(ids: string[] | undefined, at: number): Promise<voi
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
-  list.settleAfterRemoval(tids);
+  leave(tids);
   await perform({ op: 'snooze', thread_ids: tids, until: at }, `Snoozed until ${whenText(at)}`, [
     { op: 'unsnooze', thread_ids: tids },
   ]);
@@ -168,7 +197,7 @@ export async function unsnooze(ids?: string[]): Promise<void> {
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
-  list.settleAfterRemoval(tids);
+  leave(tids);
   await perform(
     { op: 'unsnooze', thread_ids: tids },
     plural(ts.length, 'Back in the inbox', '{n} conversations back in the inbox'),
@@ -206,14 +235,15 @@ export async function allowSender(email: string): Promise<void> {
   ]);
 }
 
-/** Block a sender: their mail is moved to Spam (or Trash, see Settings → Gatekeeper). */
-export async function blockSender(email: string): Promise<void> {
+/** Block a sender: their mail is moved to Spam (or Trash, see Settings → Gatekeeper). `threadIds` leave the list with them. */
+export async function blockSender(email: string, threadIds: string[] = []): Promise<void> {
+  leave(threadIds);
   await perform({ op: 'block_sender', email }, `Blocked ${email}`, [{ op: 'allow_sender', email }]);
 }
 
 /** Leave the mailing list this conversation came from. */
 export async function unsubscribe(threadId: string, markDone: boolean): Promise<void> {
-  list.settleAfterRemoval(markDone ? [threadId] : []);
+  leave(markDone ? [threadId] : []);
   await perform(
     { op: 'unsubscribe', thread_id: threadId, mark_done: markDone },
     markDone ? 'Unsubscribed. Mail from this sender is marked done.' : 'Unsubscribed',

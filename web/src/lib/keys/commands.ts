@@ -59,9 +59,10 @@ function go(view: string): () => void {
   return () => router.go({ name: 'mail', view, threadId: null });
 }
 
-/** Escape peels one layer: selection, then the open conversation. */
+/** Escape peels one layer: the find bar, the selection, then the open conversation. */
 function back(): void {
-  if (list.selected.length) list.clearSelection();
+  if (ui.find.open) ui.closeFind();
+  else if (list.selected.length) list.clearSelection();
   else if (here()?.threadId) open(null);
 }
 
@@ -294,6 +295,25 @@ export const commands: Command[] = [
     group: 'Interface',
     icon: 'search',
     keys: { default: ['/'] },
+    run: () => openSearch(),
+  },
+  {
+    id: 'find',
+    title: 'Find in conversation, or search mail',
+    group: 'Interface',
+    icon: 'search',
+    inText: true,
+    keys: { default: ['Ctrl+f'] },
+    // Inside a conversation it finds in that conversation; anywhere else it opens search.
+    run: () => (ui.readers > 0 ? ui.openFind() : openSearch()),
+  },
+  {
+    id: 'search_mail',
+    title: 'Search mail',
+    group: 'Interface',
+    icon: 'search',
+    inText: true,
+    keys: { default: ['Ctrl+Shift+f'] },
     run: () => openSearch(),
   },
   {

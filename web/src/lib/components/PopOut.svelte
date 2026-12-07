@@ -21,6 +21,15 @@
     }
     if (composer.windows.length === 0) desktop.closeWindow();
   });
+  // A conversation window closes once its conversation leaves (done, deleted, moved…).
+  $effect(() => {
+    if (kind !== 'thread' || !id) return;
+    ui.threadsLeft = (ids) => {
+      // A moment's grace so the op is queued in the shared cache before the window goes.
+      if (ids.includes(id)) setTimeout(() => desktop.closeWindow(), 500);
+    };
+    return () => (ui.threadsLeft = () => {});
+  });
   // A full-window composer: the dock's "full" mode.
   $effect(() => {
     for (const w of composer.windows) if (w.mode !== 'full') composer.setMode(w.id, 'full');

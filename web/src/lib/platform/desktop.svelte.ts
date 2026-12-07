@@ -1,5 +1,6 @@
 import { auth } from '../auth/auth.svelte';
 import { ui } from '../ui.svelte';
+import { router } from '../router.svelte';
 import { mail } from '../sync/mail.svelte';
 import { isDesktop } from './index';
 import { parseMailto } from './mailto';
@@ -77,7 +78,13 @@ class Desktop {
     if (a.action === 'done') await mail.dispatch({ op: 'archive', thread_ids: ids });
     else if (a.action === 'read')
       await mail.dispatch({ op: 'mark_read', thread_ids: ids, read: true });
-    else if (a.action === 'reply') {
+    else if (a.action === 'open') {
+      // A press on the toast itself: bring the window up on that conversation.
+      await invoke('show_main');
+      const r = router.route;
+      const view = r.name === 'mail' ? r.view : 'all_inboxes';
+      router.go({ name: 'mail', view, threadId: a.thread_id });
+    } else if (a.action === 'reply') {
       await invoke('show_main');
       ui.compose({ kind: 'reply', threadId: a.thread_id, messageId: '' });
     }
@@ -131,7 +138,8 @@ class Desktop {
 }
 
 interface ToastAction {
-  action: 'done' | 'read' | 'reply';
+  /** `open` is a press on the toast body rather than one of its buttons. */
+  action: 'open' | 'done' | 'read' | 'reply';
   thread_id: string;
 }
 

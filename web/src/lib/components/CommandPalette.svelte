@@ -42,7 +42,7 @@
     for (const c of commands) {
       if (c.needsThread && !hasTarget) continue;
       // The palette opens itself and the cheat sheet can be reached from here.
-      if (c.id === 'palette' || c.id === 'search') continue;
+      if (c.id === 'palette' || c.id === 'search' || c.id === 'search_mail') continue;
       out.push({
         id: `cmd:${c.id}`,
         title: c.title,
