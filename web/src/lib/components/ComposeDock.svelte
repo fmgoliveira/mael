@@ -200,7 +200,10 @@
           onfiles={(f) => void composer.attach(w.id, f)}
         >
           {#snippet after()}
-            {#if w.signatureHtml.trim()}<SignaturePreview html={w.signatureHtml} />{/if}
+            {#if w.signatureHtml.trim()}<SignaturePreview
+                html={w.signatureHtml}
+                onedit={() => composer.editSignatureInline(w.id)}
+              />{/if}
           {/snippet}
         </EditorPane>
       {/await}

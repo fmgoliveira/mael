@@ -126,10 +126,12 @@ test('the chosen signature shows under the body', async ({ page, context }) => {
     .click();
   const sig = win.frameLocator('iframe[title="Signature"]');
   await expect(sig.getByText('Francisco')).toBeVisible();
-  await win.getByRole('button', { name: 'Signature' }).click();
-  await page
-    .getByRole('listbox', { name: 'Signature' })
-    .getByRole('option', { name: 'No signature' })
-    .click();
+  // Clicking it moves it into the text, where it can be edited for this message.
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await win.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(win.locator('iframe[title="Signature"]')).toHaveCount(0);
+  await expect(body).toContainText('Francisco');
+  await body.pressSequentially(' (on holiday)');
+  await expect(body).toContainText('Mael (on holiday)');
+  await expect(win.getByRole('button', { name: 'Signature' })).toHaveText(/No signature/);
 });

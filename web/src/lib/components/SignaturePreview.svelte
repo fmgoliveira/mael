@@ -7,7 +7,7 @@
   import { escapeHtml, readerTheme } from '../mail/render';
   import { theme } from '../theme.svelte';
 
-  let { html }: { html: string } = $props();
+  let { html, onedit }: { html: string; onedit?: () => void } = $props();
 
   let frame: HTMLIFrameElement | undefined = $state();
   let height = $state(24);
@@ -41,7 +41,14 @@
 </script>
 
 <div class="sig">
-  <span class="label">Signature</span>
+  <div class="head">
+    <span class="label">Signature</span>
+    {#if onedit}
+      <button type="button" class="edit" title="Edit for this message" onclick={onedit}>
+        Edit
+      </button>
+    {/if}
+  </div>
   <iframe
     bind:this={frame}
     title="Signature"
@@ -52,20 +59,52 @@
     style:height="{height}px"
     onload={measure}
   ></iframe>
+  {#if onedit}
+    <!-- The whole signature is a click target too; the Edit button above is the keyboard path. -->
+    <button type="button" class="hit" tabindex="-1" aria-label="Edit signature" onclick={onedit}
+    ></button>
+  {/if}
 </div>
 
 <style>
   .sig {
+    position: relative;
     margin-top: var(--space-2);
     padding-top: var(--space-3);
     border-top: 1px dashed var(--line);
   }
-  .label {
-    display: block;
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     margin-bottom: var(--space-1);
+  }
+  .edit {
+    height: 22px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--accent-ink);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .edit:hover {
+    background: var(--bg-hover);
+  }
+  .label {
     color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
+  }
+  .hit {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: 28px;
+    width: 100%;
+    background: transparent;
+    cursor: text;
   }
   iframe {
     display: block;

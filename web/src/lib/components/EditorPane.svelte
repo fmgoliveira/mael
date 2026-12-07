@@ -72,6 +72,16 @@
     }
   }
 
+  /** What the editor last reported, so `html` changes that came from typing are not fed back in. */
+  let lastHtml = html;
+  // Content set from outside (a template, the signature moved into the text) replaces the document.
+  $effect(() => {
+    const next = html;
+    if (!editor || next === lastHtml) return;
+    lastHtml = next;
+    editor.chain().setContent(next, { emitUpdate: false }).focus('end').run();
+  });
+
   onMount(() => {
     const ed = new Editor({
       element: mount!,
@@ -122,7 +132,10 @@
           return false;
         },
       },
-      onUpdate: ({ editor: e }) => onchange(e.isEmpty ? '' : e.getHTML()),
+      onUpdate: ({ editor: e }) => {
+        lastHtml = e.isEmpty ? '' : e.getHTML();
+        onchange(lastHtml);
+      },
       onTransaction: () => tick++,
     });
     editor = ed;
