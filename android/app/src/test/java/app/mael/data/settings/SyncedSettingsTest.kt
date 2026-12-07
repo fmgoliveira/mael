@@ -41,3 +41,36 @@ class SyncedSettingsTest {
         assertEquals(SmartInboxMode.Rows, s.smartInbox)
     }
 }
+
+class ServerPreferencesTest {
+    @Test fun `server preferences default to off and the server's categories`() {
+        val d = SyncedSettings.from(emptyList())
+        assertEquals(emptySet<String>(), d.gatekeeper)
+        assertEquals(false, d.blockToTrash)
+        assertEquals(null, d.notifyCategories)
+    }
+
+    @Test fun `gatekeeper, blocked mail and notification categories are read from their keys`() {
+        val s = SyncedSettings.from(
+            listOf(
+                Setting("gatekeeper.acc1", JsonPrimitive(true)),
+                Setting("gatekeeper.acc2", JsonPrimitive(false)),
+                Setting(SyncedSettings.BLOCK_ACTION, JsonPrimitive("trash")),
+                Setting(SyncedSettings.NOTIFY_CATEGORIES, JsonArray(listOf(JsonPrimitive("people"), JsonPrimitive("newsletters")))),
+                Setting(SyncedSettings.UNDO_SECONDS, JsonPrimitive(5.0)),
+            ),
+        )
+        assertEquals(setOf("acc1"), s.gatekeeper)
+        assertEquals(true, s.blockToTrash)
+        assertEquals(setOf("people", "newsletters"), s.notifyCategories)
+        assertEquals(5, s.undoSeconds)
+    }
+
+    @Test fun `blocked mail goes to spam unless trash is chosen`() {
+        assertEquals(false, SyncedSettings.from(listOf(Setting(SyncedSettings.BLOCK_ACTION, JsonPrimitive("spam")))).blockToTrash)
+    }
+
+    @Test fun `an empty category list means nothing notifies`() {
+        assertEquals(emptySet<String>(), SyncedSettings.from(listOf(Setting(SyncedSettings.NOTIFY_CATEGORIES, JsonArray(emptyList())))).notifyCategories)
+    }
+}

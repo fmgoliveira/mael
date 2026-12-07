@@ -30,6 +30,8 @@ data class SyncedSettings(
     val gatekeeper: Set<String> = emptySet(),
     /** Where mail from blocked senders goes (server preference `gatekeeper.block_action`). */
     val blockToTrash: Boolean = false,
+    /** Categories that may notify (server preference `notify.categories`); null means the server's default. */
+    val notifyCategories: Set<String>? = null,
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -58,12 +60,14 @@ data class SyncedSettings(
                 gatekeeper = map.filter { (k, v) -> k.startsWith(GATEKEEPER) && k != BLOCK_ACTION && v.bool() == true }
                     .keys.map { it.removePrefix(GATEKEEPER) }.toSet(),
                 blockToTrash = map[BLOCK_ACTION].string() == "trash",
+                notifyCategories = map[NOTIFY_CATEGORIES].strings(),
             )
         }
 
         const val UNDO_SECONDS = "undo_seconds"
         const val GATEKEEPER = "gatekeeper."
         const val BLOCK_ACTION = "gatekeeper.block_action"
+        const val NOTIFY_CATEGORIES = "notify.categories"
 
         private fun JsonElement?.string() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
         private fun JsonElement?.bool() = (this as? JsonPrimitive)?.booleanOrNull
