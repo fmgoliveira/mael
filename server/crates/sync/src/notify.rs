@@ -107,22 +107,34 @@ impl OpsEngine {
                             .any(|f| own.contains(&f.email.to_ascii_lowercase()))
                 });
             if from_me {
+                tracing::info!(thread = %a.thread_id, reason = "from_self_or_draft", "push skipped");
                 continue;
             }
             let Some(t) = get_thread(&mut conn, &a.thread_id)
                 .await
                 .map_err(|e| e.to_string())?
             else {
+                tracing::info!(thread = %a.thread_id, reason = "thread_missing", "push skipped");
                 continue;
             };
             let in_inbox = t.labels.iter().any(|l| inbox_ids.contains(l));
-            if !in_inbox
-                || !t.unread
-                || t.muted
-                || t.screened
-                || t.snoozed_until.is_some()
-                || !wanted.iter().any(|w| w == category_name(t.category))
-            {
+            let skip = if !in_inbox {
+                Some("not_in_inbox")
+            } else if !t.unread {
+                Some("already_read")
+            } else if t.muted {
+                Some("muted")
+            } else if t.screened {
+                Some("screened")
+            } else if t.snoozed_until.is_some() {
+                Some("snoozed")
+            } else if !wanted.iter().any(|w| w == category_name(t.category)) {
+                Some("category_not_wanted")
+            } else {
+                None
+            };
+            if let Some(reason) = skip {
+                tracing::info!(thread = %a.thread_id, category = category_name(t.category), reason, "push skipped");
                 continue;
             }
             done.push(a.thread_id.as_str());
