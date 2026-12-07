@@ -28,9 +28,12 @@ jobs:
         run: |
           image="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker build -f deploy/Dockerfile --build-arg PROFILE=release -t "$image:$TAG" -t "$image:latest" .
+          # Release candidates (a hyphen in the tag, e.g. v0.2.0-rc1) never move `latest`.
+          tags="-t $image:$TAG"
+          case "$TAG" in *-*) ;; *) tags="$tags -t $image:latest" ;; esac
+          docker build -f deploy/Dockerfile --build-arg PROFILE=release $tags .
           docker push "$image:$TAG"
-          docker push "$image:latest"
+          case "$TAG" in *-*) ;; *) docker push "$image:latest" ;; esac
 
   desktop:
     runs-on: windows-latest
