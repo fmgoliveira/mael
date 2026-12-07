@@ -51,6 +51,9 @@ data class NewMail(val accountId: String, val threadId: String) {
     }
 }
 
+/** What a notification says while the conversation cannot be loaded (the account shows as its subtext). */
+val PLAIN = NotificationText("New mail", "Details appear once Mael reaches your server. Tap to open.", "Details appear once Mael reaches your server. Tap to open.")
+
 /** What a new-mail notification says. */
 data class NotificationText(val title: String, val text: String, val bigText: String)
 
@@ -169,37 +172,55 @@ class PushManager(
             Log.i(TAG, "no notification: signed out")
             return
         }
+        if (showDetails(n, fetchMs)) return
+        // Offline, slow or the server is busy: say there is mail without saying what, and fill the details
+        // in as soon as the phone can reach the server.
         val account = mail.accounts.first().firstOrNull { it.id == n.accountId }
-        val generic = suspend {
-            notifier.show(n, account, NotificationText("New mail", account?.email.orEmpty(), account?.email.orEmpty()), replyable = false, buttons = buttons())
-        }
+        notifier.show(n, account, PLAIN, replyable = false, buttons = buttons())
+        PushRetryWorker.schedule(app, n)
+    }
+
+    /**
+     * Fetches [n]'s conversation and shows (or replaces) its notification with the sender and subject, or
+     * removes it when the conversation was read or muted meanwhile. False when it could not be fetched.
+     */
+    suspend fun showDetails(n: NewMail, fetchMs: Long = FETCH_MS, quiet: Boolean = false): Boolean {
         val fetched = try {
             withTimeoutOrNull(fetchMs) { mail.refreshThread(n.threadId) } != null
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.i(TAG, "conversation fetch failed: ${(e as? ApiException)?.let { "status ${it.status}" } ?: e.javaClass.simpleName}")
             false
         }
         if (!fetched) {
-            // Offline, slow or the server is busy: say there is mail without saying what.
-            Log.i(TAG, "generic notification: the conversation could not be fetched in time")
-            generic()
-            return
+            Log.i(TAG, "plain notification: the conversation could not be fetched in time")
+            return false
         }
         val thread = mail.thread(n.threadId).first()
         if (thread == null) {
-            Log.i(TAG, "generic notification: the conversation is not in the cache")
-            generic()
-            return
+            Log.i(TAG, "plain notification: the conversation is not in the cache")
+            return false
         }
         if (!thread.unread || thread.muted) {
             Log.i(TAG, "no notification: already read or muted")
             notifier.cancel(n.threadId)
-            return
+            return true
         }
+        val account = mail.accounts.first().firstOrNull { it.id == n.accountId }
         val last = mail.messages(n.threadId).first().maxByOrNull { it.headers.date }
         val text = notificationText(last?.headers?.from?.firstOrNull(), thread.subject, last?.snippet ?: thread.snippet)
-        notifier.show(n, account, text, replyable = last != null, buttons = buttons())
+        notifier.show(n, account, text, replyable = last != null, buttons = buttons(), quiet = quiet)
+        return true
+    }
+
+    /**
+     * Called later for a plain notification still on screen: fills in sender and subject without
+     * sounding again. False when the server is still out of reach (try again).
+     */
+    suspend fun upgrade(n: NewMail): Boolean {
+        if (auth.session.first() == null || !notifier.isShown(n.threadId)) return true
+        return showDetails(n, fetchMs = RETRY_FETCH_MS, quiet = true)
     }
 
     private companion object {
@@ -207,6 +228,9 @@ class PushManager(
 
         /** How long the conversation may take to load before a generic notification goes up instead. */
         const val FETCH_MS = 6_000L
+
+        /** A retry runs in the background with the network up, so it may wait longer. */
+        const val RETRY_FETCH_MS = 30_000L
         val RETRY_MS = longArrayOf(0, 10_000, 60_000, 300_000)
     }
 }

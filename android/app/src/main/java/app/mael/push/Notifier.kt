@@ -45,6 +45,7 @@ class Notifier(private val context: Context) {
         text: NotificationText,
         replyable: Boolean,
         buttons: List<NotifyAction> = NotifyAction.DEFAULT,
+        quiet: Boolean = false,
     ) {
         if (!allowed()) return
         ensureChannel()
@@ -60,6 +61,7 @@ class Notifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setGroup(group)
             .setAutoCancel(true)
+            .setSilent(quiet)
             .setContentIntent(openThread(n.threadId))
         for (b in notificationButtons(buttons, replyable)) {
             if (b == NotifyAction.Reply) {
@@ -107,6 +109,13 @@ class Notifier(private val context: Context) {
             active.any { it.tag != group && it.tag !in cancelled && it.notification.group == group }
         }
         if (group != null && !left) nm.cancel(group, ID)
+    }
+
+    /** Is the notification of [threadId] still on screen (not opened, swiped away or cancelled)? */
+    fun isShown(threadId: String): Boolean {
+        val tag = threadTag(threadId)
+        if (synchronized(cancelled) { tag in cancelled }) return false
+        return nm.activeNotifications.any { it.tag == tag }
     }
 
     /** Thread tags cancelled by this process (until shown again). */
