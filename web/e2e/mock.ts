@@ -81,6 +81,7 @@ export class MockServer {
   drafts = new Map<string, Draft>();
   /** Mail waiting to be sent (scheduled, in the undo window). */
   scheduled: ScheduledSend[] = [];
+  signatures: { id: string; name: string; html: string }[] = [];
   rules: Rule[] = [];
   rulesTested: Rule[] = [];
   /** Set when rules or scheduled mail changed, so the next changes page announces it. */
@@ -368,8 +369,8 @@ export async function installMock(
       return json(route, a);
     }
     if (path === '/drafts') return json(route, { drafts: [...server.drafts.values()] });
-    if (path === '/signatures' || path === '/templates' || path === '/views')
-      return json(route, []);
+    if (path === '/signatures') return json(route, server.signatures);
+    if (path === '/templates' || path === '/views') return json(route, []);
     if (path === '/scheduled') return json(route, server.scheduled);
     if (path === '/rules' && method === 'GET') return json(route, server.rules);
     if (path === '/rules/order' && method === 'POST') {

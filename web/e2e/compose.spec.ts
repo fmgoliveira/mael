@@ -105,3 +105,31 @@ test('Tab goes from the subject straight to the body; Alt+F10 reaches the toolba
   await expect(body).toBeFocused();
   await expect(win).toBeVisible();
 });
+
+test('the chosen signature shows under the body', async ({ page, context }) => {
+  const server = new MockServer({ threads: 4 });
+  server.signatures = [{ id: 's1', name: 'Personal', html: '<p>Francisco<br>Mael</p>' }];
+  await installMock(context, server);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  await expect(win.getByRole('textbox', { name: 'Message body' })).toBeVisible();
+  await expect(win.getByTitle('Signature', { exact: true })).toHaveCount(0);
+  await win.getByRole('button', { name: 'Signature' }).click();
+  await page
+    .getByRole('listbox', { name: 'Signature' })
+    .getByRole('option', { name: 'Personal' })
+    .click();
+  const sig = win.frameLocator('iframe[title="Signature"]');
+  await expect(sig.getByText('Francisco')).toBeVisible();
+  await win.getByRole('button', { name: 'Signature' }).click();
+  await page
+    .getByRole('listbox', { name: 'Signature' })
+    .getByRole('option', { name: 'No signature' })
+    .click();
+  await expect(win.locator('iframe[title="Signature"]')).toHaveCount(0);
+});

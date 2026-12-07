@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   /**
    * The rich-text editor (TipTap). Loaded lazily by `Composer.svelte`, so none of ProseMirror is in the initial bundle.
    * Pasted content is reduced to what the toolbar can produce. Pasted or dropped images go into the body (the server turns them into inline parts when sending); other files become attachments.
@@ -20,8 +21,11 @@
     autofocus?: boolean;
     /** Files chosen, dropped or pasted: the composer uploads them as attachments. */
     onfiles?: (files: File[]) => void;
+    /** Shown under the text, inside the scrolling area (the signature preview). */
+    after?: Snippet;
   };
-  let { html, onchange, onsend, autofocus = false, onfiles }: Props = $props();
+  let { html, onchange, onsend, autofocus = false, onfiles, after }: Props = $props();
+  let mount: HTMLDivElement | undefined = $state();
   let picker: HTMLInputElement | undefined = $state();
 
   let host: HTMLDivElement | undefined = $state();
@@ -70,7 +74,7 @@
 
   onMount(() => {
     const ed = new Editor({
-      element: host!,
+      element: mount!,
       content: html,
       extensions: [
         StarterKit.configure({
@@ -429,7 +433,10 @@
         onfiles(files);
       }
     }}
-  ></div>
+  >
+    <div bind:this={mount}></div>
+    {@render after?.()}
+  </div>
 </div>
 
 <style>
