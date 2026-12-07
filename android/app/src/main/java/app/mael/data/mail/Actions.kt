@@ -76,6 +76,23 @@ class Actions(private val repo: MailRepository) {
         )
     }
 
+    /** Moves to a folder; undo restores each thread's exact labels. */
+    suspend fun move(ts: List<ThreadSummary>, mailboxId: String, name: String): Undoable? {
+        if (ts.isEmpty()) return null
+        return Undoable(
+            "Moved to $name",
+            repo.perform(Op.Move(ts.map { it.id }, mailboxId)),
+            ts.map { t -> Op.Label(listOf(t.id), add = t.labels, remove = listOf(mailboxId)) },
+        )
+    }
+
+    /** Adds and removes labels. */
+    suspend fun label(ts: List<ThreadSummary>, add: List<String>, remove: List<String>): Undoable? {
+        if (ts.isEmpty()) return null
+        val ids = ts.map { it.id }
+        return Undoable("Labels updated", repo.perform(Op.Label(ids, add, remove)), listOf(Op.Label(ids, add = remove, remove = add)))
+    }
+
     suspend fun setCategory(ts: List<ThreadSummary>, category: Category): Undoable? {
         val moving = ts.filter { it.category != category }
         if (moving.isEmpty()) return null

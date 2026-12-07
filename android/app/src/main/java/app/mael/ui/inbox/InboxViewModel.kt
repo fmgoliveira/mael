@@ -178,12 +178,38 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
                 SwipeAction.Pin -> c.actions.pin(ts).let { null }
                 SwipeAction.MarkRead -> c.actions.markRead(ts).let { null }
                 SwipeAction.Snooze -> until?.let { (at, label) -> c.actions.snooze(ts, at, label) }
-                SwipeAction.None -> null
+                // These need a choice first: see [move] and [label].
+                SwipeAction.Move, SwipeAction.Label, SwipeAction.None -> null
             }
             selected.value = emptySet()
             undo?.let { toasts.tryEmit(it) }
         }
     }
+
+    /** Moves [ids] to a folder (picked after a swipe or from the selection bar). */
+    fun move(ids: Collection<String>, mailboxId: String, name: String) {
+        val ts = targets(ids)
+        if (ts.isEmpty()) return
+        viewModelScope.launch {
+            val undo = c.actions.move(ts, mailboxId, name)
+            selected.value = emptySet()
+            undo?.let { toasts.tryEmit(it) }
+        }
+    }
+
+    /** Adds or removes one label on [ids]. */
+    fun label(ids: Collection<String>, mailboxId: String, remove: Boolean) {
+        val ts = targets(ids)
+        if (ts.isEmpty()) return
+        viewModelScope.launch {
+            val undo = if (remove) c.actions.label(ts, emptyList(), listOf(mailboxId)) else c.actions.label(ts, listOf(mailboxId), emptyList())
+            selected.value = emptySet()
+            undo?.let { toasts.tryEmit(it) }
+        }
+    }
+
+    /** The threads behind [ids], for the pickers. */
+    fun threadsFor(ids: Collection<String>): List<ThreadSummary> = targets(ids)
 
     fun undo(u: Undoable) {
         viewModelScope.launch { c.actions.undo(u) }

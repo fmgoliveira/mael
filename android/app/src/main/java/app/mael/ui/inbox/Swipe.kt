@@ -7,6 +7,8 @@ enum class SwipeAction(val label: String) {
     Snooze("Snooze"),
     Delete("Delete"),
     MarkRead("Mark read"),
+    Move("Move to…"),
+    Label("Label…"),
     None("Nothing"),
 }
 

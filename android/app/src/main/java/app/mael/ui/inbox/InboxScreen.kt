@@ -1,5 +1,10 @@
 package app.mael.ui.inbox
 
+import androidx.compose.runtime.produceState
+import app.mael.data.proto.Account
+import app.mael.data.proto.Mailbox
+import app.mael.ui.components.PickerKind
+import app.mael.ui.components.MailboxPickerSheet
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -99,6 +104,9 @@ fun InboxScreen(
     val offline by vm.offline.collectAsStateWithLifecycle()
     val toasts = remember { SnackbarHostState() }
     var snoozing by remember { mutableStateOf<Collection<String>?>(null) }
+    var picking by remember { mutableStateOf<Pair<PickerKind, Collection<String>>?>(null) }
+    val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
+    val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var drawer by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(vm) {
@@ -118,7 +126,12 @@ fun InboxScreen(
 
     val selecting = state.selected.isNotEmpty()
     val act: (SwipeAction, Collection<String>) -> Unit = { action, ids ->
-        if (action == SwipeAction.Snooze) snoozing = ids else vm.act(action, ids)
+        when (action) {
+            SwipeAction.Snooze -> snoozing = ids
+            SwipeAction.Move -> picking = PickerKind.Move to ids
+            SwipeAction.Label -> picking = PickerKind.Label to ids
+            else -> vm.act(action, ids)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -201,6 +214,19 @@ fun InboxScreen(
         )
     }
 
+    picking?.let { (kind, ids) ->
+        MailboxPickerSheet(
+            kind = kind,
+            threads = vm.threadsFor(ids),
+            mailboxes = mailboxes,
+            accounts = accounts,
+            onPick = { r ->
+                picking = null
+                if (kind == PickerKind.Move) vm.move(ids, r.id, r.name) else vm.label(ids, r.id, remove = r.checked)
+            },
+            onDismiss = { picking = null },
+        )
+    }
     snoozing?.let { ids ->
         TimeSheet(
             title = "Snooze until",

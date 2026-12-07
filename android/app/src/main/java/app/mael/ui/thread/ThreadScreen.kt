@@ -71,6 +71,9 @@ import app.mael.ui.components.IconButton
 import app.mael.ui.components.LabelChip
 import app.mael.ui.components.MaelIcons
 import app.mael.ui.components.MenuItem
+import app.mael.ui.components.MailboxPickerSheet
+import app.mael.ui.components.PickerKind
+import app.mael.data.proto.Mailbox
 import app.mael.ui.components.Sheet
 import app.mael.ui.components.TimeSheet
 import app.mael.ui.components.maelShadow
@@ -108,6 +111,8 @@ fun ThreadScreen(
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var snoozing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<PickerKind?>(null) }
+    val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
     val reply: (String, Message?) -> Unit = { mode, m -> m?.let { onCompose(Routes.Composer(mode, threadId = it.threadId, messageId = it.id)) } }
     val thread = state.thread
     val list = rememberLazyListState()
@@ -191,8 +196,24 @@ fun ThreadScreen(
     }
 
     Sheet(more, onDismiss = { more = false }) {
+        MenuItem("Move to…", onClick = { more = false; picking = PickerKind.Move }, icon = MaelIcons.Folder)
+        MenuItem("Labels…", onClick = { more = false; picking = PickerKind.Label }, icon = MaelIcons.Tag)
         MenuItem("Mark as unread", onClick = { more = false; vm.markUnread(onBack) }, icon = MaelIcons.Mail)
         MenuItem("Delete", onClick = { more = false; vm.trash(onBack) }, icon = MaelIcons.Trash, danger = true)
+    }
+    val kind = picking
+    if (kind != null && thread != null) {
+        MailboxPickerSheet(
+            kind = kind,
+            threads = listOf(thread),
+            mailboxes = mailboxes,
+            accounts = accounts,
+            onPick = { r ->
+                picking = null
+                if (kind == PickerKind.Move) vm.move(r.id, r.name, onBack) else vm.label(r.id, remove = r.checked)
+            },
+            onDismiss = { picking = null },
+        )
     }
     if (snoozing) {
         TimeSheet(

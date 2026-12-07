@@ -171,7 +171,7 @@ private fun SwipeAction.colors(c: MaelColors): Pair<Color, Color> = when (this) 
     SwipeAction.Done -> c.doneSoft to c.done
     SwipeAction.Snooze -> c.snoozeSoft to c.snooze
     SwipeAction.Delete -> c.dangerSoft to c.danger
-    SwipeAction.Pin, SwipeAction.MarkRead -> c.accentSoft to c.accentInk
+    SwipeAction.Pin, SwipeAction.MarkRead, SwipeAction.Move, SwipeAction.Label -> c.accentSoft to c.accentInk
     SwipeAction.None -> c.bgInset to c.inkSubtle
 }
 
@@ -181,5 +181,7 @@ private fun SwipeAction.icon(): ImageVector? = when (this) {
     SwipeAction.Snooze -> MaelIcons.Clock
     SwipeAction.Delete -> MaelIcons.Trash
     SwipeAction.MarkRead -> MaelIcons.MailOpen
+    SwipeAction.Move -> MaelIcons.Folder
+    SwipeAction.Label -> MaelIcons.Tag
     SwipeAction.None -> null
 }

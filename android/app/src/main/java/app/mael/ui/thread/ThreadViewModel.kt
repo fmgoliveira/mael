@@ -162,6 +162,16 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     fun trash(then: () -> Unit) = leaveWith(c.actions::trash, then)
     fun snooze(at: Long, label: String, then: () -> Unit) = leaveWith({ c.actions.snooze(it, at, label) }, then)
 
+    /** Moves the conversation to [mailboxId] and leaves it (Undo on the inbox). */
+    fun move(mailboxId: String, name: String, then: () -> Unit) = leaveWith({ c.actions.move(it, mailboxId, name) }, then)
+
+    /** Adds or removes one label; the conversation stays open. */
+    fun label(mailboxId: String, remove: Boolean) {
+        viewModelScope.launch {
+            if (remove) c.actions.label(current(), emptyList(), listOf(mailboxId)) else c.actions.label(current(), listOf(mailboxId), emptyList())
+        }
+    }
+
     fun pin() {
         viewModelScope.launch { c.actions.pin(current()) }
     }

@@ -73,18 +73,19 @@ fun ReaderFrame(
     ) {
         AndroidView(
             factory = { ctx ->
-                readerWebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                ReaderTouchFrame(ctx).apply {
+                    addView(readerWebView(ctx), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
             },
-            update = { view: WebView ->
+            update = { frame: ReaderTouchFrame ->
+                val view = frame.getChildAt(0) as WebView
                 if (view.tag != doc) {
                     view.tag = doc
                     view.webViewClient = ReaderClient(policy, plainHttp, authHttp, onLink = { openLink.value(it) })
                     view.loadDataWithBaseURL(server.newBuilder().encodedPath("/").build().toString(), doc.html, "text/html", "utf-8", null)
                 }
             },
-            onRelease = { it.destroy() },
+            onRelease = { frame -> (frame.getChildAt(0) as? WebView)?.destroy() },
             modifier = Modifier.fillMaxWidth().testTag("reader"),
         )
     }

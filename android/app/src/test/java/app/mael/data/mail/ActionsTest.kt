@@ -39,6 +39,24 @@ class ActionsTest {
         assertEquals(listOf(Op.Archive(listOf("t")), Op.Undone(listOf("t"))), cache.listOps().map { it.op })
     }
 
+    @Test fun `move queues a move and its undo restores each thread's labels`() = runTest {
+        val (actions) = actions()
+        val u = actions.move(listOf(thread("t", labels = listOf("in", "work")), thread("u")), "ar", "Archive")!!
+        assertEquals("Moved to Archive", u.message)
+        assertEquals(listOf(Op.Move(listOf("t", "u"), "ar")), cache.listOps().map { it.op })
+        assertEquals(
+            listOf(Op.Label(listOf("t"), add = listOf("in", "work"), remove = listOf("ar")), Op.Label(listOf("u"), add = listOf("in"), remove = listOf("ar"))),
+            u.inverse,
+        )
+    }
+
+    @Test fun `label undo swaps what was added and removed`() = runTest {
+        val (actions) = actions()
+        val u = actions.label(listOf(thread("t")), add = listOf("work"), remove = emptyList())!!
+        assertEquals(listOf(Op.Label(listOf("t"), listOf("work"), emptyList())), cache.listOps().map { it.op })
+        assertEquals(listOf(Op.Label(listOf("t"), add = emptyList(), remove = listOf("work"))), u.inverse)
+    }
+
     @Test fun `delete undo restores exact labels and pin`() = runTest {
         cache.applyChanges(
             app.mael.data.proto.ChangesResponse(1, false, app.mael.data.proto.Upserts(mailboxes = testMailboxes), app.mael.data.proto.Deletes()),
