@@ -77,3 +77,31 @@ test('reply fills recipients, subject and a collapsed quote', async ({ page, con
   await expect(win.locator('.pill').first()).toBeVisible();
   await expect(win.getByRole('button', { name: 'Show quoted text' })).toBeVisible();
 });
+
+test('Tab goes from the subject straight to the body; Alt+F10 reaches the toolbar', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await expect(body).toBeVisible();
+  const subject = win.getByLabel('Subject');
+  await subject.fill('Hi');
+  await subject.press('Tab');
+  await expect(body).toBeFocused();
+
+  await body.press('Alt+F10');
+  await expect(win.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(win.getByRole('button', { name: 'Redo' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(body).toBeFocused();
+  await expect(win).toBeVisible();
+});
