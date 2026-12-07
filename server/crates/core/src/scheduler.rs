@@ -247,6 +247,18 @@ impl Scheduler {
     /// Runs every job that is due now and returns how many handlers ran. Jobs started here run
     /// at the same time (batch size from the config); the call returns when all have finished.
     pub async fn run_due(&self) -> Result<usize, StoreError> {
+        let running = self.start_due().await?;
+        let started = running.len();
+        for r in running {
+            // A panicking handler is caught inside `execute`; a join error cannot lose a job
+            // because its lease simply expires.
+            let _ = r.await;
+        }
+        Ok(started)
+    }
+
+    /// Claims every job that is due now and starts it, without waiting for it to finish.
+    async fn start_due(&self) -> Result<Vec<JoinHandle<()>>, StoreError> {
         let now = self.now_ms();
         let due = {
             let mut conn = self.inner.store.pool().acquire().await?;
@@ -269,13 +281,7 @@ impl Scheduler {
             let this = self.clone();
             running.push(tokio::spawn(async move { this.execute(job).await }));
         }
-        let started = running.len();
-        for r in running {
-            // A panicking handler is caught inside `execute`; a join error cannot lose a job
-            // because its lease simply expires.
-            let _ = r.await;
-        }
-        Ok(started)
+        Ok(running)
     }
 
     async fn execute(&self, job: JobRecord) {
@@ -290,18 +296,30 @@ impl Scheduler {
             None => JobOutcome::Failed(format!("no handler for jobs of kind {}", job.kind)),
             Some(h) => {
                 let j = job.clone();
-                match tokio::spawn(async move { h.run(&j).await }).await {
-                    Ok(o) => o,
-                    Err(_) => JobOutcome::Retry {
+                let mut task = tokio::spawn(async move { h.run(&j).await });
+                // A handler that hangs must not keep its job forever: once the lease is over
+                // another pass could claim it, so it is stopped and retried then.
+                match tokio::time::timeout(self.inner.config.lease, &mut task).await {
+                    Ok(Ok(o)) => o,
+                    Ok(Err(_)) => JobOutcome::Retry {
                         reason: "the handler panicked".into(),
                         after: None,
                     },
+                    Err(_) => {
+                        task.abort();
+                        JobOutcome::Retry {
+                            reason: "the handler timed out".into(),
+                            after: None,
+                        }
+                    }
                 }
             }
         };
         if let Err(e) = self.settle(&job, outcome).await {
             tracing::error!(kind = %job.kind, error = %e, "could not record a job result");
         }
+        // A retry may be due sooner than the loop's next look.
+        self.wake();
     }
 
     async fn settle(&self, job: &JobRecord, outcome: JobOutcome) -> Result<(), StoreError> {
@@ -336,13 +354,14 @@ impl Scheduler {
         }
     }
 
-    /// Starts the loop: run what is due (this is what catches up after downtime), sleep until
-    /// the next job, repeat. Abort the handle to stop it.
+    /// Starts the loop: start what is due (this is what catches up after downtime), sleep until
+    /// the next job, repeat. The loop never waits for a job to finish, so one slow job (a large
+    /// upload, an unreachable server) cannot hold back the others. Abort the handle to stop it.
     pub fn spawn(&self) -> JoinHandle<()> {
         let this = self.clone();
         tokio::spawn(async move {
             loop {
-                match this.run_due().await {
+                match this.start_due().await.map(|r| r.len()) {
                     // More may be due at once: go again without sleeping.
                     Ok(n) if n >= this.inner.config.batch as usize => continue,
                     Ok(_) => {}
