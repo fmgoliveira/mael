@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How this phone's last attempt to register for push went (Settings shows it). */
 data class PushRegistration(
@@ -158,22 +159,41 @@ class PushManager(
         }
     }
 
-    /** Fetches the thread the push names and shows it, unless it is already read or muted. */
-    suspend fun handle(n: NewMail) {
+    /**
+     * Fetches the thread the push names and shows it, unless it is already read or muted. When the fetch
+     * fails or takes longer than [fetchMs] it still says there is mail: a push never ends in silence.
+     */
+    suspend fun handle(n: NewMail, fetchMs: Long = FETCH_MS) {
         Log.i(TAG, "new-mail push received")
-        if (auth.session.first() == null) return
+        if (auth.session.first() == null) {
+            Log.i(TAG, "no notification: signed out")
+            return
+        }
         val account = mail.accounts.first().firstOrNull { it.id == n.accountId }
-        try {
-            mail.refreshThread(n.threadId)
+        val generic = suspend {
+            notifier.show(n, account, NotificationText("New mail", account?.email.orEmpty(), account?.email.orEmpty()), replyable = false, buttons = buttons())
+        }
+        val fetched = try {
+            withTimeoutOrNull(fetchMs) { mail.refreshThread(n.threadId) } != null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Offline or the server is busy: say there is mail without saying what.
-            notifier.show(n, account, NotificationText("New mail", account?.email.orEmpty(), account?.email.orEmpty()), replyable = false, buttons = buttons())
+            false
+        }
+        if (!fetched) {
+            // Offline, slow or the server is busy: say there is mail without saying what.
+            Log.i(TAG, "generic notification: the conversation could not be fetched in time")
+            generic()
             return
         }
-        val thread = mail.thread(n.threadId).first() ?: return
+        val thread = mail.thread(n.threadId).first()
+        if (thread == null) {
+            Log.i(TAG, "generic notification: the conversation is not in the cache")
+            generic()
+            return
+        }
         if (!thread.unread || thread.muted) {
+            Log.i(TAG, "no notification: already read or muted")
             notifier.cancel(n.threadId)
             return
         }
@@ -184,6 +204,9 @@ class PushManager(
 
     private companion object {
         const val TAG = "MaelPush"
+
+        /** How long the conversation may take to load before a generic notification goes up instead. */
+        const val FETCH_MS = 6_000L
         val RETRY_MS = longArrayOf(0, 10_000, 60_000, 300_000)
     }
 }

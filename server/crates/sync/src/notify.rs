@@ -65,10 +65,21 @@ impl OpsEngine {
         account: &AccountRecord,
         arrivals: &[Arrival],
     ) -> Result<(), String> {
-        let candidates: Vec<&Arrival> = arrivals
-            .iter()
-            .filter(|a| a.role == MailboxRole::Inbox && !a.blocked)
-            .collect();
+        // Every arrival gets one log line saying whether it notified and, if not, why (ids only,
+        // never mail content), so a missing notification can be traced.
+        let skip = |a: &Arrival, reason: &str| {
+            tracing::info!(account = %account.id, thread = %a.thread_id, late = a.late, reason, "no push");
+        };
+        let mut candidates: Vec<&Arrival> = Vec::new();
+        for a in arrivals {
+            if a.role != MailboxRole::Inbox {
+                skip(a, "arrived outside the inbox");
+            } else if a.blocked {
+                skip(a, "sender blocked");
+            } else {
+                candidates.push(a);
+            }
+        }
         if candidates.is_empty() {
             return Ok(());
         }
@@ -94,6 +105,7 @@ impl OpsEngine {
         let mut done: Vec<&str> = Vec::new();
         for a in candidates {
             if done.contains(&a.thread_id.as_str()) {
+                skip(a, "conversation already notified in this sync");
                 continue;
             }
             let from_me = get_message(&mut conn, &a.message_id)
@@ -107,37 +119,44 @@ impl OpsEngine {
                             .any(|f| own.contains(&f.email.to_ascii_lowercase()))
                 });
             if from_me {
-                tracing::info!(thread = %a.thread_id, reason = "from_self_or_draft", "push skipped");
+                skip(a, "sent by you or a draft");
                 continue;
             }
             let Some(t) = get_thread(&mut conn, &a.thread_id)
                 .await
                 .map_err(|e| e.to_string())?
             else {
-                tracing::info!(thread = %a.thread_id, reason = "thread_missing", "push skipped");
+                skip(a, "conversation gone");
                 continue;
             };
-            let in_inbox = t.labels.iter().any(|l| inbox_ids.contains(l));
-            let skip = if !in_inbox {
-                Some("not_in_inbox")
+            let reason = if !t.labels.iter().any(|l| inbox_ids.contains(l)) {
+                Some("conversation not in the inbox")
             } else if !t.unread {
-                Some("already_read")
+                Some("already read")
             } else if t.muted {
                 Some("muted")
             } else if t.screened {
-                Some("screened")
+                Some("new sender waiting in New senders")
             } else if t.snoozed_until.is_some() {
                 Some("snoozed")
             } else if !wanted.iter().any(|w| w == category_name(t.category)) {
-                Some("category_not_wanted")
+                Some("category turned off")
             } else {
                 None
             };
-            if let Some(reason) = skip {
-                tracing::info!(thread = %a.thread_id, category = category_name(t.category), reason, "push skipped");
+            if let Some(reason) = reason {
+                tracing::info!(
+                    account = %account.id,
+                    thread = %a.thread_id,
+                    late = a.late,
+                    category = category_name(t.category),
+                    reason,
+                    "no push"
+                );
                 continue;
             }
             done.push(a.thread_id.as_str());
+            tracing::info!(account = %account.id, thread = %a.thread_id, late = a.late, "push");
             notifier
                 .new_mail(&account.user_id, &account.id, &a.thread_id)
                 .await;

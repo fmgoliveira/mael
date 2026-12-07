@@ -26,15 +26,23 @@ impl NewMailNotifier for FcmNotifier {
             Ok(mut c) => list_push_tokens(&mut c, user_id).await.unwrap_or_default(),
             Err(_) => return,
         };
+        if tokens.is_empty() {
+            tracing::warn!(account = %account_id, thread = %thread_id, "no push: no device registered for push");
+        }
         for token in tokens {
             match self.fcm.send_new_mail(&token, account_id, thread_id).await {
-                Ok(Delivery::Sent) => {}
+                Ok(Delivery::Sent) => {
+                    tracing::info!(account = %account_id, thread = %thread_id, "push handed to FCM");
+                }
                 Ok(Delivery::TokenGone) => {
+                    tracing::warn!(account = %account_id, "push token no longer valid; dropped (the app registers again when opened)");
                     if let Ok(mut c) = self.store.pool().acquire().await {
                         let _ = drop_push_token(&mut c, &token).await;
                     }
                 }
-                Err(e) => tracing::warn!(reason = %e, "push delivery failed"),
+                Err(e) => {
+                    tracing::warn!(account = %account_id, thread = %thread_id, reason = %e, "push delivery failed")
+                }
             }
         }
     }

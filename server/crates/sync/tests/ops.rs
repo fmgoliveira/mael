@@ -2503,6 +2503,28 @@ async fn newsletters_do_not_notify_by_default_but_can_be_enabled() {
 }
 
 #[tokio::test]
+async fn mail_seen_first_under_a_label_notifies_when_it_reaches_the_inbox() {
+    // A provider-side filter labels the message, and the label happens to sync before the inbox:
+    // the first sight is outside the inbox, which must not cost the notification.
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_mailbox("Lists", None);
+    let raw = mail("Ana <ana@friend.example>", "labelled", "");
+    e.server.add_message("Lists", &raw, false);
+    e.sync_live().await;
+    assert!(pushes.0.lock().unwrap().is_empty());
+    e.server.add_message("INBOX", &raw, false);
+    e.sync_live().await;
+    let t = e.thread_named("labelled").await;
+    assert_eq!(
+        pushes.0.lock().unwrap().clone(),
+        vec![(USER.into(), "a1".into(), t.as_str().to_owned())]
+    );
+    // Seen again later (a flag change), it does not notify twice.
+    e.sync_live().await;
+    assert_eq!(pushes.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn mail_from_yourself_does_not_notify() {
     let (e, pushes) = env_with_pushes().await;
     e.server.add_message(

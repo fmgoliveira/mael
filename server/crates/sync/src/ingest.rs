@@ -67,6 +67,10 @@ pub struct Arrival {
     pub role: MailboxRole,
     /// The sender's policy says block: the hook moves it out of the way.
     pub blocked: bool,
+    /// A message already stored from another mailbox (a label, All Mail) that has just reached the
+    /// inbox. It may notify, which it could not when first seen outside the inbox; the other hooks
+    /// already ran for it then.
+    pub late: bool,
 }
 
 fn store_err(e: impl std::fmt::Display) -> ProviderError {
@@ -248,6 +252,11 @@ pub async fn apply_delta_with_arrivals(
     // New conversations and the signals of their oldest message in this batch.
     let mut fresh: BTreeMap<String, (i64, Signals)> = BTreeMap::new();
     let mut new_messages: Vec<(String, String)> = Vec::new();
+    // Messages seen before in another mailbox that now reach this one, when this is the inbox.
+    let mut late_inbox: Vec<(String, String)> = Vec::new();
+    let role = get_mailbox(&mut tx, &ctx.mailbox_id)
+        .await?
+        .map_or(MailboxRole::Custom, |m| m.role);
     let mut changed = 0;
     for p in &prepared {
         let existing = get_message(&mut tx, &p.id).await?;
@@ -282,8 +291,17 @@ pub async fn apply_delta_with_arrivals(
                 thread_id
             }
         };
-        if existing.is_none() {
-            new_messages.push((p.id.clone(), thread_id.clone()));
+        match &existing {
+            None => new_messages.push((p.id.clone(), thread_id.clone())),
+            Some(e)
+                if role == MailboxRole::Inbox
+                    && e.placements
+                        .iter()
+                        .all(|pl| pl.mailbox_id != ctx.mailbox_id) =>
+            {
+                late_inbox.push((p.id.clone(), thread_id.clone()));
+            }
+            Some(_) => {}
         }
         let mut record = to_record(
             ctx,
@@ -342,9 +360,6 @@ pub async fn apply_delta_with_arrivals(
     for t in touched {
         recompute_thread(&mut tx, &ctx.user_id, &t).await?;
     }
-    let role = get_mailbox(&mut tx, &ctx.mailbox_id)
-        .await?
-        .map_or(MailboxRole::Custom, |m| m.role);
     let blocked = categorize_new_threads(ctx, &mut tx, fresh.clone(), role).await?;
     let arrivals = if ctx.live {
         new_messages
@@ -355,7 +370,20 @@ pub async fn apply_delta_with_arrivals(
                 message_id,
                 thread_id,
                 role,
+                late: false,
             })
+            .chain(
+                late_inbox
+                    .into_iter()
+                    .map(|(message_id, thread_id)| Arrival {
+                        message_id,
+                        thread_id,
+                        new_thread: false,
+                        role,
+                        blocked: false,
+                        late: true,
+                    }),
+            )
             .collect()
     } else {
         Vec::new()
