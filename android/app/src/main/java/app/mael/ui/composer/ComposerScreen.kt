@@ -4,39 +4,38 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,32 +44,50 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mael.AppContainer
-import app.mael.ui.components.GhostButton
+import app.mael.ui.components.Button
+import app.mael.ui.components.ButtonSize
+import app.mael.ui.components.ButtonVariant
+import app.mael.ui.components.Canvas
+import app.mael.ui.components.Dialog
+import app.mael.ui.components.Dropdown
+import app.mael.ui.components.Hairline
+import app.mael.ui.components.Icon
+import app.mael.ui.components.IconButton
 import app.mael.ui.components.MaelIcons
-import app.mael.ui.components.MaelTextField
+import app.mael.ui.components.MenuItem
+import app.mael.ui.components.Popover
+import app.mael.ui.components.Sheet
+import app.mael.ui.components.TextField
 import app.mael.ui.components.TimeSheet
+import app.mael.ui.components.ToastHost
+import app.mael.ui.components.maelShadow
+import app.mael.ui.components.panel
 import app.mael.ui.format.formatBytes
 import app.mael.ui.nav.Routes
 import app.mael.ui.theme.MaelRadius
-import app.mael.ui.theme.MaelSize
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
 
-/** The composer: native header fields, the shared editor in a WebView, and a formatting bar above the keyboard. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The composer (web `ComposeDock`, full screen as on a narrow window): a header with close, title and the
+ * save status; the address fields in one card; the shared editor in a WebView on its own card; and a
+ * floating dock over the keyboard with formatting, signature, template and Send with its send-later sheet.
+ */
 @Composable
 fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () -> Unit) {
     val vm: ComposerViewModel = viewModel { ComposerViewModel(container, route) }
@@ -78,7 +95,7 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
     val active by vm.bridge.active.collectAsStateWithLifecycle()
     val colors = MaelTheme.colors
     val context = LocalContext.current
-    val snackbar = remember { SnackbarHostState() }
+    val toasts = remember { SnackbarHostState() }
     var scheduling by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
@@ -88,81 +105,60 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
 
     LaunchedEffect(colors.isDark) { vm.setDark(colors.isDark) }
     LaunchedEffect(vm) { vm.attachShared(context.contentResolver) }
-    LaunchedEffect(vm) { vm.notices.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(state.problem) { state.problem?.let { snackbar.showSnackbar(it) } }
+    LaunchedEffect(vm) { vm.notices.collect { toasts.showSnackbar(it) } }
     BackHandler { vm.close(onClose) }
 
-    Scaffold(
-        containerColor = colors.bgRaised,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(state.title, style = MaelTheme.type.heading, color = colors.ink)
-                        val status = when (state.status) {
-                            SaveStatus.Saving -> "Saving…"
-                            SaveStatus.Saved -> "Draft saved"
-                            SaveStatus.Idle -> null
-                        }
-                        status?.let { Text(it, style = MaelTheme.type.caption, color = colors.inkSubtle) }
+    Canvas(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+        ) {
+            Header(state, onClose = { vm.close(onClose) }, onAttach = { pick.launch("*/*") }, onMore = { more = true })
+            Column(Modifier.weight(1f).padding(horizontal = MaelSpacing.space3), verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                Fields(state, vm)
+                Column(Modifier.weight(1f).fillMaxWidth().panel(colors)) {
+                    if (state.attachments.isNotEmpty() || state.uploading > 0) {
+                        Attachments(state, onRemove = vm::removeAttachment)
+                        Hairline(Modifier.fillMaxWidth().height(1.dp))
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { vm.close(onClose) }) { Icon(MaelIcons.X, contentDescription = "Close and keep draft") }
-                },
-                actions = {
-                    IconButton(onClick = { pick.launch("*/*") }) { Icon(MaelIcons.Paperclip, contentDescription = "Attach files") }
-                    IconButton(onClick = { vm.send(null, onClose) }, enabled = !state.sending && !state.loading) {
-                        Icon(MaelIcons.Send, contentDescription = "Send", tint = colors.accentInk)
-                    }
-                    Box {
-                        IconButton(onClick = { more = true }) { Icon(MaelIcons.More, contentDescription = "More") }
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.bgRaised) {
-                            DropdownMenuItem(
-                                text = { Text("Send later", style = MaelTheme.type.body) },
-                                leadingIcon = { Icon(MaelIcons.Clock, null) },
-                                onClick = { more = false; scheduling = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Discard draft", style = MaelTheme.type.body, color = colors.danger) },
-                                leadingIcon = { Icon(MaelIcons.Trash, null, tint = colors.danger) },
-                                onClick = { more = false; vm.discard(onClose) },
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.bgRaised),
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            FromRow(state, onPick = vm::chooseIdentity)
-            Line()
-            AddressRow("To", vm.to, trailing = {
-                if (!state.showCc) GhostButton("Cc", vm::toggleCc)
-                if (!state.showBcc) GhostButton("Bcc", vm::toggleBcc)
-            })
-            if (state.showCc) { Line(); AddressRow("Cc", vm.cc) }
-            if (state.showBcc) { Line(); AddressRow("Bcc", vm.bcc) }
-            Line()
-            InlineField("Subject", vm.subject, KeyboardOptions.Default)
-            Line()
-            if (state.attachments.isNotEmpty() || state.uploading > 0) {
-                Attachments(state, onRemove = vm::removeAttachment)
+                    AndroidView(
+                        factory = { ctx -> editorWebView(ctx, vm.bridge) },
+                        onRelease = { view ->
+                            vm.bridge.detach()
+                            view.destroy()
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor"),
+                    )
+                }
             }
-            AndroidView(
-                factory = { ctx -> editorWebView(ctx, vm.bridge) },
-                onRelease = { view ->
-                    vm.bridge.detach()
-                    view.destroy()
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor"),
+            state.problem?.let {
+                Text(
+                    it,
+                    style = MaelTheme.type.label,
+                    color = colors.danger,
+                    modifier = Modifier.padding(horizontal = MaelSpacing.space5, vertical = MaelSpacing.space1).semantics { },
+                )
+            }
+            Dock(
+                state,
+                active,
+                sending = state.sending || state.loading,
+                onCommand = { cmd, arg -> if (cmd == EditorCommand.Link) linking = true else vm.format(cmd, arg) },
+                onSignature = vm::chooseSignature,
+                onTemplate = vm::applyTemplate,
+                onSend = { vm.send(null, onClose) },
+                onLater = { scheduling = true },
             )
-            FormatBar(active, onCommand = { cmd -> if (cmd == EditorCommand.Link) linking = true else vm.format(cmd) })
         }
+        ToastHost(toasts, Modifier.align(Alignment.BottomCenter))
     }
 
+    Sheet(more, onDismiss = { more = false }) {
+        MenuItem("Send later", onClick = { more = false; scheduling = true }, icon = MaelIcons.Clock)
+        MenuItem("Discard draft", onClick = { more = false; vm.discard(onClose) }, icon = MaelIcons.Trash, danger = true)
+    }
     if (scheduling) {
         TimeSheet(
             title = "Send later",
@@ -172,88 +168,131 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                 vm.send(p.at, onClose)
             },
             onDismiss = { scheduling = false },
-        )
-    }
-    if (linking) {
-        LinkDialog(
-            onApply = { href ->
-                linking = false
-                if (href.isBlank()) vm.format(EditorCommand.Unlink) else vm.format(EditorCommand.Link, href.trim())
-            },
-            onDismiss = { linking = false },
-        )
-    }
-}
-
-@Composable
-private fun Line() = HorizontalDivider(color = MaelTheme.colors.line, thickness = Dp.Hairline)
-
-@Composable
-private fun FromRow(state: ComposerState, onPick: (String) -> Unit) {
-    val colors = MaelTheme.colors
-    var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("From", style = MaelTheme.type.label, color = colors.inkMuted, modifier = Modifier.width(MaelSpacing.space12))
-        Box(Modifier.weight(1f)) {
-            val id = state.identity
-            val label = id?.let { "${it.name} <${it.email}>" } ?: "Choose an address"
-            if (state.identities.size > 1) {
-                TextButton(onClick = { open = true }) {
-                    Text(label, style = MaelTheme.type.body, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.bgRaised) {
-                    state.identities.forEach { i ->
-                        DropdownMenuItem(
-                            text = { Text("${i.name} <${i.email}>", style = MaelTheme.type.body) },
-                            onClick = { open = false; onPick(i.id) },
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    label,
-                    style = MaelTheme.type.body,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = MaelSpacing.space3),
-                )
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
+            ) {
+                Text("Remind me if nobody answers", style = MaelTheme.type.body, color = colors.ink, modifier = Modifier.weight(1f))
+                Dropdown(state.remindDays, REMINDERS, "Remind me if nobody answers", vm::setRemind, up = true)
             }
         }
     }
+    LinkDialog(
+        visible = linking,
+        onApply = { href ->
+            linking = false
+            if (href.isBlank()) vm.format(EditorCommand.Unlink) else vm.format(EditorCommand.Link, href.trim())
+        },
+        onDismiss = { linking = false },
+    )
 }
 
-@Composable
-private fun AddressRow(label: String, state: TextFieldState, trailing: @Composable () -> Unit = {}) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            InlineField(label, state, KeyboardOptions(keyboardType = KeyboardType.Email))
-        }
-        Row(Modifier.padding(end = MaelSpacing.space2)) { trailing() }
-    }
-}
+/** Web SendMenu's reminder choices. */
+private val REMINDERS: List<Pair<Int?, String>> =
+    listOf<Pair<Int?, String>>(null to "No reminder") + listOf(1, 2, 3, 5, 7, 14).map { d -> d to "In $d ${if (d == 1) "day" else "days"}" }
 
-/** A borderless one-line field with its label in front, as in the design system's Composer. */
 @Composable
-private fun InlineField(label: String, state: TextFieldState, keyboard: KeyboardOptions) {
+private fun Header(state: ComposerState, onClose: () -> Unit, onAttach: () -> Unit, onMore: () -> Unit) {
     val colors = MaelTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space4, vertical = MaelSpacing.space3),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = MaelSpacing.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaelTheme.type.label, color = colors.inkMuted, modifier = Modifier.width(MaelSpacing.space12))
-        BasicTextField(
-            state = state,
-            textStyle = MaelTheme.type.body.copy(color = colors.ink),
-            cursorBrush = SolidColor(colors.accent),
-            lineLimits = TextFieldLineLimits.SingleLine,
-            keyboardOptions = keyboard,
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-        )
+        IconButton(MaelIcons.X, "Close and keep the draft", onClick = onClose)
+        Column(Modifier.weight(1f).padding(horizontal = MaelSpacing.space1)) {
+            Text(state.title, style = MaelTheme.type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val status = when {
+                state.sending -> "Sending…"
+                state.status == SaveStatus.Saving -> "Saving…"
+                state.status == SaveStatus.Saved -> "Draft saved"
+                else -> null
+            }
+            if (status != null) Text(status, style = MaelTheme.type.caption, color = colors.inkSubtle)
+        }
+        IconButton(MaelIcons.Paperclip, "Attach files", onClick = onAttach)
+        IconButton(MaelIcons.More, "More", onClick = onMore)
     }
+}
+
+/** From, To (with Cc and Bcc), Subject: rows on one card, separated by hairlines (web `.fields`). */
+@Composable
+private fun Fields(state: ComposerState, vm: ComposerViewModel) {
+    val colors = MaelTheme.colors
+    Column(Modifier.fillMaxWidth().panel(colors)) {
+        if (state.identities.size > 1) {
+            FieldRow("From") {
+                Dropdown(
+                    state.identityId,
+                    state.identities.map { it.id to if (it.name.isNotBlank()) "${it.name} <${it.email}>" else it.email },
+                    "From",
+                    vm::chooseIdentity,
+                    Modifier.weight(1f),
+                    placeholder = "Choose an address",
+                    flat = true,
+                )
+            }
+            Hairline(Modifier.fillMaxWidth().height(1.dp))
+        }
+        FieldRow("To") {
+            InlineField("To", vm.to, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f))
+            if (!state.showCc) Button("Cc", onClick = vm::toggleCc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+            if (!state.showBcc) Button("Bcc", onClick = vm::toggleBcc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+        }
+        if (state.showCc) {
+            Hairline(Modifier.fillMaxWidth().height(1.dp))
+            FieldRow("Cc") { InlineField("Cc", vm.cc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f)) }
+        }
+        if (state.showBcc) {
+            Hairline(Modifier.fillMaxWidth().height(1.dp))
+            FieldRow("Bcc") { InlineField("Bcc", vm.bcc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f)) }
+        }
+        Hairline(Modifier.fillMaxWidth().height(1.dp))
+        FieldRow(null) {
+            InlineField("Subject", vm.subject, KeyboardOptions.Default, Modifier.weight(1f), placeholder = "Subject", strong = true)
+        }
+    }
+}
+
+@Composable
+private fun FieldRow(label: String?, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = MaelSpacing.space4, end = MaelSpacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
+    ) {
+        if (label != null) Text(label, style = MaelTheme.type.label, color = MaelTheme.colors.inkMuted, modifier = Modifier.width(44.dp))
+        content()
+    }
+}
+
+/** A borderless one-line field, as in the design system's Composer. */
+@Composable
+private fun InlineField(
+    label: String,
+    state: TextFieldState,
+    keyboard: KeyboardOptions,
+    modifier: Modifier,
+    placeholder: String? = null,
+    strong: Boolean = false,
+) {
+    val colors = MaelTheme.colors
+    val style = (if (strong) MaelTheme.type.bodyStrong else MaelTheme.type.body).copy(color = colors.ink)
+    BasicTextField(
+        state = state,
+        textStyle = style,
+        cursorBrush = SolidColor(colors.accent),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        keyboardOptions = keyboard,
+        modifier = modifier.padding(vertical = MaelSpacing.space2).semantics { contentDescription = label },
+        decorator = { inner ->
+            Box {
+                if (placeholder != null && state.text.isEmpty()) Text(placeholder, style = style.copy(color = colors.inkSubtle))
+                inner()
+            }
+        },
+    )
 }
 
 @Composable
@@ -263,18 +302,19 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = MaelSpacing.space4, vertical = MaelSpacing.space2),
+            .padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2),
         horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         state.attachments.forEach { a ->
             Row(
                 Modifier
-                    .background(colors.bgInset, RoundedCornerShape(MaelRadius.radiusSm))
+                    .clip(RoundedCornerShape(MaelRadius.radiusSm))
+                    .background(colors.bgInset)
                     .padding(start = MaelSpacing.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(MaelIcons.Paperclip, null, tint = colors.inkMuted, modifier = Modifier.size(MaelSpacing.space4))
+                Icon(MaelIcons.Paperclip, size = 14.dp, tint = colors.inkMuted)
                 Text(
                     "${a.filename} · ${formatBytes(a.size)}",
                     style = MaelTheme.type.caption,
@@ -282,9 +322,7 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = MaelSpacing.space1),
                 )
-                IconButton(onClick = { onRemove(a.id) }) {
-                    Icon(MaelIcons.X, contentDescription = "Remove ${a.filename}", tint = colors.inkSubtle)
-                }
+                IconButton(MaelIcons.X, "Remove ${a.filename}", onClick = { onRemove(a.id) }, iconSize = 14.dp)
             }
         }
         if (state.uploading > 0) {
@@ -299,31 +337,180 @@ private val TOOLS = listOf(
     Tool(MaelIcons.Bold, "Bold", EditorCommand.Bold, "bold"),
     Tool(MaelIcons.Italic, "Italic", EditorCommand.Italic, "italic"),
     Tool(MaelIcons.Underline, "Underline", EditorCommand.Underline, "underline"),
+    Tool(MaelIcons.Strike, "Strikethrough", EditorCommand.Strike, "strike"),
     Tool(MaelIcons.List, "Bulleted list", EditorCommand.BulletList, "bulletList"),
     Tool(MaelIcons.ListOrdered, "Numbered list", EditorCommand.OrderedList, "orderedList"),
     Tool(MaelIcons.Quote, "Quote", EditorCommand.Blockquote, "blockquote"),
+    Tool(MaelIcons.Code, "Code", EditorCommand.Code, "code"),
     Tool(MaelIcons.Link, "Link", EditorCommand.Link, "link"),
 )
 
-/** The native formatting bar; it sits on top of the keyboard. */
+/** Web `EditorPane` text sizes. */
+private val SIZES = listOf("small" to "Small", "normal" to "Normal", "large" to "Large", "huge" to "Huge")
+
+/** Web `TEXT_COLORS` tokens after Default (`ink`), in the order of [app.mael.ui.theme.MaelColors.labelInk]. */
+private val COLOR_TOKENS = listOf("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
+
+/**
+ * The floating dock over the keyboard: formatting first, then signature, template and Send with the
+ * send-later arrow (web footer and `SendMenu`).
+ */
 @Composable
-private fun FormatBar(active: Set<String>, onCommand: (EditorCommand) -> Unit) {
+private fun Dock(
+    state: ComposerState,
+    active: Set<String>,
+    sending: Boolean,
+    onCommand: (EditorCommand, String?) -> Unit,
+    onSignature: (String?) -> Unit,
+    onTemplate: (String) -> Unit,
+    onSend: () -> Unit,
+    onLater: () -> Unit,
+) {
     val colors = MaelTheme.colors
-    Column(Modifier.background(colors.bgRaised).navigationBarsPadding()) {
-        Line()
+    val shape = RoundedCornerShape(MaelRadius.radiusLg)
+    Column(
+        Modifier
+            .padding(MaelSpacing.space3)
+            .fillMaxWidth()
+            .maelShadow(colors.shadowPop, shape)
+            .clip(shape)
+            .background(colors.bgRaised.copy(alpha = 0.94f), shape),
+    ) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = MaelSpacing.space1),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(MaelIcons.Undo, "Undo", onClick = { onCommand(EditorCommand.Undo, null) })
+            IconButton(MaelIcons.Redo, "Redo", onClick = { onCommand(EditorCommand.Redo, null) })
+            Divider()
             TOOLS.forEach { t ->
                 val on = t.activeKey != null && t.activeKey in active
-                IconButton(
-                    onClick = { onCommand(t.command) },
-                    modifier = Modifier
-                        .size(MaelSize.sizeControl + MaelSpacing.space4)
-                        .semantics { contentDescription = if (on) "${t.label}, on" else t.label },
-                ) {
-                    Icon(t.icon, contentDescription = null, tint = if (on) colors.accentInk else colors.inkMuted)
+                IconButton(t.icon, t.label, onClick = { onCommand(t.command, null) }, active = on)
+            }
+            Divider()
+            SizeMenu { onCommand(EditorCommand.Size, it) }
+            ColorMenu { onCommand(EditorCommand.Color, it) }
+            IconButton(MaelIcons.Minus, "Clear formatting", onClick = { onCommand(EditorCommand.Clear, null) })
+        }
+        Hairline(Modifier.fillMaxWidth().height(1.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(MaelSpacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
+        ) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
+                if (state.signatures.isNotEmpty()) {
+                    Dropdown(
+                        state.signatureId,
+                        listOf<Pair<String?, String>>(null to "No signature") + state.signatures.map { it.id to it.name },
+                        "Signature",
+                        onSignature,
+                        up = true,
+                        flat = true,
+                    )
+                }
+                if (state.templates.isNotEmpty()) {
+                    Dropdown<String?>(
+                        null,
+                        state.templates.map { it.id to it.name },
+                        "Insert template",
+                        { id -> id?.let(onTemplate) },
+                        placeholder = "Template…",
+                        up = true,
+                        flat = true,
+                    )
+                }
+            }
+            SendButton(enabled = !sending, remind = state.remindDays != null, onSend = onSend, onLater = onLater)
+        }
+    }
+}
+
+@Composable
+private fun Divider() {
+    Box(Modifier.padding(horizontal = MaelSpacing.space1).width(1.dp).height(20.dp).background(MaelTheme.colors.line))
+}
+
+/** Send, and the arrow that opens Send later (with a dot when a reminder is set), as one pill. */
+@Composable
+private fun SendButton(enabled: Boolean, remind: Boolean, onSend: () -> Unit, onLater: () -> Unit) {
+    val colors = MaelTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = onSend,
+            variant = ButtonVariant.Primary,
+            enabled = enabled,
+            shape = RoundedCornerShape(topStart = MaelRadius.radiusMd, bottomStart = MaelRadius.radiusMd),
+        ) {
+            Icon(MaelIcons.Send, size = 16.dp, tint = colors.onAccent)
+            Spacer(Modifier.width(MaelSpacing.space2))
+            Text("Send", style = MaelTheme.type.bodyStrong, color = colors.onAccent)
+        }
+        Spacer(Modifier.width(1.dp))
+        Box {
+            Button(
+                onClick = onLater,
+                variant = ButtonVariant.Primary,
+                enabled = enabled,
+                shape = RoundedCornerShape(topEnd = MaelRadius.radiusMd, bottomEnd = MaelRadius.radiusMd),
+                modifier = Modifier.semantics { contentDescription = "Send later or add a reminder" },
+            ) {
+                Icon(MaelIcons.ChevronUp, size = 16.dp, tint = colors.onAccent)
+            }
+            if (remind) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(MaelSpacing.space1).size(8.dp)
+                        .background(colors.onAccent, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SizeMenu(onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(MaelIcons.Rows, "Text size", onClick = { open = true })
+        Popover(open, onDismiss = { open = false }, up = true) {
+            SIZES.forEach { (value, label) -> MenuItem(label, onClick = { open = false; onPick(value) }) }
+        }
+    }
+}
+
+@Composable
+private fun ColorMenu(onPick: (String) -> Unit) {
+    val colors = MaelTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(MaelRadius.radiusMd))
+                .clickable(role = Role.Button) { open = true }
+                .semantics { contentDescription = "Text colour" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("A", style = MaelTheme.type.bodyStrong, color = colors.ink)
+                Box(Modifier.size(width = 14.dp, height = 3.dp).background(colors.ink, RoundedCornerShape(2.dp)))
+            }
+        }
+        Popover(open, onDismiss = { open = false }, up = true) {
+            val all = listOf("ink" to colors.ink) + COLOR_TOKENS.mapIndexed { i, t -> "label-$t-ink" to colors.labelInk[i] }
+            all.chunked(5).forEach { row ->
+                Row(Modifier.padding(MaelSpacing.space1), horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                    row.forEach { (token, c) ->
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(c)
+                                .border(1.dp, colors.line, CircleShape)
+                                .clickable(role = Role.Button) { open = false; onPick(token) }
+                                .semantics { contentDescription = if (token == "ink") "Default colour" else token.removePrefix("label-").removeSuffix("-ink").replaceFirstChar { it.uppercase() } },
+                        )
+                    }
                 }
             }
         }
@@ -331,18 +518,18 @@ private fun FormatBar(active: Set<String>, onCommand: (EditorCommand) -> Unit) {
 }
 
 @Composable
-private fun LinkDialog(onApply: (String) -> Unit, onDismiss: () -> Unit) {
+private fun LinkDialog(visible: Boolean, onApply: (String) -> Unit, onDismiss: () -> Unit) {
     val field = rememberTextFieldState("https://")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaelTheme.colors.bgRaised,
-        title = { Text("Link", style = MaelTheme.type.heading) },
-        text = {
-            MaelTextField(field, label = "Address", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    Dialog(
+        visible = visible,
+        onDismiss = onDismiss,
+        title = "Link",
+        actions = {
+            Button("Cancel", onClick = onDismiss, variant = ButtonVariant.Ghost)
+            Button("Apply", onClick = { onApply(field.text.toString().let { if (it == "https://") "" else it }) }, variant = ButtonVariant.Primary)
         },
-        confirmButton = {
-            TextButton(onClick = { onApply(field.text.toString().let { if (it == "https://") "" else it }) }) { Text("Apply") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        TextField(field, "Address", modifier = Modifier.widthIn(min = 240.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        Text("Leave it empty to remove the link.", style = MaelTheme.type.label, color = MaelTheme.colors.inkSubtle)
+    }
 }
