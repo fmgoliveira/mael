@@ -112,4 +112,82 @@ class ReaderTest {
         assertFalse(isExternalLink("file:///sdcard/x"))
         assertFalse(isExternalLink("content://x"))
     }
+    private val dark = ReaderColors("#191919", "#1e1e1e", "#232b47", "#9baeff", "#ededeb", "#a5a4a0", "#3b3b3b", true)
+
+    private fun inDark(h: String, invert: Boolean = false, card: Boolean = false) =
+        readerDocument(MessageBody("m1", html = h, attachments = emptyList()), false, server, dark, colors, invert, card)
+
+    @Test
+    fun plainMailTakesTheAppColoursInBothThemes() {
+        val h = """<p style="font-family: Comic Sans">Hello <b>there</b></p>"""
+        assertTrue(isPlainHtml(h))
+        val d = inDark(h)
+        assertTrue(d.native)
+        assertFalse(d.inverted)
+        assertTrue(d.html.contains("color: #ededeb"))
+        assertTrue(d.html.contains("background: transparent"))
+        // The sender's own fonts make way for the app's.
+        assertFalse(d.html.contains("Comic Sans"))
+        assertTrue(html(h).native)
+    }
+
+    @Test
+    fun styledMailIsNotPlain() {
+        for (h in listOf(
+            "<table><tr><td>x</td></tr></table>", "<center>x</center>", """<td bgcolor="#fff">x</td>""",
+            """<font color="red">x</font>""", """<p style="color:#333">x</p>""", """<div style="background-image: linear-gradient(red, blue)">x</div>""",
+        )) {
+            assertFalse(h, isPlainHtml(h))
+        }
+    }
+
+    @Test
+    fun styledMailSitsOnAWhiteCardInADarkAppUnlessInverted() {
+        val h = """<table bgcolor="#ffffff"><tr><td style="color:#222">News</td></tr></table>"""
+        val card = inDark(h)
+        assertFalse(card.native)
+        assertFalse(card.inverted)
+        assertTrue(card.html.contains("background: #ffffff"))
+        assertFalse(card.html.contains("invert(1)"))
+
+        val inverted = inDark(h, invert = true)
+        assertTrue(inverted.inverted)
+        assertTrue(inverted.html.contains("html { filter: invert(1) hue-rotate(180deg); }"))
+        assertTrue(inverted.html.contains("body { color: #121214; }"))
+        assertTrue(inverted.html.contains("background: transparent"))
+        // Inversion is for dark apps only.
+        assertFalse(html(h).let { readerDocument(MessageBody("m1", html = h, attachments = emptyList()), false, server, colors, colors, invert = true) }.inverted)
+    }
+
+    @Test
+    fun mailWithItsOwnDarkThemeUsesItOnlyInADarkApp() {
+        val h = """<table><tr><td class="x">Hi</td></tr></table><style data-mael-dark>.x { color: #eee; background: #111; }</style>"""
+        val d = inDark(h, invert = true)
+        assertTrue(d.native)
+        assertFalse(d.inverted)
+        assertTrue(d.html.contains(".x { color: #eee; background: #111; }"))
+        // In the light app, and when the person asks for the original, the dark rules are dropped.
+        assertFalse(html(h).html.contains("#111"))
+        val original = inDark(h, card = true)
+        assertFalse(original.native)
+        assertFalse(original.html.contains("#111"))
+        // Only one style element survives: the page's own.
+        assertEquals(1, Regex("<style").findAll(d.html).count())
+    }
+
+    @Test
+    fun darkRulesCannotCloseTheirStyleElement() {
+        val d = inDark("""<table></table><style data-mael-dark>.x{color:#eee}</style><script>x</script></style>""")
+        assertFalse(d.html.contains("<script"))
+        // The page's own style element is closed once, in the head; the dark rules carry no markup.
+        assertEquals(1, Regex("</style>").findAll(d.html.substringBefore("<body>")).count())
+        assertTrue(d.html.substringBefore("<body>").contains(".x{color:#eee}"))
+    }
+
+    @Test
+    fun invertHexFlipsEachChannel() {
+        assertEquals("#121214", invertHex("#ededeb"))
+        assertEquals("#000000", invertHex("#ffffff"))
+        assertEquals("#000000", invertHex("nope"))
+    }
 }

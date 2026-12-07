@@ -45,7 +45,12 @@ data class ThreadState(
     val bodies: Map<String, BodyState> = emptyMap(),
     /** Messages whose remote images the person allowed this time. */
     val imagesShown: Set<String> = emptySet(),
+    /** Per-message dark-mode choice in a dark app: true = dark version, false = original colours. */
+    val darkOverride: Map<String, Boolean> = emptyMap(),
 ) {
+    /** Whether styled mail in [m] is shown in its dark version (the per-message choice, else the synced setting). */
+    fun darkFor(m: Message): Boolean = darkOverride[m.id] ?: settings.darkMail
+
     fun isOpen(m: Message, index: Int): Boolean = toggled[m.id] ?: (index == messages.lastIndex || !m.flags.seen)
 
     fun imagesAllowed(m: Message): Boolean =
@@ -58,6 +63,7 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     private val toggled = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val bodies = MutableStateFlow<Map<String, BodyState>>(emptyMap())
     private val imagesShown = MutableStateFlow<Set<String>>(emptySet())
+    private val darkOverride = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val refreshed = MutableStateFlow(false)
     private var markReadJob: Job? = null
 
@@ -65,8 +71,8 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         combine(c.mail.thread(threadId), c.mail.messages(threadId).map { it.sortedBy { m -> m.headers.date } }, refreshed, ::Triple),
         c.mail.ownAddresses,
         c.mail.settings,
-        combine(toggled, bodies, imagesShown, ::Triple),
-    ) { (thread, messages, done), own, settings, (tg, bd, img) ->
+        combine(toggled, bodies, imagesShown, darkOverride) { tg, bd, img, dk -> Quad(tg, bd, img, dk) },
+    ) { (thread, messages, done), own, settings, (tg, bd, img, dk) ->
         ThreadState(
             loaded = done || messages.isNotEmpty(),
             thread = thread,
@@ -76,6 +82,7 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
             toggled = tg,
             bodies = bd,
             imagesShown = img,
+            darkOverride = dk,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThreadState())
 
@@ -122,6 +129,16 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     }
 
     fun showImages(id: String) = imagesShown.update { it + id }
+
+    /** Flips one message between its dark version and its original colours. */
+    fun toggleDark(m: Message) = darkOverride.update { it + (m.id to !state.value.darkFor(m)) }
+
+    private data class Quad(
+        val toggled: Map<String, Boolean>,
+        val bodies: Map<String, BodyState>,
+        val images: Set<String>,
+        val dark: Map<String, Boolean>,
+    )
 
     /** Always show remote images from this sender (synced `trustedImageSenders`). */
     fun trustSender(email: String) {

@@ -40,7 +40,11 @@ val LightReader: ReaderColors = with(MaelColorsLight) {
     ReaderColors(bg.hex(), bgInset.hex(), accentSoft.hex(), accentInk.hex(), ink.hex(), inkMuted.hex(), lineStrong.hex(), false)
 }
 
-/** One message body in a locked-down WebView (see [lockDown] and [ReaderClient]). */
+/**
+ * One message body in a locked-down WebView (see [lockDown] and [ReaderClient]). In a dark app, styled mail
+ * is inverted when [dark] is on and otherwise sits on a white card (web `MessageFrame`); mail with a dark
+ * theme of its own uses it unless the person asked for the [original].
+ */
 @Composable
 fun ReaderFrame(
     body: MessageBody,
@@ -49,12 +53,14 @@ fun ReaderFrame(
     plainHttp: OkHttpClient,
     authHttp: OkHttpClient,
     modifier: Modifier = Modifier,
+    dark: Boolean = false,
+    original: Boolean = false,
 ) {
     val colors = MaelTheme.colors
     val uri = LocalUriHandler.current
     val openLink = rememberUpdatedState<(String) -> Unit> { runCatching { uri.openUri(it) } }
-    val doc = remember(body, allowImages, server, colors) {
-        readerDocument(body, allowImages, server, colors.reader(), LightReader)
+    val doc = remember(body, allowImages, server, colors, dark, original) {
+        readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original)
     }
     val policy = remember(server, allowImages) { ReaderPolicy(server, allowImages) }
     Box(
@@ -62,7 +68,8 @@ fun ReaderFrame(
             .fillMaxWidth()
             .heightIn(min = MaelSize.sizeControl)
             .clip(RoundedCornerShape(MaelRadius.radiusSm))
-            .background(if (doc.native) Color.Transparent else MaelColorsLight.bg),
+            // Styled mail in a dark app keeps its own colours on a white card; everywhere else it has no fill.
+            .background(if (colors.isDark && !doc.native && !doc.inverted) MaelColorsLight.bg else Color.Transparent),
     ) {
         AndroidView(
             factory = { ctx ->

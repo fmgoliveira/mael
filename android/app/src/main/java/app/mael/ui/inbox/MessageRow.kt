@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -112,29 +114,35 @@ fun MessageRow(
         horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
         verticalAlignment = if (density == Density.Compact) Alignment.CenterVertically else Alignment.Top,
     ) {
-        val lead = Modifier.padding(top = if (density == Density.Comfortable) 0.dp else 6.dp)
         when (density) {
-            Density.Comfortable -> Row(lead, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
-                Dot(thread.unread)
-                Box {
-                    if (selected) {
-                        Box(Modifier.size(34.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(MaelIcons.Check, size = 18.dp, tint = colors.onAccent)
-                        }
-                    } else {
-                        Avatar(thread.participants.firstOrNull { it.email.lowercase() !in own } ?: thread.participants.firstOrNull(), size = 34.dp)
+            // The avatar sits flush with the row padding; unread is a dot on its top-right corner.
+            Density.Comfortable -> Box {
+                if (selected) {
+                    Box(Modifier.size(34.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(MaelIcons.Check, size = 18.dp, tint = colors.onAccent)
                     }
-                    if (accountColor != null) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(10.dp)
-                                .background(colors.bg, CircleShape).padding(1.5.dp).background(accountColor, CircleShape),
-                        )
-                    }
+                } else {
+                    Avatar(thread.participants.firstOrNull { it.email.lowercase() !in own } ?: thread.participants.firstOrNull(), size = 34.dp)
                 }
+                if (accountColor != null) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(10.dp)
+                            .background(colors.bg, CircleShape).padding(1.5.dp).background(accountColor, CircleShape),
+                    )
+                }
+                Dot(thread.unread, Modifier.align(Alignment.TopEnd).offset(2.dp, (-2).dp), ringed = true)
             }
-            else -> Row(if (density == Density.Compact) Modifier else lead, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
-                Dot(thread.unread)
-                if (accountColor != null) AccountMark(accountColor)
+            // One small slot: the account square with the unread dot on its corner, or the dot alone.
+            else -> Box(
+                Modifier.padding(top = if (density == Density.Compact) 0.dp else 6.dp).size(10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (accountColor != null) {
+                    AccountMark(accountColor)
+                    Dot(thread.unread, Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(8.dp), ringed = true)
+                } else {
+                    Dot(thread.unread)
+                }
             }
         }
         val sender = buildAnnotatedString {
@@ -193,16 +201,24 @@ fun MessageRow(
     }
 }
 
-/** The unread dot: 8dp `accent`, springs in when a row turns unread. */
+/**
+ * The unread dot: `accent`, springs in when a row turns unread. [ringed] puts it on an avatar or marker
+ * corner (10dp, ringed in `bg` like the account dot); otherwise it is a plain 8dp dot.
+ */
 @Composable
-private fun Dot(on: Boolean) {
+private fun Dot(on: Boolean, modifier: Modifier = Modifier, ringed: Boolean = false) {
     val reduced = MaelTheme.reducedMotion
     val scale by animateFloatAsState(
         if (on) 1f else 0f,
         if (reduced) tween(0) else spring(dampingRatio = 0.5f, stiffness = 600f),
         label = "dot",
     )
-    Box(Modifier.size(8.dp).graphicsLayer { scaleX = scale; scaleY = scale }.background(MaelTheme.colors.accent, CircleShape))
+    val colors = MaelTheme.colors
+    val base = modifier
+        .then(if (ringed) Modifier.size(10.dp) else Modifier.size(8.dp))
+        .semantics { if (on) contentDescription = "Unread" }
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+    Box(if (ringed) base.background(colors.bg, CircleShape).padding(1.5.dp).background(colors.accent, CircleShape) else base.background(colors.accent, CircleShape))
 }
 
 /** The account marker: a 7dp rounded square, so it never reads as the round unread dot. */

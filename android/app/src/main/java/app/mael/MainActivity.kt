@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.CompositionLocalProvider
+import app.mael.ui.components.LocalAvatars
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -47,8 +49,10 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             MaelTheme(darkTheme = dark) {
-                Canvas(Modifier.fillMaxSize()) {
-                    MaelNavHost(container, links)
+                CompositionLocalProvider(LocalAvatars provides container.avatars) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        MaelNavHost(container, links)
+                    }
                 }
             }
         }

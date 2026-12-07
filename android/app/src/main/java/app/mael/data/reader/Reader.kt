@@ -30,8 +30,13 @@ data class ReaderDocument(
     val html: String,
     /** Remote images held back until the person allows them. */
     val blockedImages: Int,
-    /** Drawn in the app's colours (plain text) rather than on a white card (styled HTML). */
+    /**
+     * Drawn on the app's background in the app's colours: plain mail, or (in a dark app) mail that ships a
+     * dark theme of its own. Otherwise styled mail keeps its own colours, on a white card in a dark app.
+     */
     val native: Boolean,
+    /** Styled mail colour-inverted for a dark app (opt-in setting or per-message toggle). */
+    val inverted: Boolean = false,
 )
 
 private const val PROXY_PREFIX = "/api/v1/img?"
@@ -43,19 +48,80 @@ private val DANGEROUS = Regex(
 private val EVENT_ATTR = Regex("\\s(on[a-z]+|srcdoc)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
 private val HELD_IMAGE = Regex("data-mael-src\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE)
 private val URL_IN_TEXT = Regex("\\bhttps?://[^\\s<>\"')]+")
+private val DARK_STYLE = Regex("<style[^>]*\\bdata-mael-dark\\b[^>]*>(.*?)</style\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val ANY_STYLE = Regex("<style\\b[^>]*>.*?</style\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val STYLE_ATTR = Regex("\\sstyle\\s*=\\s*(\"[^\"]*\"|'[^']*')", RegexOption.IGNORE_CASE)
+private val STYLED_MARKUP = Regex("<(table|style|center)\\b|\\s(bgcolor|background)\\s*=|<font\\b[^>]*\\scolor\\s*=", RegexOption.IGNORE_CASE)
+private val COLOUR_WORD = Regex("color|background|gradient", RegexOption.IGNORE_CASE)
 
-/** Builds the reader document for [body]. [light] is used for styled HTML, [app] for plain text. */
-fun readerDocument(body: MessageBody, allowImages: Boolean, origin: HttpUrl, app: ReaderColors, light: ReaderColors): ReaderDocument {
+/**
+ * Builds the reader document for [body] (web `renderHtml` / `renderText`). [app] is the app's theme, [light] the
+ * light one. In a dark app, mail with a dark theme of its own uses it; plain mail takes the app's colours; other
+ * styled mail keeps its own colours on a white card, or is colour-inverted when [invert] is on. [card] forces
+ * the white card (the mail's own colours) for one message.
+ */
+fun readerDocument(
+    body: MessageBody,
+    allowImages: Boolean,
+    origin: HttpUrl,
+    app: ReaderColors,
+    light: ReaderColors,
+    invert: Boolean = false,
+    card: Boolean = false,
+): ReaderDocument {
     val html = body.html
-    return if (html != null) {
-        val (cleaned, blocked) = prepareHtml(html, allowImages)
-        ReaderDocument(wrap(cleaned, origin, allowImages, light), blocked, native = false)
-    } else {
+    if (html == null) {
         val text = body.text.orEmpty()
         val linked = escapeHtml(text).replace(URL_IN_TEXT) { "<a href=\"${it.value}\">${it.value}</a>" }
-        ReaderDocument(wrap("<div style=\"white-space:pre-wrap\">$linked</div>", origin, allowImages, app), 0, native = true)
+        return ReaderDocument(wrap("<div style=\"white-space:pre-wrap\">$linked</div>", origin, allowImages, app, native = true, bare = true), 0, native = true)
     }
+    val (prepared, blocked) = prepareHtml(html, allowImages)
+    // The message's own dark theme (the server keeps only its dark rules, cleaned) is used when the app is dark.
+    val darkCss = DARK_STYLE.find(prepared)?.groupValues?.get(1).orEmpty().replace("<", "")
+    var cleaned = prepared.replace(ANY_STYLE, "")
+    val ownDark = darkCss.isNotBlank() && app.dark && !card
+    val plain = !ownDark && !card && isPlainHtml(cleaned)
+    val native = ownDark || plain
+    val inverted = !native && invert && app.dark
+    // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
+    if (plain) cleaned = cleaned.replace(STYLE_ATTR, "")
+    val extra = buildString {
+        if (ownDark) append(darkCss)
+        if (inverted) append(invertCss(app))
+    }
+    val colors = if (native) app else light
+    val bare = native || !app.dark || inverted
+    return ReaderDocument(wrap(cleaned, origin, allowImages, colors, native, bare, extra), blocked, native, inverted)
 }
+
+/** How a body can look in a dark app: in the app's colours (no choice to make), its own dark theme, or styled mail. */
+enum class DarkLook { Plain, OwnDark, Styled }
+
+/** Which [DarkLook] [body] has; the reader offers "Original colours" / "Dark version" for the last two. */
+fun darkLook(body: MessageBody): DarkLook {
+    val html = body.html ?: return DarkLook.Plain
+    if (DARK_STYLE.containsMatchIn(html)) return DarkLook.OwnDark
+    return if (isPlainHtml(html.replace(ANY_STYLE, ""))) DarkLook.Plain else DarkLook.Styled
+}
+
+/**
+ * A message with no styling of its own (no colours, tables or style sheets; images are fine) is "plain": it
+ * reads on the app's own background and colours instead of a white card (web `isPlainHtml`).
+ */
+fun isPlainHtml(html: String): Boolean {
+    if (STYLED_MARKUP.containsMatchIn(html)) return false
+    return STYLE_ATTR.findAll(html).none { COLOUR_WORD.containsMatchIn(it.groupValues[1]) }
+}
+
+/** `#rrggbb` with every channel inverted, so that after the page's invert filter it shows [hex]. */
+fun invertHex(hex: String): String {
+    val v = hex.removePrefix("#").take(6).toIntOrNull(16) ?: return "#000000"
+    return "#%06x".format(0xFFFFFF - v)
+}
+
+/** The inverted reader: the whole page flipped (hue kept), its text pre-inverted, images flipped back. */
+private fun invertCss(t: ReaderColors): String =
+    "html { filter: invert(1) hue-rotate(180deg); } body { color: ${invertHex(t.ink)}; } img { filter: invert(1) hue-rotate(180deg); }"
 
 /**
  * Removes active content (belt and braces: the server already did) and decides what happens to remote images.
@@ -86,7 +152,16 @@ fun readerCsp(origin: HttpUrl, allowImages: Boolean): String {
     return "default-src 'none'; img-src $img; style-src 'unsafe-inline'; font-src data:"
 }
 
-private fun wrap(bodyHtml: String, origin: HttpUrl, allowImages: Boolean, t: ReaderColors): String = buildString {
+/** [bare]: no fill of its own, the message sits on the app's card (always, except a white card in a dark app). */
+private fun wrap(
+    bodyHtml: String,
+    origin: HttpUrl,
+    allowImages: Boolean,
+    t: ReaderColors,
+    native: Boolean,
+    bare: Boolean,
+    extraCss: String = "",
+): String = buildString {
     append("<!doctype html><html><head><meta charset=\"utf-8\">")
     append("<meta http-equiv=\"Content-Security-Policy\" content=\"${escapeHtml(readerCsp(origin, allowImages))}\">")
     append("<meta name=\"referrer\" content=\"no-referrer\">")
@@ -94,9 +169,9 @@ private fun wrap(bodyHtml: String, origin: HttpUrl, allowImages: Boolean, t: Rea
     append("<title>Message</title><style>")
     append(
         """
-        :root { color-scheme: ${if (t.dark) "dark" else "light"}; }
-        html, body { margin: 0; padding: 0; background: ${t.bg}; }
-        body { font: 15px/1.55 Inter, Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: 12px; }
+        :root { color-scheme: ${if (native && t.dark) "dark" else "light"}; }
+        html, body { margin: 0; padding: 0; background: ${if (bare) "transparent" else t.bg}; }
+        body { font: 15px/1.55 Inter, Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: ${if (bare) "0" else "12px"}; }
         body > * { max-width: 100%; }
         img { max-width: 100%; height: auto; }
         table { max-width: 100%; }
@@ -106,6 +181,7 @@ private fun wrap(bodyHtml: String, origin: HttpUrl, allowImages: Boolean, t: Rea
         blockquote { margin: 8px 0 8px 4px; padding-left: 12px; border-left: 3px solid ${t.lineStrong}; color: ${t.inkMuted}; }
         """.trimIndent(),
     )
+    append(extraCss)
     append("</style></head><body>")
     append(bodyHtml)
     append("</body></html>")

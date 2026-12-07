@@ -6,6 +6,13 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.mael.data.auth.AuthInterceptor
+import app.mael.data.avatars.AvatarAnswer
+import app.mael.data.avatars.AvatarLoader
+import app.mael.data.avatars.decodeAvatar
+import app.mael.data.net.ApiException
+import androidx.compose.ui.graphics.ImageBitmap
+import java.io.File
+import java.net.URLEncoder
 import app.mael.data.auth.AuthRepository
 import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
@@ -84,6 +91,25 @@ class AppContainer(private val app: Application) {
     val actions: Actions by lazy { Actions(mail) }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
 
+    /** Senders' pictures (`GET avatars?email=`), cached in memory and in `cache/avatars`. */
+    val avatars: AvatarLoader<ImageBitmap> by lazy {
+        AvatarLoader(
+            dir = File(app.cacheDir, "avatars"),
+            fetch = { email ->
+                try {
+                    val (bytes, type) = api.bytes("avatars?email=" + URLEncoder.encode(email, "UTF-8"))
+                    if (type?.startsWith("image/") == true) AvatarAnswer.Photo(bytes) else AvatarAnswer.None
+                } catch (e: ApiException) {
+                    // "None" is an answer; server trouble is asked again later.
+                    if (e.transient) AvatarAnswer.Failed else AvatarAnswer.None
+                } catch (e: java.io.IOException) {
+                    AvatarAnswer.Failed
+                }
+            },
+            decode = ::decodeAvatar,
+        )
+    }
+
     val notifier: Notifier by lazy { Notifier(app) }
     val push: PushManager by lazy { PushManager(app, auth, api, mail, notifier, scope) }
 
@@ -104,9 +130,11 @@ class AppContainer(private val app: Application) {
                     engine.stop()
                     SyncWorker.cancelAll(app)
                     cache.clearAll()
+                    avatars.clear()
                 } else {
                     if (cache.meta(OWNER) != deviceId) {
                         cache.clearAll()
+                        avatars.clear()
                         cache.putMeta(OWNER, deviceId)
                     }
                     signedIn = true
