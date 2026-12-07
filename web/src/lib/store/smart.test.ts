@@ -41,7 +41,13 @@ const sample = () => [
 describe('buildEntries', () => {
   it('puts Pinned first, then the bundled categories with a header each, then the people mail', () => {
     const kinds = buildEntries(sample(), opts()).map((e) =>
-      e.kind === 'header' ? `H:${e.group}` : e.kind === 'thread' ? e.thread.id : 'stack',
+      e.kind === 'header'
+        ? `H:${e.group}`
+        : e.kind === 'thread'
+          ? e.thread.id
+          : e.kind === 'section'
+            ? `S:${e.title}`
+            : 'stack',
     );
     expect(kinds).toEqual([
       'H:pinned',
@@ -53,6 +59,7 @@ describe('buildEntries', () => {
       'f',
       'H:newsletters',
       'c',
+      'S:Inbox',
       'a',
     ]);
   });
@@ -71,6 +78,10 @@ describe('buildEntries', () => {
       summary: 'GitHub and Revolut',
     });
     expect(navigableIds(entries)).toEqual(['d', 'a']);
+    // Bundle rows are taller than compact mail rows.
+    const { tops } = layout(entries, 'compact');
+    const i = entries.findIndex((e) => e.kind === 'stack');
+    expect(tops[i + 1]! - tops[i]!).toBe(44);
   });
 
   it('does not collapse People even if listed', () => {
@@ -117,7 +128,8 @@ describe('layout', () => {
     const { tops, total } = layout(entries, 'compact');
     expect(tops[1]! - tops[0]!).toBe(36);
     expect(tops[2]! - tops[1]!).toBe(36);
-    expect(total).toBe(entries.length * 36);
+    // The "Inbox" label under the bundles is 44 px (it carries the gap above it).
+    expect(total).toBe((entries.length - 1) * 36 + 44);
     const cozy = layout(entries, 'cozy');
     expect(cozy.tops[2]! - cozy.tops[1]!).toBe(52);
   });

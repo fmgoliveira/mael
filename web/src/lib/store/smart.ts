@@ -26,7 +26,9 @@ export type Entry =
       unread: number;
       ids: string[];
     }
-  | { kind: 'thread'; key: string; thread: ThreadSummary };
+  | { kind: 'thread'; key: string; thread: ThreadSummary }
+  /** Separates the bundled categories from the people mail below them. */
+  | { kind: 'section'; key: string; title: string };
 
 export type Group = 'pinned' | Category;
 
@@ -49,6 +51,18 @@ const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
 export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
 export const HEADER_HEIGHT = 36;
+/** Bundle rows are a little taller than mail rows so they read as their own kind of row. */
+export const STACK_HEIGHT = 44;
+/** The "Inbox" label under the bundles, including the gap above it. */
+export const SECTION_HEIGHT = 44;
+
+/** Height of an entry of the given kind. */
+export function entryHeight(kind: string, density: Density): number {
+  if (kind === 'header') return HEADER_HEIGHT;
+  if (kind === 'section') return SECTION_HEIGHT;
+  if (kind === 'stack') return Math.max(STACK_HEIGHT, ROW_HEIGHT[density]);
+  return ROW_HEIGHT[density];
+}
 
 export interface SmartOptions {
   mode: SmartInboxMode;
@@ -104,8 +118,12 @@ export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions)
     if (o.hidden.includes(g)) continue;
     pushGroup(out, g, byCat.get(g) ?? [], o, true);
   }
-  if (!o.hidden.includes('people'))
-    for (const t of byCat.get('people') ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
+  if (!o.hidden.includes('people')) {
+    const people = byCat.get('people') ?? [];
+    if (people.length && out.length)
+      out.push({ kind: 'section', key: 'sec:people', title: 'Inbox' });
+    for (const t of people) out.push({ kind: 'thread', key: t.id, thread: t });
+  }
   return out;
 }
 
@@ -155,11 +173,10 @@ export function layout(
   density: Density,
 ): { tops: Float64Array; total: number } {
   const tops = new Float64Array(entries.length);
-  const row = ROW_HEIGHT[density];
   let y = 0;
   for (let i = 0; i < entries.length; i++) {
     tops[i] = y;
-    y += entries[i]!.kind === 'header' ? HEADER_HEIGHT : row;
+    y += entryHeight(entries[i]!.kind, density);
   }
   return { tops, total: y };
 }

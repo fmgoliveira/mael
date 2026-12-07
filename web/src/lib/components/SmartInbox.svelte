@@ -190,7 +190,7 @@
 {#snippet entryRow(e: Entry)}
   {#if e.kind === 'header'}
     <div class="header" class:pinned={e.group === 'pinned'}>
-      <span class="gi tint" class:gold={e.group === 'pinned'}>
+      <span class="tile {e.group}">
         <Icon name={groupIcon[e.group]} size={14} />
       </span>
       <span class="gt">{e.title}</span>
@@ -211,13 +211,15 @@
     </div>
   {:else if e.kind === 'stack'}
     <button class="stack" onclick={() => toggleCollapsed(e.group)}>
-      <span class="gi tint"><Icon name={groupIcon[e.group]} size={14} /></span>
+      <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
       <span class="gname">{GROUP_TITLES[e.group]}</span>
       <span class="summary">{e.summary}</span>
       {#if e.unread}<span class="un">{e.unread} new</span>{/if}
       <span class="more">{e.count}</span>
       <Icon name="chevron-down" size={14} />
     </button>
+  {:else if e.kind === 'section'}
+    <div class="section">{e.title}</div>
   {:else}
     <MessageRow
       thread={e.thread}
@@ -276,25 +278,53 @@
   .header.pinned {
     color: var(--snooze);
   }
-  .gi {
-    display: inline-flex;
-  }
-  .tint {
+  /* Each category has its own tinted tile, so bundles read as folders rather than mail. */
+  .tile {
+    flex: none;
     display: grid;
     place-items: center;
     width: 22px;
     height: 22px;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-sm);
     background: var(--accent-soft);
     color: var(--accent-ink);
   }
-  .tint.gold {
+  .stack .tile {
+    width: 28px;
+    height: 28px;
+  }
+  .tile.pinned {
     background: var(--snooze-soft);
     color: var(--snooze);
   }
+  .tile.invitations {
+    background: var(--label-green-bg);
+    color: var(--label-green-ink);
+  }
+  .tile.notifications {
+    background: var(--label-blue-bg);
+    color: var(--label-blue-ink);
+  }
+  .tile.newsletters {
+    background: var(--label-orange-bg);
+    color: var(--label-orange-ink);
+  }
   .gname {
+    flex: none;
     color: var(--ink);
     font-weight: 600;
+  }
+  .section {
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+    padding: 0 var(--space-6) var(--space-2);
+    color: var(--ink-subtle);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
   }
   .gc {
     color: var(--ink-subtle);
@@ -361,15 +391,22 @@
   }
   .summary {
     flex: 1;
+    color: var(--ink-subtle);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .un {
-    color: var(--accent-ink);
+    flex: none;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: 12px;
-    font-weight: 500;
+    line-height: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .more {
     color: var(--ink-subtle);
