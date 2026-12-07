@@ -6,6 +6,8 @@ import app.mael.AppContainer
 import app.mael.data.mail.Undoable
 import app.mael.data.proto.Account
 import app.mael.data.proto.Category
+import app.mael.data.proto.Mailbox
+import app.mael.data.proto.MailboxRole
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.settings.DevicePrefs
 import app.mael.data.settings.SyncedSettings
@@ -35,13 +37,46 @@ data class InboxState(
     val settings: SyncedSettings = SyncedSettings(),
     val tab: Category = Category.People,
     val selected: Set<String> = emptySet(),
+    /** Every mailbox of every account, for the drawer's folder trees and the label chips. */
+    val mailboxes: List<Mailbox> = emptyList(),
+    /** Unread (or, for drafts, total) counts shown in the drawer, by view id. */
+    val counts: Map<String, Int> = emptyMap(),
 ) {
+    /** Custom label names of a thread, for its chips. */
+    fun labelsOf(t: ThreadSummary): List<String> {
+        if (t.labels.isEmpty()) return emptyList()
+        val custom = customNames
+        return t.labels.mapNotNull { custom[it] }
+    }
+
+    private val customNames: Map<String, String> by lazy {
+        mailboxes.filter { it.role == MailboxRole.Custom }.associate { it.id to it.name.substringAfterLast('/') }
+    }
+
     /** Account colour by id, shown only in unified views with more than one account. */
     val accountColors: Map<String, Int> get() =
         if (accounts.size > 1 && view == ALL_INBOXES) accounts.associate { it.id to it.color } else emptyMap()
 
-    val title: String get() =
-        if (view == ALL_INBOXES) "Inbox" else accounts.firstOrNull { "account:${it.id}" == view }?.name ?: "Inbox"
+    val title: String get() = viewTitle(view, accounts, mailboxes)
+}
+
+/** The heading of a view: "Inbox", "Snoozed", an account's name, a folder's name. */
+fun viewTitle(view: String, accounts: List<Account>, mailboxes: List<Mailbox>): String {
+    val arg = view.substringAfter(':', "")
+    return when (view.substringBefore(':')) {
+        ALL_INBOXES -> "Inbox"
+        "account" -> accounts.firstOrNull { it.id == arg }?.name ?: "Inbox"
+        "mailbox" -> mailboxes.firstOrNull { it.id == arg }?.name?.substringAfterLast('/') ?: "Folder"
+        "pinned" -> "Pinned"
+        "snoozed" -> "Snoozed"
+        "new_senders" -> "New senders"
+        "drafts" -> "Drafts"
+        "sent" -> "Sent"
+        "done" -> "Done"
+        "spam" -> "Spam"
+        "trash" -> "Trash"
+        else -> "Inbox"
+    }
 }
 
 const val ALL_INBOXES = "all_inboxes"
@@ -62,20 +97,38 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
     val offline: StateFlow<Boolean> = combine(c.engine.online, c.queue.offline) { online, queued -> !online || queued }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** The unified inbox, or one account's part of it. */
+    /** The unified inbox, one account's part of it, or any other view (all from the local cache). */
     private val threads = view.flatMapLatest { v ->
-        c.mail.view(ALL_INBOXES).map { list -> if (v == ALL_INBOXES) list else list.filter { "account:${it.accountId}" == v } }
+        when {
+            v == ALL_INBOXES -> c.mail.view(ALL_INBOXES)
+            v.startsWith("account:") -> c.mail.view(ALL_INBOXES).map { list -> list.filter { "account:${it.accountId}" == v } }
+            else -> c.mail.view(v)
+        }
     }
+
+    /** Drawer counts: unread in the inbox and per account, new senders, drafts. */
+    private val counts = combine(c.mail.view(ALL_INBOXES), c.mail.view("new_senders"), c.mail.view("drafts")) { inbox, screened, drafts ->
+        buildMap {
+            put(ALL_INBOXES, inbox.count { it.unread })
+            inbox.filter { it.unread }.groupingBy { it.accountId }.eachCount().forEach { (id, n) -> put("account:$id", n) }
+            put("new_senders", screened.size)
+            put("drafts", drafts.size)
+        }
+    }
+
+    private val folders = combine(c.mail.mailboxes, counts) { mailboxes, counts -> mailboxes to counts }
 
     val state: StateFlow<InboxState> = combine(
         combine(view, threads, tab, selected, ::Quad),
-        c.mail.accounts,
-        c.mail.ownAddresses,
+        combine(c.mail.accounts, c.mail.ownAddresses, ::Pair),
         c.prefs.prefs,
         c.mail.settings,
-    ) { q, accounts, own, prefs, settings ->
+        folders,
+    ) { q, (accounts, own), prefs, settings, (mailboxes, counts) ->
         val (v, list, t, sel) = q
-        val options = SmartOptions(settings.smartInbox, settings.collapsedGroups, settings.hiddenGroups, t)
+        // Grouping only makes sense for the unified inbox; every other view is chronological (as on the web).
+        val mode = if (v == ALL_INBOXES) settings.smartInbox else SmartInboxMode.Off
+        val options = SmartOptions(mode, settings.collapsedGroups, settings.hiddenGroups, t)
         InboxState(
             loaded = true,
             view = v,
@@ -87,6 +140,8 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
             settings = settings,
             tab = t,
             selected = sel.filterTo(HashSet()) { id -> list.any { it.id == id } },
+            mailboxes = mailboxes,
+            counts = counts,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 

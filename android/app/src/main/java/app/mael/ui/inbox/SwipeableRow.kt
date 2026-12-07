@@ -1,5 +1,8 @@
 package app.mael.ui.inbox
 
+import app.mael.ui.theme.MaelRadius
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -105,9 +108,11 @@ fun SwipeableRow(
         CustomAccessibilityAction(a.label) { onAction(a); true }
     }
 
+    val shape = RoundedCornerShape(MaelRadius.radiusMd)
     Box(
         modifier
             .fillMaxWidth()
+            .clip(shape)
             .onSizeChanged { width = it.width.toFloat() }
             .semantics { if (enabled) customActions = a11y },
     ) {
@@ -126,6 +131,8 @@ fun SwipeableRow(
         Box(
             Modifier
                 .offset { IntOffset((if (dragging) drag else offset.value).roundToInt(), 0) }
+                // The rows sit on the canvas; a moving row gets a solid card so the action panel shows only beside it.
+                .background(if (position != 0f) colors.bg else Color.Transparent, shape)
                 .testTag("swipe-row")
                 .draggable(
                     state = dragState,

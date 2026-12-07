@@ -3,6 +3,7 @@ package app.mael.data.mail
 import app.mael.data.net.ApiClient
 import app.mael.data.proto.Account
 import app.mael.data.proto.Identity
+import app.mael.data.proto.Mailbox
 import app.mael.data.proto.Message
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.Op
@@ -41,6 +42,9 @@ class MailRepository(
     val ownAddresses: Flow<Set<String>> = combine(cache.accounts(), cache.identities()) { a, i ->
         (a.map { it.email } + i.map { it.email }).mapTo(HashSet()) { it.lowercase() }
     }
+
+    /** Every mailbox of every account. */
+    val mailboxes: Flow<List<Mailbox>> = cache.mailboxes()
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
     val mailboxIndex: Flow<MailboxIndex> = cache.mailboxes().map(::MailboxIndex)
