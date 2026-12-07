@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   /**
    * The rich-text editor (TipTap). Loaded lazily by `Composer.svelte`, so none of ProseMirror is in the initial bundle.
    * Pasted content is reduced to what the toolbar can produce. Pasted or dropped images go into the body (the server turns them into inline parts when sending); other files become attachments.
@@ -20,8 +21,11 @@
     autofocus?: boolean;
     /** Files chosen, dropped or pasted: the composer uploads them as attachments. */
     onfiles?: (files: File[]) => void;
+    /** Shown under the text, inside the scrolling area (the signature preview). */
+    after?: Snippet;
   };
-  let { html, onchange, onsend, autofocus = false, onfiles }: Props = $props();
+  let { html, onchange, onsend, autofocus = false, onfiles, after }: Props = $props();
+  let mount: HTMLDivElement | undefined = $state();
   let picker: HTMLInputElement | undefined = $state();
 
   let host: HTMLDivElement | undefined = $state();
@@ -68,9 +72,19 @@
     }
   }
 
+  /** What the editor last reported, so `html` changes that came from typing are not fed back in. */
+  let lastHtml = html;
+  // Content set from outside (a template, the signature moved into the text) replaces the document.
+  $effect(() => {
+    const next = html;
+    if (!editor || next === lastHtml) return;
+    lastHtml = next;
+    editor.chain().setContent(next, { emitUpdate: false }).focus('end').run();
+  });
+
   onMount(() => {
     const ed = new Editor({
-      element: host!,
+      element: mount!,
       content: html,
       extensions: [
         StarterKit.configure({
@@ -105,6 +119,11 @@
           return true;
         },
         handleKeyDown(_v, e) {
+          if (e.key === 'F10' && e.altKey) {
+            e.preventDefault();
+            focusTool(0);
+            return true;
+          }
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             onsend();
@@ -113,7 +132,10 @@
           return false;
         },
       },
-      onUpdate: ({ editor: e }) => onchange(e.isEmpty ? '' : e.getHTML()),
+      onUpdate: ({ editor: e }) => {
+        lastHtml = e.isEmpty ? '' : e.getHTML();
+        onchange(lastHtml);
+      },
       onTransaction: () => tick++,
     });
     editor = ed;
@@ -123,6 +145,37 @@
     if (autofocus && !inField) ed.commands.focus('start');
     return () => ed.destroy();
   });
+
+  let toolbar: HTMLDivElement | undefined = $state();
+
+  function tools(): HTMLButtonElement[] {
+    return [...(toolbar?.querySelectorAll<HTMLButtonElement>('.tb:not(:disabled)') ?? [])];
+  }
+
+  /** Focuses the toolbar button at `i` (negative counts from the end). */
+  function focusTool(i: number) {
+    const all = tools();
+    all.at(i < 0 ? all.length + i : Math.min(i, all.length - 1))?.focus();
+  }
+
+  function toolbarKeys(e: KeyboardEvent) {
+    const all = tools();
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return; // inside a menu or the link box: those handle their own keys
+    const go = (i: number) => {
+      e.preventDefault();
+      all[(i + all.length) % all.length]?.focus();
+    };
+    if (e.key === 'ArrowRight') go(at + 1);
+    else if (e.key === 'ArrowLeft') go(at - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(all.length - 1);
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      editor?.commands.focus();
+    }
+  }
 
   function run(fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) {
     if (editor) fn(editor.chain().focus()).run();
@@ -218,13 +271,24 @@
 />
 
 <div class="wrap">
-  <div class="toolbar" role="toolbar" aria-label="Formatting">
+  <!-- Not in the Tab order (Tab goes from the subject straight to the body): Alt+F10 in the body reaches it,
+       arrow keys move along it, Escape goes back to the body. -->
+  <div
+    class="toolbar"
+    role="toolbar"
+    aria-label="Formatting"
+    aria-keyshortcuts="Alt+F10"
+    bind:this={toolbar}
+    tabindex="-1"
+    onkeydown={toolbarKeys}
+  >
     {#each groups as g, gi (gi)}
       <div class="grp">
         {#each g as b (b.icon)}
           <button
             type="button"
             class="tb"
+            tabindex="-1"
             class:on={b.active?.()}
             title={b.label}
             aria-label={b.label}
@@ -241,6 +305,7 @@
       <button
         type="button"
         class="tb wide"
+        tabindex="-1"
         title="Text size"
         aria-haspopup="menu"
         onmousedown={(e) => e.preventDefault()}
@@ -271,6 +336,7 @@
       <button
         type="button"
         class="tb"
+        tabindex="-1"
         title="Text colour"
         aria-label="Text colour"
         aria-haspopup="menu"
@@ -304,6 +370,7 @@
       <button
         type="button"
         class="tb"
+        tabindex="-1"
         class:on={is('link')}
         title="Link"
         aria-label="Link"
@@ -348,6 +415,7 @@
       <button
         type="button"
         class="tb"
+        tabindex="-1"
         title="Attach files (pictures too)"
         aria-label="Attach files"
         disabled={!onfiles}
@@ -378,7 +446,10 @@
         onfiles(files);
       }
     }}
-  ></div>
+  >
+    <div bind:this={mount}></div>
+    {@render after?.()}
+  </div>
 </div>
 
 <style>

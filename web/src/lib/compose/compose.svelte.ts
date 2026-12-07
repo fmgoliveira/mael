@@ -218,6 +218,16 @@ class Composer {
     this.changed(id);
   }
 
+  /** Moves the signature into the text so it can be edited for this message; the saved one is untouched. */
+  editSignatureInline(id: string): void {
+    const w = this.get(id);
+    if (!w || !w.signatureHtml.trim()) return;
+    w.editorHtml = (w.editorHtml || '<p></p>') + w.signatureHtml;
+    w.signatureId = null;
+    w.signatureHtml = '';
+    this.changed(id);
+  }
+
   /** Changes the From identity; the signature follows when it was the old identity's default. */
   setIdentity(id: string, identityId: string): void {
     const w = this.get(id);
