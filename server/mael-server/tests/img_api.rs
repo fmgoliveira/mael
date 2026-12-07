@@ -148,3 +148,26 @@ async fn known_trackers_get_no_content() {
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert!(body.is_empty());
 }
+
+#[tokio::test]
+async fn mislabelled_images_are_served_by_their_bytes() {
+    let app = app_allowing_private(TestApp::new().await);
+    let jpeg = b"\xff\xd8\xff\xe0jpeg-bytes";
+    for ctype in [
+        "application/octet-stream",
+        "binary/octet-stream",
+        "image/jpg",
+    ] {
+        let (base, _) = upstream(http(ctype, jpeg)).await;
+        let path = proxy_path(&app.state.key, &format!("{base}/photo"));
+        let (s, h, body) = fetch(&app, &path).await;
+        assert_eq!(s, StatusCode::OK, "{ctype}");
+        assert_eq!(h["content-type"], "image/jpeg", "{ctype}");
+        assert_eq!(body, jpeg);
+    }
+    // A generic label does not let through bytes that are not a raster image.
+    let (base, _) = upstream(http("application/octet-stream", b"<svg onload=alert(1)/>")).await;
+    let path = proxy_path(&app.state.key, &format!("{base}/x"));
+    let (s, _, _) = fetch(&app, &path).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+}

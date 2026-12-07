@@ -192,7 +192,8 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     const remote = img.getAttribute('data-mael-src');
     if (remote) {
       if (o.allowImages && remote.startsWith('/api/v1/img?')) {
-        img.setAttribute('src', remote);
+        // Absolute, so it reaches the server from the desktop shell too (its documents are not served by it).
+        img.setAttribute('src', o.origin + remote);
         img.removeAttribute('data-mael-src');
       } else {
         img.removeAttribute('src');
