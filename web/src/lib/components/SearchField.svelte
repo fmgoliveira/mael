@@ -3,7 +3,9 @@
   import { api } from '../api';
   import type { ContactSuggestions } from '../proto/ContactSuggestions';
   import { recentSearches, rememberSearch } from '../search/recent';
-  import { addressPrefix, isOperator, joinQuery, splitQuery } from '../search/tokens';
+  import { isOperator, joinQuery, splitQuery } from '../search/tokens';
+  import { operatorAt, operatorNameAt, operatorNames, valueSuggestions } from '../search/suggest';
+  import { mail } from '../sync/mail.svelte';
   import Icon from './Icon.svelte';
 
   type Props = {
@@ -60,10 +62,14 @@
   }
 
   // --- suggestions ---
-  const addr = $derived(addressPrefix(text));
+  /** The operator being typed (`is:un`), or a word that starts one (`ha`). */
+  const at = $derived(operatorAt(text));
+  const nameAt = $derived(at ? null : operatorNameAt(text));
+  /** Arrow keys were used: Enter then takes the highlighted operator name instead of searching. */
+  let navigated = $state(false);
   $effect(() => {
-    const a = addr;
-    if (!focused || !a) {
+    const a = at;
+    if (!focused || !a || (a.op !== 'from' && a.op !== 'to') || !a.q) {
       people = [];
       return;
     }
@@ -79,24 +85,54 @@
     }, 90);
     return () => clearTimeout(t);
   });
-  type Option = { label: string; sub?: string; pick: () => void };
+  type Option = {
+    kind: 'value' | 'name' | 'recent';
+    label: string;
+    sub?: string;
+    pick: () => void;
+  };
   const options = $derived.by((): Option[] => {
     if (!focused) return [];
-    // Captured: `addr` is derived from `text`, so it is gone as soon as `pick` clears the operator.
-    const a = addr;
-    if (a)
-      return people.map((p) => ({
-        label: p.name || p.email,
-        sub: p.name ? p.email : undefined,
+    // Captured: `at` is derived from `text`, so it is gone as soon as `pick` clears the operator.
+    const a = at;
+    if (a) {
+      const take = (token: string) => () => {
+        text = text.slice(0, a.start).trim();
+        addChip(token);
+        active = 0;
+        input?.focus();
+      };
+      if (a.op === 'from' || a.op === 'to')
+        return people.map((p) => ({
+          kind: 'value',
+          label: p.name || p.email,
+          sub: p.name ? p.email : undefined,
+          pick: take(`${a.neg}${a.op}:${p.email}`),
+        }));
+      return valueSuggestions(
+        a.op,
+        a.q,
+        { mailboxes: mail.mailboxes, accounts: mail.accounts, now: Date.now() },
+        a.neg,
+      ).map((v) => ({ kind: 'value', label: v.label, sub: v.sub, pick: take(v.token) }));
+    }
+    const n = nameAt;
+    if (n)
+      return operatorNames(n.word).map((o) => ({
+        kind: 'name',
+        label: o.token,
+        sub: o.hint,
         pick: () => {
-          text = text.slice(0, a.start).trim();
-          addChip(`${a.op}:${p.email}`);
+          text = text.slice(0, n.start) + o.token;
           active = 0;
+          navigated = false;
           input?.focus();
+          queueMicrotask(() => input?.setSelectionRange(text.length, text.length));
         },
       }));
     if (!text.trim() && !chips.length)
       return recents.map((r) => ({
+        kind: 'recent',
         label: r,
         pick: () => {
           const s = splitQuery(r);
@@ -113,13 +149,22 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
+    const kind = options[0]?.kind;
     if (e.key === 'ArrowDown' && options.length) {
       e.preventDefault();
+      navigated = true;
       active = (active + 1) % options.length;
     } else if (e.key === 'ArrowUp' && options.length) {
       e.preventDefault();
+      navigated = true;
       active = (active - 1 + options.length) % options.length;
-    } else if ((e.key === 'Enter' || e.key === 'Tab') && options.length && addr) {
+    } else if (
+      options.length &&
+      (kind === 'value'
+        ? e.key === 'Enter' || e.key === 'Tab'
+        : kind === 'name' && (e.key === 'Tab' || (e.key === 'Enter' && navigated)))
+    ) {
+      // A value (contact, folder, is:unread…) or, by Tab or a chosen row, an operator name.
       e.preventDefault();
       options[active]?.pick();
     } else if (e.key === 'Enter') {
@@ -158,6 +203,7 @@
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }) {
     text = e.currentTarget.value;
+    navigated = false;
     report();
   }
 
@@ -230,8 +276,10 @@
             onmousedown={(e) => e.preventDefault()}
             onclick={o.pick}
           >
-            {#if !addr}<Icon name="clock" size={13} />{/if}
-            <span>{o.label}</span>{#if o.sub}<small>{o.sub}</small>{/if}
+            {#if o.kind === 'recent'}<Icon name="clock" size={13} />{/if}
+            <span class:op={o.kind === 'name'}>{o.label}</span>{#if o.sub}<small>
+                {o.sub}
+              </small>{/if}
           </button>
         </li>
       {/each}
@@ -360,5 +408,10 @@
   }
   small {
     color: var(--ink-subtle);
+  }
+  .op {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--accent-ink);
   }
 </style>
