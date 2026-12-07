@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import * as actions from '../actions';
   import { fuzzyFilter } from '../fuzzy';
+  import { labelNameProblem } from '../store/model';
   import { mail } from '../sync/mail.svelte';
   import { ui } from '../ui.svelte';
   import Icon from './Icon.svelte';
@@ -47,6 +48,34 @@
     return fuzzyFilter(query, all, (r) => `${r.name} ${r.account}`);
   });
 
+  /** The one account a new label can go to: the threads' account when they share one. */
+  const createAccount = $derived.by(() => {
+    const ids = [...new Set(threads.map((t) => t!.account_id))];
+    return ids.length === 1 ? ids[0]! : null;
+  });
+  /** "Create label" is offered for a typed name that is not already one of the labels shown. */
+  const createName = $derived(query.trim());
+  const offerCreate = $derived(
+    picker?.kind === 'label' &&
+      createName !== '' &&
+      !rows.some((r) => r.name.toLowerCase() === createName.toLowerCase()),
+  );
+  const options = $derived(rows.length + (offerCreate ? 1 : 0));
+  let problem = $state<string | null>(null);
+
+  async function create() {
+    if (!picker || !createAccount) return;
+    problem = labelNameProblem(createName, createAccount, mail.mailboxes);
+    if (problem) return;
+    // The picker stays open: the new label shows up ticked.
+    await actions.createLabel(ids, createAccount, createName);
+  }
+
+  $effect(() => {
+    void query;
+    problem = null;
+  });
+
   $effect(() => {
     if (picker) {
       query = '';
@@ -89,9 +118,10 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') active = Math.min(rows.length - 1, active + 1);
+    if (e.key === 'ArrowDown') active = Math.min(options - 1, active + 1);
     else if (e.key === 'ArrowUp') active = Math.max(0, active - 1);
-    else if (e.key === 'Enter') void choose(rows[active]);
+    else if (e.key === 'Enter')
+      void (active === rows.length && offerCreate ? create() : choose(rows[active]));
     else if (e.key === 'Escape') close();
     else return;
     e.preventDefault();
@@ -113,9 +143,14 @@
         role="combobox"
         aria-expanded="true"
         aria-controls="picker-list"
-        aria-activedescendant={rows[active] ? `pk-${rows[active]!.id}` : undefined}
+        aria-activedescendant={rows[active]
+          ? `pk-${rows[active]!.id}`
+          : offerCreate && active === rows.length
+            ? 'pk-create'
+            : undefined}
       />
     </div>
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <ul id="picker-list" role="listbox">
       {#each rows as r, i (r.id)}
         <li id="pk-{r.id}" role="option" aria-selected={i === active}>
@@ -135,8 +170,31 @@
           </button>
         </li>
       {:else}
-        <li class="none">{picker.kind === 'label' ? 'No labels match.' : 'No folders match.'}</li>
+        {#if !offerCreate}
+          <li class="none">
+            {picker.kind === 'label' ? 'No labels match.' : 'No folders match.'}
+          </li>
+        {/if}
       {/each}
+      {#if offerCreate}
+        <li id="pk-create" role="option" aria-selected={active === rows.length}>
+          <button
+            class:active={active === rows.length}
+            disabled={!createAccount}
+            onmousemove={() => (active = rows.length)}
+            onclick={create}
+          >
+            <span class="tick"><Icon name="plus" size={14} /></span>
+            <span class="name">Create label “{createName}”</span>
+          </button>
+        </li>
+        {#if !createAccount}
+          <li class="none">
+            These conversations are in different accounts. Pick conversations from one account to
+            create a label.
+          </li>
+        {/if}
+      {/if}
     </ul>
   </div>
 {/if}
@@ -226,5 +284,14 @@
   .none {
     padding: var(--space-3);
     text-align: center;
+  }
+  .problem {
+    margin: 0;
+    padding: var(--space-2) var(--space-4) 0;
+    color: var(--danger);
+    font-size: 12px;
+  }
+  button:disabled {
+    color: var(--ink-subtle);
   }
 </style>

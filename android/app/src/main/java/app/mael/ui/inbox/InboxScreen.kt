@@ -1,5 +1,6 @@
 package app.mael.ui.inbox
 
+import app.mael.data.proto.Op
 import androidx.compose.runtime.produceState
 import app.mael.data.proto.Account
 import app.mael.data.proto.Mailbox
@@ -104,7 +105,11 @@ fun InboxScreen(
     val offline by vm.offline.collectAsStateWithLifecycle()
     val toasts = remember { SnackbarHostState() }
     var snoozing by remember { mutableStateOf<Collection<String>?>(null) }
+    var labelError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<Pair<PickerKind, Collection<String>>?>(null) }
+    LaunchedEffect(Unit) {
+        container.queue.failures.collect { f -> if (picking != null && f.op.op is Op.CreateLabel) labelError = "Couldn't create the label: ${f.reason}" }
+    }
     val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var drawer by rememberSaveable { mutableStateOf(false) }
@@ -224,7 +229,9 @@ fun InboxScreen(
                 picking = null
                 if (kind == PickerKind.Move) vm.move(ids, r.id, r.name) else vm.label(ids, r.id, remove = r.checked)
             },
-            onDismiss = { picking = null },
+            onDismiss = { picking = null; labelError = null },
+            onCreate = { account, name -> labelError = null; vm.createLabel(ids, account, name) },
+            error = labelError,
         )
     }
     snoozing?.let { ids ->

@@ -56,7 +56,14 @@
       ]
     },
     {
+      "account_id": "a1",
       "id": "o6",
+      "mailbox_id": "mb-new",
+      "name": "Receipts",
+      "op": "create_label"
+    },
+    {
+      "id": "o7",
       "op": "mark_read",
       "read": true,
       "thread_ids": [
@@ -65,7 +72,7 @@
       ]
     },
     {
-      "id": "o7",
+      "id": "o8",
       "op": "star",
       "starred": false,
       "thread_ids": [
@@ -76,7 +83,7 @@
     {
       "apply_to_sender": true,
       "category": "invitations",
-      "id": "o8",
+      "id": "o9",
       "op": "set_category",
       "thread_ids": [
         "t1",
@@ -84,7 +91,7 @@
       ]
     },
     {
-      "id": "o9",
+      "id": "o10",
       "op": "pin",
       "pinned": true,
       "thread_ids": [
@@ -93,7 +100,7 @@
       ]
     },
     {
-      "id": "o10",
+      "id": "o11",
       "op": "snooze",
       "thread_ids": [
         "t1",
@@ -102,7 +109,7 @@
       "until": 1800000000000
     },
     {
-      "id": "o11",
+      "id": "o12",
       "op": "unsnooze",
       "thread_ids": [
         "t1",
@@ -140,24 +147,24 @@
           }
         ]
       },
-      "id": "o12",
+      "id": "o13",
       "op": "save_draft"
     },
     {
       "draft_id": "d1",
-      "id": "o13",
+      "id": "o14",
       "op": "delete_draft"
     },
     {
       "draft_id": "d1",
-      "id": "o14",
+      "id": "o15",
       "op": "send",
       "remind_after_days": 3,
       "send_at": 1800000000000
     },
     {
       "after_days": 5,
-      "id": "o15",
+      "id": "o16",
       "op": "remind",
       "thread_ids": [
         "t1",
@@ -166,27 +173,27 @@
     },
     {
       "draft_id": "d1",
-      "id": "o16",
+      "id": "o17",
       "op": "cancel_send"
     },
     {
       "email": "spam@example.com",
-      "id": "o17",
+      "id": "o18",
       "op": "block_sender"
     },
     {
       "email": "friend@example.com",
-      "id": "o18",
+      "id": "o19",
       "op": "allow_sender"
     },
     {
-      "id": "o19",
+      "id": "o20",
       "mark_done": true,
       "op": "unsubscribe",
       "thread_id": "t1"
     },
     {
-      "id": "o20",
+      "id": "o21",
       "key": "density",
       "op": "set_setting",
       "value": {

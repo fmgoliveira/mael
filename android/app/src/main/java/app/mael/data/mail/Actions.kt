@@ -6,6 +6,9 @@ import app.mael.data.proto.Op
 import app.mael.data.proto.ThreadSummary
 import kotlinx.coroutines.flow.first
 
+/** A fresh id for a label created on this device. */
+fun newLabelId(): String = "mb-" + java.util.UUID.randomUUID().toString().replace("-", "")
+
 /** A done action the user can take back from the toast. */
 data class Undoable(val message: String, val queueId: String, val inverse: List<Op>)
 
@@ -91,6 +94,17 @@ class Actions(private val repo: MailRepository) {
         if (ts.isEmpty()) return null
         val ids = ts.map { it.id }
         return Undoable("Labels updated", repo.perform(Op.Label(ids, add, remove)), listOf(Op.Label(ids, add = remove, remove = add)))
+    }
+
+    /**
+     * Creates the label [name] in [accountId] and adds it to [ts], in one batch (the label op uses the new id).
+     * Returns the new mailbox id.
+     */
+    suspend fun createLabel(ts: List<ThreadSummary>, accountId: String, name: String, newId: String): String {
+        repo.perform(Op.CreateLabel(newId, accountId, name))
+        val mine = ts.filter { it.accountId == accountId }
+        if (mine.isNotEmpty()) repo.perform(Op.Label(mine.map { it.id }, add = listOf(newId), remove = emptyList()))
+        return newId
     }
 
     suspend fun setCategory(ts: List<ThreadSummary>, category: Category): Undoable? {

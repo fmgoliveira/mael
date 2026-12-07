@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.mael.AppContainer
 import app.mael.data.mail.Toast
 import app.mael.data.mail.Undoable
+import app.mael.data.mail.newLabelId
 import app.mael.data.net.ApiException
 import app.mael.data.net.normalizeServerUrl
 import app.mael.data.proto.Message
@@ -170,6 +171,11 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         viewModelScope.launch {
             if (remove) c.actions.label(current(), emptyList(), listOf(mailboxId)) else c.actions.label(current(), listOf(mailboxId), emptyList())
         }
+    }
+
+    /** Creates the label [name] and puts it on the conversation. */
+    fun createLabel(accountId: String, name: String) {
+        viewModelScope.launch { c.actions.createLabel(current(), accountId, name, newLabelId()) }
     }
 
     fun pin() {

@@ -10,9 +10,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.mael.data.proto.Account
@@ -76,6 +81,42 @@ class PickerLookTest {
         shot("move-light")
         rule.onNodeWithText("Invoices").performClick()
         rule.runOnIdle { assertEquals("invoices", picked?.id) }
+    }
+
+    @Test fun createLabel() {
+        var created: Pair<String, String>? = null
+        // The host adds the new label to the mailboxes and the thread, as the pending ops do.
+        var shownBoxes by mutableStateOf(boxes)
+        var shownThread by mutableStateOf(thread)
+        rule.setContent {
+            MaelTheme(darkTheme = false) {
+                Canvas { Box(Modifier.fillMaxSize()) }
+                MailboxPickerSheet(
+                    PickerKind.Label, listOf(shownThread), shownBoxes, accounts, onPick = {}, onDismiss = {},
+                    onCreate = { account, name ->
+                        created = account to name
+                        shownBoxes = shownBoxes + box("mb-new", name)
+                        shownThread = shownThread.copy(labels = shownThread.labels + "mb-new")
+                    },
+                )
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextInput("work")
+        rule.onAllNodesWithText("Create label", substring = true).assertCountEquals(0)
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("Spam")
+        rule.onNodeWithText("Create label “Spam”").performClick()
+        rule.onNodeWithText("A label or folder named Spam already exists.").assertExists()
+        shot("create-taken")
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("Taxes 2026")
+        shot("create-offer")
+        rule.onNodeWithText("Create label “Taxes 2026”").performClick()
+        rule.runOnIdle { assertEquals("a1" to "Taxes 2026", created) }
+        rule.onAllNodesWithText("Create label", substring = true).assertCountEquals(0)
+        // The search field and the new, ticked row.
+        rule.onAllNodesWithText("Taxes 2026").assertCountEquals(2)
+        shot("create-done")
     }
 
     @Test fun labelsSearchDark() {

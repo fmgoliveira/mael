@@ -6,7 +6,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import app.mael.data.mail.labelNameProblem
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,9 +91,18 @@ fun pickerRows(
     return fuzzyFilter(query, rows) { "${it.name} ${it.account}" }.map { it.copy(depth = 0) }
 }
 
+/** The one account a new label can go to: the threads' account when they share one, else null. */
+fun labelAccount(threads: List<ThreadSummary>): String? = threads.map { it.accountId }.distinct().singleOrNull()
+
+/** Whether to offer "Create label" for [name]: something typed that is not already one of the labels shown. */
+fun offersCreate(kind: PickerKind, name: String, rows: List<PickerRow>): Boolean =
+    kind == PickerKind.Label && name.isNotBlank() && rows.none { it.name.equals(name.trim(), ignoreCase = true) }
+
 /**
  * Bottom sheet with a search field and the folders or labels for [threads]. A tap chooses: [onPick] gets the
- * row (for a label, its [PickerRow.checked] says whether it comes off).
+ * row (for a label, its [PickerRow.checked] says whether it comes off). For labels, [onCreate] (when given)
+ * adds a "Create label" row for a new name; the sheet stays open and the new label shows ticked. [error] is
+ * the server's answer when a label could not be created.
  */
 @Composable
 fun MailboxPickerSheet(
@@ -96,11 +112,15 @@ fun MailboxPickerSheet(
     accounts: List<Account>,
     onPick: (PickerRow) -> Unit,
     onDismiss: () -> Unit,
+    onCreate: ((accountId: String, name: String) -> Unit)? = null,
+    error: String? = null,
 ) {
     val query = rememberTextFieldState()
     val text = query.text.toString()
     val rows = remember(kind, threads, mailboxes, accounts, text) { pickerRows(kind, threads, mailboxes, accounts, text) }
     val colors = MaelTheme.colors
+    var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(text) { problem = null }
     Sheet(visible = true, onDismiss = onDismiss, title = kind.title) {
         TextField(
             query,
@@ -108,7 +128,38 @@ fun MailboxPickerSheet(
             placeholder = kind.placeholder,
             modifier = Modifier.padding(start = MaelSpacing.space3, end = MaelSpacing.space3, bottom = MaelSpacing.space2),
         )
-        if (rows.isEmpty()) {
+        val note = problem ?: error
+        if (note != null) {
+            Text(
+                note,
+                style = MaelTheme.type.label,
+                color = colors.danger,
+                modifier = Modifier.padding(start = MaelSpacing.space4, end = MaelSpacing.space4, bottom = MaelSpacing.space2),
+            )
+        }
+        if (onCreate != null && offersCreate(kind, text, rows)) {
+            val name = text.trim()
+            val account = labelAccount(threads)
+            MenuItem(
+                "Create label “$name”",
+                onClick = {
+                    if (account == null) return@MenuItem
+                    problem = labelNameProblem(name, account, mailboxes)
+                    if (problem == null) onCreate(account, name)
+                },
+                icon = MaelIcons.Plus,
+                modifier = Modifier.semantics { if (account == null) disabled() },
+            )
+            if (account == null) {
+                Text(
+                    "These conversations are in different accounts. Pick conversations from one account to create a label.",
+                    style = MaelTheme.type.label,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(horizontal = MaelSpacing.space4, vertical = MaelSpacing.space1),
+                )
+            }
+        }
+        if (rows.isEmpty() && !(onCreate != null && offersCreate(kind, text, rows))) {
             Text(kind.empty, style = MaelTheme.type.body, color = colors.inkMuted, modifier = Modifier.padding(MaelSpacing.space4))
         }
         rows.forEach { r ->

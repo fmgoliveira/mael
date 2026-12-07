@@ -67,6 +67,33 @@ fun inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): Boolean {
     }
 }
 
+/** [boxes] plus a mailbox for each pending `create_label` not known yet, so it shows (and ticks) at once. */
+fun withPendingLabels(boxes: List<Mailbox>, pending: List<Op>): List<Mailbox> {
+    val known = boxes.mapTo(HashSet()) { it.id }
+    val created = pending.filterIsInstance<Op.CreateLabel>().filter { it.mailboxId !in known }.distinctBy { it.mailboxId }
+    if (created.isEmpty()) return boxes
+    return boxes + created.map { Mailbox(it.mailboxId, it.accountId, it.name, MailboxRole.Custom, unreadCount = 0, totalCount = 0) }
+}
+
+/** Longest label name the server accepts. */
+const val MAX_LABEL_NAME = 100
+
+/**
+ * Why [name] cannot be a new label in [accountId], or null when it can. Same rules as the server's
+ * `labels::name_problem`, plus the name must be new in the account (folders count, case ignored).
+ */
+fun labelNameProblem(name: String, accountId: String, boxes: List<Mailbox>): String? {
+    val trimmed = name.trim()
+    return when {
+        trimmed.isEmpty() -> "The label needs a name."
+        trimmed != name -> "The name can't start or end with a space."
+        name.codePointCount(0, name.length) > MAX_LABEL_NAME -> "The name is longer than 100 characters."
+        name.any { it.isISOControl() || it == '/' || it == '\\' } -> "The name can't contain / or \\."
+        boxes.any { it.accountId == accountId && it.name.equals(name, ignoreCase = true) } -> "A label or folder named $name already exists."
+        else -> null
+    }
+}
+
 /** Applies one op to a thread the way the server will, so the UI can move at once. */
 fun applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex, now: Long = System.currentTimeMillis()): ThreadSummary =
     when (op) {

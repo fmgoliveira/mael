@@ -41,4 +41,14 @@ class PickerRowsTest {
         assertEquals(listOf("clients"), rows.map { it.id })
         assertEquals(0, rows.single().depth)
     }
+
+    @Test fun `create is offered for a new label name in one account only`() {
+        val rows = pickerRows(PickerKind.Label, listOf(thread("t")), boxes, accounts, "work")
+        assertEquals(false, offersCreate(PickerKind.Label, "work", rows))
+        assertEquals(false, offersCreate(PickerKind.Label, "  ", rows))
+        assertEquals(true, offersCreate(PickerKind.Label, "Receipts", pickerRows(PickerKind.Label, listOf(thread("t")), boxes, accounts, "Receipts")))
+        assertEquals(false, offersCreate(PickerKind.Move, "Receipts", emptyList()))
+        assertEquals("a1", labelAccount(listOf(thread("t"), thread("u"))))
+        assertEquals(null, labelAccount(listOf(thread("t"), thread("u").copy(accountId = "a2"))))
+    }
 }

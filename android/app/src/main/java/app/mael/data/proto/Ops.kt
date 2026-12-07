@@ -50,6 +50,14 @@ sealed interface Op {
         val remove: List<MailboxId>,
     ) : Op
 
+    /** A new label (a folder on IMAP and Outlook) with a client-chosen [mailboxId]; a later op in the batch can use it. */
+    @Serializable @SerialName("create_label")
+    data class CreateLabel(
+        @SerialName("mailbox_id") val mailboxId: MailboxId,
+        @SerialName("account_id") val accountId: AccountId,
+        val name: String,
+    ) : Op
+
     @Serializable @SerialName("mark_read")
     data class MarkRead(@SerialName("thread_ids") val threadIds: List<ThreadId>, val read: Boolean) : Op
 
@@ -187,6 +195,6 @@ val Op.threadIds: List<ThreadId>
         is Op.Unsnooze -> threadIds
         is Op.Remind -> threadIds
         is Op.Unsubscribe -> listOf(threadId)
-        is Op.SaveDraft, is Op.DeleteDraft, is Op.Send, is Op.CancelSend,
+        is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.Send, is Op.CancelSend,
         is Op.BlockSender, is Op.AllowSender, is Op.SetSetting -> emptyList()
     }

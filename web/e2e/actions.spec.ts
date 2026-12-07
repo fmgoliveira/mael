@@ -5,6 +5,14 @@ test.beforeEach(async ({ context }) => {
   await seedSession(context);
 });
 
+/** Saves a screenshot when MAEL_SHOTS names a folder (for design review; CI leaves it unset). */
+async function shot(page: import('@playwright/test').Page, name: string): Promise<void> {
+  // Read through globalThis: the e2e files are type-checked without Node's types.
+  const dir = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+    .MAEL_SHOTS;
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png` });
+}
+
 const rowOf = (page: import('@playwright/test').Page, text: string) =>
   page.locator('[role=option]', { hasText: text }).first();
 
@@ -256,4 +264,42 @@ test('on touch, pressing and holding an icon shows its tooltip and does not trig
   await touch('pointerup');
   await move.evaluate((el) => (el as HTMLElement).click());
   await expect(page.getByRole('dialog', { name: 'Move to' })).toBeHidden();
+});
+
+test('a new label is created from the Label as picker and lands on the conversation', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 6 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page.locator('[data-thread-id]').first().hover();
+  const tid = await page.locator('[data-thread-id]').first().getAttribute('data-thread-id');
+  await page.keyboard.press('l');
+  const picker = page.getByRole('dialog', { name: 'Label as' });
+  await picker.waitFor();
+  const filter = picker.getByRole('combobox', { name: 'Filter' });
+
+  // A name that is already a folder is refused before anything is sent.
+  await filter.fill('Spam');
+  await picker.getByRole('button', { name: 'Create label “Spam”' }).click();
+  await expect(picker.getByRole('alert')).toHaveText(
+    'A label or folder named Spam already exists.',
+  );
+  await shot(page, 'web-taken');
+
+  await filter.fill('Taxes 2026');
+  await shot(page, 'web-offer');
+  await filter.press('ArrowDown');
+  await filter.press('Enter');
+  // The picker stays open and the new label shows ticked at once.
+  const row = picker.getByRole('option', { name: 'Taxes 2026' });
+  await expect(row.locator('.tick svg')).toBeVisible();
+  await expect(picker.getByRole('button', { name: /Create label/ })).toHaveCount(0);
+  await shot(page, 'web-done');
+
+  await expect.poll(() => server.opsReceived.map((o) => o.op)).toEqual(['create_label', 'label']);
+  const created = server.mailboxes.find((m) => m.name === 'Taxes 2026')!;
+  expect(created.role).toBe('custom');
+  await expect.poll(() => server.threads.get(tid!)!.labels).toContain(created.id);
 });

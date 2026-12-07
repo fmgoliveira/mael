@@ -1,5 +1,6 @@
 package app.mael.ui.thread
 
+import app.mael.data.proto.Op
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -111,7 +112,11 @@ fun ThreadScreen(
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var snoozing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var labelError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<PickerKind?>(null) }
+    LaunchedEffect(Unit) {
+        container.queue.failures.collect { f -> if (picking != null && f.op.op is Op.CreateLabel) labelError = "Couldn't create the label: ${f.reason}" }
+    }
     val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
     val reply: (String, Message?) -> Unit = { mode, m -> m?.let { onCompose(Routes.Composer(mode, threadId = it.threadId, messageId = it.id)) } }
     val thread = state.thread
@@ -212,7 +217,9 @@ fun ThreadScreen(
                 picking = null
                 if (kind == PickerKind.Move) vm.move(r.id, r.name, onBack) else vm.label(r.id, remove = r.checked)
             },
-            onDismiss = { picking = null },
+            onDismiss = { picking = null; labelError = null },
+            onCreate = { account, name -> labelError = null; vm.createLabel(account, name) },
+            error = labelError,
         )
     }
     if (snoozing) {

@@ -227,6 +227,11 @@ fn ops() -> OpsRequest {
             add: vec![MailboxId::new("a")],
             remove: vec![MailboxId::new("b")],
         },
+        Op::CreateLabel {
+            mailbox_id: MailboxId::new("mb-new"),
+            account_id: AccountId::new("a1"),
+            name: "Receipts".into(),
+        },
         Op::MarkRead {
             thread_ids: t(),
             read: true,

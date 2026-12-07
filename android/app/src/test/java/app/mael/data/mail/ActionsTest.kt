@@ -57,6 +57,15 @@ class ActionsTest {
         assertEquals(listOf(Op.Label(listOf("t"), add = emptyList(), remove = listOf("work"))), u.inverse)
     }
 
+    @Test fun `creating a label queues it before the label op that uses it`() = runTest {
+        val (actions) = actions()
+        actions.createLabel(listOf(thread("t"), thread("u")), "a1", "Receipts", "mb-new")
+        assertEquals(
+            listOf(Op.CreateLabel("mb-new", "a1", "Receipts"), Op.Label(listOf("t", "u"), add = listOf("mb-new"), remove = emptyList())),
+            cache.listOps().sortedBy { it.createdAt }.map { it.op },
+        )
+    }
+
     @Test fun `delete undo restores exact labels and pin`() = runTest {
         cache.applyChanges(
             app.mael.data.proto.ChangesResponse(1, false, app.mael.data.proto.Upserts(mailboxes = testMailboxes), app.mael.data.proto.Deletes()),

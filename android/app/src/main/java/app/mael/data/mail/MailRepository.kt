@@ -43,14 +43,16 @@ class MailRepository(
         (a.map { it.email } + i.map { it.email }).mapTo(HashSet()) { it.lowercase() }
     }
 
-    /** Every mailbox of every account. */
-    val mailboxes: Flow<List<Mailbox>> = cache.mailboxes()
+    /** Every mailbox of every account, with labels created here that the server has not echoed yet. */
+    val mailboxes: Flow<List<Mailbox>> = combine(cache.mailboxes(), cache.ops()) { boxes, ops ->
+        withPendingLabels(boxes, ops.map { it.op })
+    }.distinctUntilChanged()
 
     /** Every synced thread (the composer's address book is built from their participants). */
     val threads: Flow<List<ThreadSummary>> = cache.threads()
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
-    val mailboxIndex: Flow<MailboxIndex> = cache.mailboxes().map(::MailboxIndex)
+    val mailboxIndex: Flow<MailboxIndex> = mailboxes.map(::MailboxIndex)
 
     /** Pending ops, oldest first. */
     val pending: Flow<List<Op>> = cache.ops().map { list -> list.map { it.op } }.distinctUntilChanged()

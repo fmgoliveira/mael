@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mael.AppContainer
 import app.mael.data.mail.Undoable
+import app.mael.data.mail.newLabelId
 import app.mael.data.proto.Account
 import app.mael.data.proto.Category
 import app.mael.data.proto.Mailbox
@@ -206,6 +207,12 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
             selected.value = emptySet()
             undo?.let { toasts.tryEmit(it) }
         }
+    }
+
+    /** Creates the label [name] and puts it on [ids]; the selection stays so the sheet can show the tick. */
+    fun createLabel(ids: Collection<String>, accountId: String, name: String) {
+        val ts = targets(ids)
+        viewModelScope.launch { c.actions.createLabel(ts, accountId, name, newLabelId()) }
     }
 
     /** The threads behind [ids], for the pickers. */
