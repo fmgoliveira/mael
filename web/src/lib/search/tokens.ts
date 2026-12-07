@@ -25,13 +25,3 @@ export function splitQuery(q: string): { chips: string[]; text: string } {
 export function joinQuery(chips: readonly string[], text: string): string {
   return [...chips, text.trim()].filter(Boolean).join(' ');
 }
-
-/** `from:` / `to:` in progress at the end of the text, for contact suggestions. */
-export function addressPrefix(
-  text: string,
-): { op: 'from' | 'to'; q: string; start: number } | null {
-  const m = /(?:^|\s)(-?)(from|to):([^\s"]*)$/i.exec(text);
-  if (!m || !m[3]) return null;
-  const start = text.length - m[0].trimStart().length;
-  return { op: m[2]!.toLowerCase() as 'from' | 'to', q: m[3], start };
-}

@@ -56,6 +56,8 @@
   --on-accent: #FFFFFF;
   --accent-soft: #EDEFF9;
   --accent-ink: #3E4FA8;
+  --find-match: #FCE38A;
+  --find-current: #F7B955;
   --snooze: #9A5B00;
   --snooze-soft: #FDF1DC;
   --done: #1C7048;
@@ -119,6 +121,8 @@
   --on-accent: #0E1430;
   --accent-soft: #232B47;
   --accent-ink: #9BAEFF;
+  --find-match: #6E5A12;
+  --find-current: #8A5C0A;
   --snooze: #F0B354;
   --snooze-soft: #3A2E17;
   --done: #5BC98F;
@@ -183,6 +187,8 @@
     --on-accent: #0E1430;
     --accent-soft: #232B47;
     --accent-ink: #9BAEFF;
+    --find-match: #6E5A12;
+    --find-current: #8A5C0A;
     --snooze: #F0B354;
     --snooze-soft: #3A2E17;
     --done: #5BC98F;

@@ -14,6 +14,12 @@ class Ui {
   drawerOpen = $state(false);
   /** Active tab of the Smart Inbox in tabs mode (per session). */
   inboxTab = $state<'people' | 'invitations' | 'notifications' | 'newsletters'>('people');
+  /**
+   * Conversations just left the place being looked at (done, deleted, moved, snoozed, marked unread).
+   * If one of them is open, the view closes it: MailRoute returns to the list (or, with the list beside
+   * the reader, opens the next one); a pop-out window closes.
+   */
+  threadsLeft: (ids: string[]) => void = () => {};
   /** Toggled by `[`; MailRoute installs the real handler. */
   sidebarToggle: () => void = () => {};
   /** Installed by the composer module (issue #30). */
@@ -41,6 +47,18 @@ class Ui {
 
   /** Bumped each time search is requested, so the field can take focus again. */
   searchFocus = $state(0);
+
+  /** Open conversations on screen (ThreadView counts itself), so Ctrl+F knows where it is. */
+  readers = $state(0);
+  /** The find-in-conversation bar; `seq` is bumped on every Ctrl+F so it takes focus again. */
+  find = $state({ open: false, seq: 0 });
+
+  openFind(): void {
+    this.find = { open: true, seq: this.find.seq + 1 };
+  }
+  closeFind(): void {
+    if (this.find.open) this.find = { open: false, seq: this.find.seq };
+  }
 
   openPalette(): void {
     this.paletteOpen = true;

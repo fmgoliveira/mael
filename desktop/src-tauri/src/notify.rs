@@ -71,6 +71,10 @@ fn show_toast(app: &AppHandle, t: &Toast) -> Result<(), String> {
         .text2(&t.detail)
         .on_activated(move |arg| {
             if let Some(a) = decode(arg.as_deref(), &thread_id) {
+                // A press on the toast itself surfaces the window at once; the page then opens the thread.
+                if a.action == "open" {
+                    crate::tray::show_main(&handle);
+                }
                 let _ = handle.emit_to("main", "mael://toast-action", a);
             }
             Ok(())

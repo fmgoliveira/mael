@@ -84,6 +84,8 @@ export class MockServer {
   signatures: { id: string; name: string; html: string }[] = [];
   rules: Rule[] = [];
   rulesTested: Rule[] = [];
+  /** Queries sent to /search, oldest first. */
+  searches: string[] = [];
   /** Set when rules or scheduled mail changed, so the next changes page announces it. */
   libraryDirty = false;
   /** Simulates a dead network for API calls (the app shell still loads). */
@@ -432,6 +434,19 @@ export async function installMock(
         thread: t,
         messages: [...server.messages.values()].filter((m) => m.thread_id === t.id),
       });
+    }
+    if (path === '/contacts/suggest') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      return json(route, {
+        suggestions: [
+          { name: 'Joana Leite', email: 'jleite@example.com' },
+          { name: 'João Leitão', email: 'jleitao@example.com' },
+        ].filter((c) => c.email.includes(q) || c.name.toLowerCase().includes(q)),
+      });
+    }
+    if (path === '/search') {
+      server.searches.push(url.searchParams.get('q') ?? '');
+      return json(route, { threads: [...server.threads.values()].slice(0, 3), next_cursor: null });
     }
     if (path === '/health') return json(route, { status: 'ok' });
     return json(

@@ -131,8 +131,10 @@ export function sortThreads(list: readonly ThreadSummary[], sort: ViewSort): Thr
   return a;
 }
 
-/** Goes to the search view and puts the cursor in its field. */
+/** Goes to the search view and puts the cursor in its field. Already searching: keeps the query, closes the conversation. */
 export function openSearch(): void {
-  router.go({ name: 'mail', view: 'search:', threadId: null });
+  const r = router.route;
+  const view = r.name === 'mail' && searchOf(r.view) !== null ? r.view : 'search:';
+  router.go({ name: 'mail', view, threadId: null });
   ui.searchFocus++;
 }
