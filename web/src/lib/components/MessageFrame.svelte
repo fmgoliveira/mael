@@ -10,6 +10,7 @@
   } from '../mail/render';
   import { theme } from '../theme.svelte';
   import { settings } from '../settings.svelte';
+  import { serverBase } from '../platform';
 
   let {
     body,
@@ -50,7 +51,8 @@
 
   const rendered = $derived.by(() => {
     if (!inline) return null;
-    const origin = location.origin;
+    // The image proxy lives on the server, which is not the page's origin in the desktop shell.
+    const origin = serverBase() || location.origin;
     void theme.mode; // re-render when the person switches theme
     const colours = readerTheme();
     return body.html

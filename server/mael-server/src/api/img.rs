@@ -268,7 +268,15 @@ async fn proxy(
         }
     }
 
-    let (content_type, bytes) = fetch(&state, parsed).await?;
+    let host = parsed.host_str().unwrap_or_default().to_owned();
+    let (content_type, bytes) = fetch(&state, parsed).await.inspect_err(|e| {
+        // The host only: the full URL can identify the reader to the sender.
+        tracing::info!(
+            host,
+            reason = e.message(),
+            "image proxy could not load an image"
+        );
+    })?;
     let blob_hash = state
         .blobs
         .put_bytes(&bytes)
@@ -292,8 +300,10 @@ fn is_blocked_target(url: &reqwest::Url) -> bool {
     url.host_str().is_some_and(|h| is_tracker(h, url.path()))
 }
 
-/// Resolves `url`'s host and returns an address that may be contacted.
-async fn allowed_addr(state: &AppState, url: &reqwest::Url) -> Result<SocketAddr, ApiError> {
+/// Resolves `url`'s host and returns every address that may be contacted, in resolver order.
+/// All of them are kept so a host whose first answer is unreachable (an IPv6 address in a
+/// container without IPv6, say) is still reached through the next one.
+async fn allowed_addrs(state: &AppState, url: &reqwest::Url) -> Result<Vec<SocketAddr>, ApiError> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(bad_gateway("unsupported scheme"));
     }
@@ -304,14 +314,55 @@ async fn allowed_addr(state: &AppState, url: &reqwest::Url) -> Result<SocketAddr
     if !state.img_allow_private && port != 80 && port != 443 {
         return Err(bad_gateway("port not allowed"));
     }
-    let addrs = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
         .await
-        .map_err(|_| bad_gateway("host not found"))?;
-    addrs
-        .into_iter()
-        .find(|a| state.img_allow_private || is_public(a.ip()))
-        .ok_or_else(|| bad_gateway("address not allowed"))
+        .map_err(|_| bad_gateway("host not found"))?
+        .filter(|a| state.img_allow_private || is_public(a.ip()))
+        .collect();
+    if addrs.is_empty() {
+        return Err(bad_gateway("address not allowed"));
+    }
+    Ok(addrs)
 }
+
+/// Media types that say nothing about the content; the bytes decide.
+const GENERIC_TYPES: &[&str] = &[
+    "",
+    "application/octet-stream",
+    "binary/octet-stream",
+    "application/binary",
+    "application/unknown",
+    "image/jpg",
+    "image/pjpeg",
+    "image/x-png",
+];
+
+/// The image type the bytes start with, for raster formats the proxy forwards.
+pub(crate) fn sniff(bytes: &[u8]) -> Option<&'static str> {
+    let at = |i: usize, sig: &[u8]| bytes.get(i..i + sig.len()) == Some(sig);
+    if at(0, b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if at(0, b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        Some("image/gif")
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        Some("image/webp")
+    } else if at(4, b"ftypavif") || at(4, b"ftypavis") {
+        Some("image/avif")
+    } else if at(0, b"BM") {
+        Some("image/bmp")
+    } else if at(0, b"\x00\x00\x01\x00") {
+        Some("image/x-icon")
+    } else {
+        None
+    }
+}
+
+/// Browsers announce what they render; some CDNs refuse requests that look like bots.
+const USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const ACCEPT: &str = "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8";
 
 /// Downloads an image, following up to three redirects, re-checking every hop.
 async fn fetch(state: &AppState, mut url: reqwest::Url) -> Result<(String, Vec<u8>), ApiError> {
@@ -319,23 +370,23 @@ async fn fetch(state: &AppState, mut url: reqwest::Url) -> Result<(String, Vec<u
         if is_blocked_target(&url) {
             return Err(bad_gateway("blocked"));
         }
-        let addr = allowed_addr(state, &url).await?;
+        let addrs = allowed_addrs(state, &url).await?;
         let host = url.host_str().unwrap_or_default().to_owned();
-        // Pin the connection to the address we just vetted, so DNS cannot change its mind.
+        // Pin the connection to the addresses we just vetted, so DNS cannot change its mind.
         let tls = mael_imap::stream::tls_config()
             .map_err(|_| bad_gateway("no CA certificates available"))?;
         let client = reqwest::Client::builder()
             .tls_backend_preconfigured((*tls).clone())
             .redirect(reqwest::redirect::Policy::none())
-            .resolve(host.trim_matches(['[', ']']), addr)
+            .resolve_to_addrs(host.trim_matches(['[', ']']), &addrs)
             .timeout(FETCH_TIMEOUT)
-            .user_agent("Mozilla/5.0 (compatible; image-proxy)")
+            .user_agent(USER_AGENT)
             .no_proxy()
             .build()
             .map_err(ApiError::internal)?;
         let mut res = client
             .get(url.clone())
-            .header(header::ACCEPT, "image/*")
+            .header(header::ACCEPT, ACCEPT)
             .send()
             .await
             .map_err(|_| bad_gateway("fetch failed"))?;
@@ -364,7 +415,8 @@ async fn fetch(state: &AppState, mut url: reqwest::Url) -> Result<(String, Vec<u
                     .to_ascii_lowercase()
             })
             .unwrap_or_default();
-        if !ALLOWED_TYPES.contains(&ctype.as_str()) {
+        let declared_ok = ALLOWED_TYPES.contains(&ctype.as_str());
+        if !declared_ok && !GENERIC_TYPES.contains(&ctype.as_str()) {
             return Err(bad_gateway("not an allowed image type"));
         }
         if res.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
@@ -377,6 +429,15 @@ async fn fetch(state: &AppState, mut url: reqwest::Url) -> Result<(String, Vec<u
             }
             bytes.extend_from_slice(&chunk);
         }
+        // Many mail CDNs label images `application/octet-stream` or `image/jpg`: serve those by
+        // what the bytes are, and only if they are a raster format we forward.
+        let ctype = if declared_ok {
+            ctype
+        } else {
+            sniff(&bytes)
+                .ok_or_else(|| bad_gateway("not an allowed image type"))?
+                .to_owned()
+        };
         return Ok((ctype, bytes));
     }
     Err(bad_gateway("too many redirects"))
