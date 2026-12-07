@@ -86,7 +86,7 @@ class ConversationScrollTest {
         val list = rule.onNodeWithTag("conversation").getBoundsInRoot()
         val height = (list.bottom - list.top).value
 
-        // 1. Flings down to the end and back, timed by the platform's frame stats.
+        // 1. Flings down to the end and back, timed by the platform's frame stats (logged for comparison).
         shell("dumpsys gfxinfo app.mael reset")
         repeat(6) {
             rule.onNodeWithTag("conversation").performTouchInput { swipeUp(startY = bottom * 0.85f, endY = top + bottom * 0.1f, durationMillis = 120) }
@@ -137,8 +137,9 @@ class ConversationScrollTest {
             rule.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
         assertTrue("content moved by itself after scrolling: $still dp", still < 2f)
-        val jankRatio = if (frames == 0) 0f else janky.toFloat() / frames
-        assertTrue("too many janky frames: $janky of $frames (p90 ${p90}ms)", jankRatio < 0.15f)
+        assertTrue("a drag moved the content $short dp more or less than the finger", short < 2f)
+        // Frame times are only logged here: this rule's swipes run on the test clock, not the display's.
+        // ConversationFlingTest asserts them with real touches.
     }
 
     private companion object {
