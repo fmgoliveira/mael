@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -117,9 +118,15 @@ fun Button(
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
+        // A width given to the button (fillMaxWidth) reaches the visible pill; the 44dp touch height does not.
+        propagateMinConstraints = true,
     ) {
         Row(
             Modifier
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .alpha(if (enabled) 1f else 0.5f)
                 .then(glow)
