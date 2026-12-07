@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -73,5 +75,21 @@ class SettingsLookTest {
         show(SettingsPage.Templates, false)
         rule.onNodeWithText("New").performClick()
         save("template-editor-light")
+    }
+
+    @Test fun notificationButtons() {
+        for (dark in listOf(false, true)) {
+            show(SettingsPage.Notifications, dark)
+            rule.onNodeWithText("Button 1").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Button 3").performScrollTo()
+            rule.waitForIdle()
+            saveTo("notification-actions", "buttons-${if (dark) "dark" else "light"}")
+        }
+    }
+
+    private fun saveTo(folder: String, name: String) {
+        rule.waitForIdle()
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "shots/$folder").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

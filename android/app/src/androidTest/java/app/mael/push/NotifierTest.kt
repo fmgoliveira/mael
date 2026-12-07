@@ -43,6 +43,19 @@ class NotifierTest {
     }
 
     @Test
+    fun showsTheButtonsChosenInSettings() {
+        val chosen = listOf(NotifyAction.Done, NotifyAction.Delete, NotifyAction.Reply)
+        notifier.show(NewMail("acc1", "t1"), null, NotificationText("Ada", "a", "a"), replyable = true, buttons = chosen)
+        notifier.show(NewMail("acc1", "t2"), null, NotificationText("Bo", "b", "b"), replyable = false, buttons = chosen)
+        eventually { nm.activeNotifications.count { it.tag?.startsWith("thread:") == true } == 2 }
+        val active = nm.activeNotifications
+        val t1 = active.single { it.tag == Notifier.threadTag("t1") }.notification
+        val t2 = active.single { it.tag == Notifier.threadTag("t2") }.notification
+        assertEquals(listOf("Done", "Delete", "Reply"), t1.actions.map { it.title.toString() })
+        assertEquals("without a cached message there is no reply", listOf("Done", "Delete"), t2.actions.map { it.title.toString() })
+    }
+
+    @Test
     fun cancellingTheLastThreadOfAnAccountRemovesItsSummary() {
         notifier.show(NewMail("acc1", "t1"), null, NotificationText("Ada", "a", "a"), replyable = false)
         notifier.show(NewMail("acc1", "t2"), null, NotificationText("Bo", "b", "b"), replyable = false)

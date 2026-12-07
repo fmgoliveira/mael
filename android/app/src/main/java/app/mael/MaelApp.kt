@@ -113,7 +113,7 @@ class AppContainer(private val app: Application) {
     }
 
     val notifier: Notifier by lazy { Notifier(app) }
-    val push: PushManager by lazy { PushManager(app, auth, api, mail, notifier, scope) }
+    val push: PushManager by lazy { PushManager(app, auth, api, mail, notifier, scope) { prefs.prefs.first().notifyActions } }
 
     /** A toast raised on a screen that closes at once (thread view, composer); the inbox shows it. */
     val pendingToast = MutableStateFlow<Toast?>(null)

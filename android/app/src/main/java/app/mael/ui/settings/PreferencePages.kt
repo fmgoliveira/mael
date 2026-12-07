@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mael.AppContainer
+import app.mael.push.NotifyAction
 import app.mael.data.proto.Device
 import app.mael.data.proto.Platform
 import app.mael.data.proto.PushStatus
@@ -322,6 +323,8 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
                 },
             )
         }
+        SectionLabel("Buttons")
+        NotificationButtons(container)
         SectionLabel("Notify me about")
         SettingsCard {
             val all = listOf(
@@ -337,6 +340,43 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
                         set(SyncedSettings.NOTIFY_CATEGORIES, JsonArray(all.map { it.first }.filter { it in next }.map(::JsonPrimitive)))
                     }, "Notify about $label")
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The buttons on a new-mail notification: three slots, each a dropdown of what is not already chosen.
+ * Kept on this phone (other devices may want others). Android shows three at most.
+ */
+@Composable
+private fun NotificationButtons(container: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val prefs by container.prefs.prefs.collectAsStateWithLifecycle(DevicePrefs())
+    val chosen = prefs.notifyActions
+    SettingsCard {
+        for (slot in 0 until NotifyAction.MAX) {
+            val current = chosen.getOrNull(slot)
+            val others = chosen.filterIndexed { i, _ -> i != slot }
+            val options = listOf<Pair<NotifyAction?, String>>(null to "None") +
+                NotifyAction.entries.filter { it !in others }.map { it to it.label }
+            SettingsRow(
+                "Button ${slot + 1}",
+                first = slot == 0,
+                hint = if (slot == 0) "In this order, left to right. Reply only shows when the message is on this phone; Snooze waits until tomorrow morning." else null,
+            ) {
+                Dropdown(current, options, "Notification button ${slot + 1}", { pick ->
+                    val next = chosen.toMutableList<NotifyAction?>().apply {
+                        while (size <= slot) add(null)
+                        this[slot] = pick
+                    }.filterNotNull()
+                    scope.launch { container.prefs.setNotifyActions(next) }
+                })
+            }
+        }
+        if (chosen != NotifyAction.DEFAULT) {
+            SettingsRow("Back to Done, Mark read and Reply") {
+                Button("Reset", onClick = { scope.launch { container.prefs.setNotifyActions(NotifyAction.DEFAULT) } }, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
             }
         }
     }

@@ -18,8 +18,8 @@ import app.mael.R
 import app.mael.data.proto.Account
 
 /**
- * New-mail notifications: one per thread, grouped by account under a summary, with Done, Mark read and
- * an inline Reply. Tapping opens the thread.
+ * New-mail notifications: one per thread, grouped by account under a summary, with the buttons chosen in
+ * Settings > Notifications (Done, Mark read and an inline Reply unless changed). Tapping opens the thread.
  */
 class Notifier(private val context: Context) {
     private val nm = NotificationManagerCompat.from(context)
@@ -39,7 +39,13 @@ class Notifier(private val context: Context) {
             nm.areNotificationsEnabled()
 
     /** Shows (or updates) the notification of [n]'s thread. */
-    fun show(n: NewMail, account: Account?, text: NotificationText, replyable: Boolean) {
+    fun show(
+        n: NewMail,
+        account: Account?,
+        text: NotificationText,
+        replyable: Boolean,
+        buttons: List<NotifyAction> = NotifyAction.DEFAULT,
+    ) {
         if (!allowed()) return
         ensureChannel()
         val group = "account:${n.accountId}"
@@ -55,18 +61,20 @@ class Notifier(private val context: Context) {
             .setGroup(group)
             .setAutoCancel(true)
             .setContentIntent(openThread(n.threadId))
-            .addAction(0, "Done", action(ACTION_DONE, n))
-            .addAction(0, "Mark read", action(ACTION_READ, n))
-        if (replyable) {
-            val input = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
-            builder.addAction(
-                NotificationCompat.Action.Builder(0, "Reply", action(ACTION_REPLY, n, mutable = true))
-                    .addRemoteInput(input)
-                    .setAllowGeneratedReplies(true)
-                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
-                    .setShowsUserInterface(false)
-                    .build(),
-            )
+        for (b in notificationButtons(buttons, replyable)) {
+            if (b == NotifyAction.Reply) {
+                val input = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
+                builder.addAction(
+                    NotificationCompat.Action.Builder(0, b.label, action(b.wire, n, mutable = true))
+                        .addRemoteInput(input)
+                        .setAllowGeneratedReplies(true)
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+            } else {
+                builder.addAction(0, b.label, action(b.wire, n))
+            }
         }
         val summary = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -128,9 +136,6 @@ class Notifier(private val context: Context) {
         const val CHANNEL = "new_mail"
         const val ID = 1
         const val ACTION_OPEN = "app.mael.action.OPEN_THREAD"
-        const val ACTION_DONE = "app.mael.action.DONE"
-        const val ACTION_READ = "app.mael.action.MARK_READ"
-        const val ACTION_REPLY = "app.mael.action.REPLY"
         const val EXTRA_THREAD = "app.mael.extra.THREAD_ID"
         const val KEY_REPLY = "reply"
         private val ACCENT = app.mael.ui.theme.MaelColorsLight.accent.toArgb()

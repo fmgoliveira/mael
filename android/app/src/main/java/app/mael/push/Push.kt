@@ -72,6 +72,8 @@ class PushManager(
     private val mail: MailRepository,
     private val notifier: Notifier,
     private val scope: CoroutineScope,
+    /** The notification buttons chosen on this device. */
+    private val buttons: suspend () -> List<NotifyAction> = { NotifyAction.DEFAULT },
 ) {
     /** True when the app was built with a Firebase project. */
     val available: Boolean get() = FirebaseApp.getApps(app).isNotEmpty()
@@ -167,7 +169,7 @@ class PushManager(
             throw e
         } catch (_: Exception) {
             // Offline or the server is busy: say there is mail without saying what.
-            notifier.show(n, account, NotificationText("New mail", account?.email.orEmpty(), account?.email.orEmpty()), replyable = false)
+            notifier.show(n, account, NotificationText("New mail", account?.email.orEmpty(), account?.email.orEmpty()), replyable = false, buttons = buttons())
             return
         }
         val thread = mail.thread(n.threadId).first() ?: return
@@ -177,7 +179,7 @@ class PushManager(
         }
         val last = mail.messages(n.threadId).first().maxByOrNull { it.headers.date }
         val text = notificationText(last?.headers?.from?.firstOrNull(), thread.subject, last?.snippet ?: thread.snippet)
-        notifier.show(n, account, text, replyable = last != null)
+        notifier.show(n, account, text, replyable = last != null, buttons = buttons())
     }
 
     private companion object {

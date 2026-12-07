@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.mael.push.NotifyAction
 import app.mael.ui.inbox.SwipeAction
 import app.mael.ui.theme.ThemeMode
 import app.mael.ui.inbox.SwipeConfig
@@ -22,6 +23,8 @@ data class DevicePrefs(
     val swipe: SwipeConfig = SwipeConfig(),
     /** The server this device last signed in to, offered again on the sign-in screen. */
     val lastServer: String? = null,
+    /** The buttons on a new-mail notification, in order (at most three). */
+    val notifyActions: List<NotifyAction> = NotifyAction.DEFAULT,
 )
 
 private val Context.prefsStore: DataStore<Preferences> by preferencesDataStore(name = "prefs")
@@ -41,6 +44,7 @@ class PrefsRepository(context: Context) {
                 leftLong = p.action(LEFT_LONG) ?: d.swipe.leftLong,
             ),
             lastServer = p[LAST_SERVER],
+            notifyActions = NotifyAction.parse(p[NOTIFY_ACTIONS]),
         )
     }
 
@@ -65,6 +69,10 @@ class PrefsRepository(context: Context) {
         }
     }
 
+    suspend fun setNotifyActions(actions: List<NotifyAction>) {
+        store.edit { it[NOTIFY_ACTIONS] = NotifyAction.format(actions) }
+    }
+
     private fun Preferences.action(key: Preferences.Key<String>) =
         this[key]?.let { v -> SwipeAction.entries.firstOrNull { it.name == v } }
 
@@ -76,5 +84,6 @@ class PrefsRepository(context: Context) {
         val RIGHT_LONG = stringPreferencesKey("swipe.right_long")
         val LEFT_SHORT = stringPreferencesKey("swipe.left_short")
         val LEFT_LONG = stringPreferencesKey("swipe.left_long")
+        val NOTIFY_ACTIONS = stringPreferencesKey("notify.actions")
     }
 }

@@ -14,13 +14,15 @@ import app.mael.ui.composer.pickIdentity
 import app.mael.ui.composer.plainToHtml
 import app.mael.ui.composer.prefixedSubject
 import app.mael.ui.composer.replyRecipients
+import app.mael.ui.format.presets
+import java.time.ZonedDateTime
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Done, Mark read and Reply from a notification, without opening the app. The op goes into the same
+ * The buttons of a notification (Done, Mark read, Delete, Pin, Snooze, Spam and the inline Reply), without opening the app. The op goes into the same
  * queue the app uses, so it reaches the server now, or once the network is back.
  */
 class NotificationActionReceiver : BroadcastReceiver() {
@@ -34,11 +36,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(BUDGET_MS) {
                     if (c.auth.session.first() == null) return@withTimeoutOrNull
-                    val acted = when (action) {
-                        Notifier.ACTION_DONE -> c.mail.perform(Op.Archive(listOf(threadId))).let { true }
-                        Notifier.ACTION_READ -> c.mail.perform(Op.MarkRead(listOf(threadId), true)).let { true }
-                        Notifier.ACTION_REPLY -> !reply.isNullOrBlank() && replyFromNotification(c, threadId, reply)
-                        else -> false
+                    val acted = when (val a = NotifyAction.fromWire(action)) {
+                        null -> false
+                        NotifyAction.Reply -> !reply.isNullOrBlank() && replyFromNotification(c, threadId, reply)
+                        else -> notificationOp(a, threadId, ZonedDateTime.now())?.let { c.mail.perform(it); true } ?: false
                     }
                     if (acted) {
                         c.notifier.cancel(threadId)
@@ -54,6 +55,23 @@ class NotificationActionReceiver : BroadcastReceiver() {
     private companion object {
         /** Under the ten seconds a receiver gets. */
         const val BUDGET_MS = 9_000L
+    }
+}
+
+/**
+ * The op a notification button queues for [threadId] (Reply has none: it sends a message). Snooze waits
+ * until tomorrow morning, the composer's "Tomorrow morning" preset.
+ */
+fun notificationOp(action: NotifyAction, threadId: String, now: ZonedDateTime): Op? {
+    val ids = listOf(threadId)
+    return when (action) {
+        NotifyAction.Done -> Op.Archive(ids)
+        NotifyAction.MarkRead -> Op.MarkRead(ids, true)
+        NotifyAction.Delete -> Op.Trash(ids)
+        NotifyAction.Pin -> Op.Pin(ids, true)
+        NotifyAction.Spam -> Op.Spam(ids)
+        NotifyAction.Snooze -> Op.Snooze(ids, presets(now, snooze = true).first { it.id == "tomorrow" }.at)
+        NotifyAction.Reply -> null
     }
 }
 
