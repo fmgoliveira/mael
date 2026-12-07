@@ -1,7 +1,7 @@
 <script lang="ts" generics="E extends { key: string; kind: string }">
   import { untrack, type Snippet } from 'svelte';
   import type { Density } from '../settings.svelte';
-  import { HEADER_HEIGHT, ROW_HEIGHT, indexAt } from '../store/smart';
+  import { entryHeight, indexAt } from '../store/smart';
 
   /**
    * The virtualized list: only the rows in (and just around) the viewport exist in the DOM, so 50k threads
@@ -48,8 +48,7 @@
   let ghostTimer: ReturnType<typeof setTimeout> | undefined;
   const OVERSCAN = 8;
 
-  const rowH = $derived(ROW_HEIGHT[density]);
-  const heightOf = (e: E) => (e.kind === 'header' ? HEADER_HEIGHT : rowH);
+  const heightOf = (e: E) => entryHeight(e.kind, density);
 
   const geometry = $derived.by(() => {
     const tops = new Float64Array(shown.length);
@@ -159,7 +158,7 @@
         class="slot"
         class:leaving={s.leaving}
         id="row-{s.entry.key}"
-        role={s.entry.kind === 'header' ? 'presentation' : 'option'}
+        role={s.entry.kind === 'header' || s.entry.kind === 'section' ? 'presentation' : 'option'}
         aria-selected={s.entry.kind === 'thread' ? s.entry.key === activeKey : undefined}
         style:transform="translate3d(0, {geometry.tops[idx]}px, 0)"
         style:height="{heightOf(s.entry)}px"

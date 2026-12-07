@@ -56,13 +56,14 @@
     border-radius: inherit;
     object-fit: cover;
   }
+  /* 10px with its 1.5px ring in the background colour, 2px past the corner (same as the unread dot). */
   i {
     position: absolute;
-    right: -2px;
-    bottom: -2px;
-    width: 10px;
-    height: 10px;
+    right: -0.5px;
+    bottom: -0.5px;
+    width: 7px;
+    height: 7px;
     border-radius: var(--radius-pill);
-    box-shadow: 0 0 0 2px var(--bg);
+    box-shadow: 0 0 0 1.5px var(--bg);
   }
 </style>

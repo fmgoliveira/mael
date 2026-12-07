@@ -166,11 +166,15 @@ impl Client {
                 let cap = self.tuning.units_per_second;
                 b.tokens = (b.tokens + now.duration_since(b.last).as_secs_f64() * cap).min(cap);
                 b.last = now;
-                if b.tokens >= need {
+                // A call can cost more than the bucket holds (a send is 100 units, the bucket
+                // 80): it waits for a full bucket and leaves the rest as debt, or it would wait
+                // forever.
+                let ready = need.min(cap);
+                if b.tokens >= ready {
                     b.tokens -= need;
                     return;
                 }
-                Duration::from_secs_f64((need - b.tokens) / cap)
+                Duration::from_secs_f64((ready - b.tokens) / cap)
             };
             tokio::time::sleep(wait).await;
         }

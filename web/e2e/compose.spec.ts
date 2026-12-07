@@ -77,3 +77,61 @@ test('reply fills recipients, subject and a collapsed quote', async ({ page, con
   await expect(win.locator('.pill').first()).toBeVisible();
   await expect(win.getByRole('button', { name: 'Show quoted text' })).toBeVisible();
 });
+
+test('Tab goes from the subject straight to the body; Alt+F10 reaches the toolbar', async ({
+  page,
+  context,
+}) => {
+  await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await expect(body).toBeVisible();
+  const subject = win.getByLabel('Subject');
+  await subject.fill('Hi');
+  await subject.press('Tab');
+  await expect(body).toBeFocused();
+
+  await body.press('Alt+F10');
+  await expect(win.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(win.getByRole('button', { name: 'Redo' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(body).toBeFocused();
+  await expect(win).toBeVisible();
+});
+
+test('the chosen signature shows under the body', async ({ page, context }) => {
+  const server = new MockServer({ threads: 4 });
+  server.signatures = [{ id: 's1', name: 'Personal', html: '<p>Francisco<br>Mael</p>' }];
+  await installMock(context, server);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  await expect(win.getByRole('textbox', { name: 'Message body' })).toBeVisible();
+  await expect(win.getByTitle('Signature', { exact: true })).toHaveCount(0);
+  await win.getByRole('button', { name: 'Signature' }).click();
+  await page
+    .getByRole('listbox', { name: 'Signature' })
+    .getByRole('option', { name: 'Personal' })
+    .click();
+  const sig = win.frameLocator('iframe[title="Signature"]');
+  await expect(sig.getByText('Francisco')).toBeVisible();
+  // Clicking it moves it into the text, where it can be edited for this message.
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await win.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(win.locator('iframe[title="Signature"]')).toHaveCount(0);
+  await expect(body).toContainText('Francisco');
+  await body.pressSequentially(' (on holiday)');
+  await expect(body).toContainText('Mael (on holiday)');
+  await expect(win.getByRole('button', { name: 'Signature' })).toHaveText(/No signature/);
+});

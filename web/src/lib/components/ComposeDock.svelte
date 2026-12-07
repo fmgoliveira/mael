@@ -14,6 +14,7 @@
   import RecipientField from './RecipientField.svelte';
 
   // The editor (ProseMirror) is a separate chunk, fetched when the first window opens.
+  import SignaturePreview from './SignaturePreview.svelte';
   const editorChunk = import('./EditorPane.svelte');
 
   const open = $derived(composer.windows.find((w) => w.mode !== 'min'));
@@ -197,7 +198,14 @@
           }}
           onsend={() => void composer.send(w.id)}
           onfiles={(f) => void composer.attach(w.id, f)}
-        />
+        >
+          {#snippet after()}
+            {#if w.signatureHtml.trim()}<SignaturePreview
+                html={w.signatureHtml}
+                onedit={() => composer.editSignatureInline(w.id)}
+              />{/if}
+          {/snippet}
+        </EditorPane>
       {/await}
 
       {#if w.quote}

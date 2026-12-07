@@ -43,7 +43,7 @@ test('the sidebar collapses to icons, remembers it, and shows a tooltip', async 
   for (const name of ['Search', 'Pinned', 'Sent']) {
     expect(Math.abs((await centre(name)) - compose), name).toBeLessThan(1);
   }
-  await page.getByRole('button', { name: 'Pinned' }).hover();
+  await nav.getByRole('button', { name: 'Pinned', exact: true }).hover();
   await expect(page.getByRole('tooltip')).toHaveText('Pinned');
   await page.reload();
   await expect.poll(async () => (await nav.boundingBox())?.width).toBeLessThanOrEqual(64);

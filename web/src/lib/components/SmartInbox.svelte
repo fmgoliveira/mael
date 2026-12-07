@@ -189,12 +189,23 @@
 
 {#snippet entryRow(e: Entry)}
   {#if e.kind === 'header'}
-    <div class="header" class:pinned={e.group === 'pinned'}>
-      <span class="gi tint" class:gold={e.group === 'pinned'}>
-        <Icon name={groupIcon[e.group]} size={14} />
-      </span>
-      <span class="gt">{e.title}</span>
-      <span class="gc">{e.count}</span>
+    <div class="header">
+      {#if e.collapsible}
+        <button
+          class="htoggle"
+          aria-expanded={!e.collapsed}
+          title="Collapse {e.title}"
+          onclick={() => toggleCollapsed(e.group)}
+        >
+          <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
+          <span class="gname">{e.title}</span>
+          <span class="gc">{e.count}</span>
+        </button>
+      {:else}
+        <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
+        <span class="gname">{e.title}</span>
+        <span class="gc">{e.count}</span>
+      {/if}
       {#if e.bulk}
         <button class="bulk" onclick={() => actions.done(groupIds(e.group))}>Mark all done</button>
       {/if}
@@ -211,13 +222,15 @@
     </div>
   {:else if e.kind === 'stack'}
     <button class="stack" onclick={() => toggleCollapsed(e.group)}>
-      <span class="gi tint"><Icon name={groupIcon[e.group]} size={14} /></span>
+      <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
       <span class="gname">{GROUP_TITLES[e.group]}</span>
       <span class="summary">{e.summary}</span>
       {#if e.unread}<span class="un">{e.unread} new</span>{/if}
       <span class="more">{e.count}</span>
       <Icon name="chevron-down" size={14} />
     </button>
+  {:else if e.kind === 'section'}
+    <div class="section">{e.title}</div>
   {:else}
     <MessageRow
       thread={e.thread}
@@ -267,37 +280,55 @@
     height: 100%;
     padding: 0 var(--space-6);
     color: var(--ink-subtle);
+    font-size: 14px;
+  }
+  /* Each category has its own tinted tile, so bundles read as folders rather than mail. */
+  .tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .tile.pinned {
+    background: var(--snooze-soft);
+    color: var(--snooze);
+  }
+  .tile.invitations {
+    background: var(--label-green-bg);
+    color: var(--label-green-ink);
+  }
+  .tile.notifications {
+    background: var(--label-blue-bg);
+    color: var(--label-blue-ink);
+  }
+  .tile.newsletters {
+    background: var(--label-orange-bg);
+    color: var(--label-orange-ink);
+  }
+  .gname {
+    flex: none;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .section {
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+    padding: 0 var(--space-6) var(--space-2);
+    color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }
-  .header.pinned {
-    color: var(--snooze);
-  }
-  .gi {
-    display: inline-flex;
-  }
-  .tint {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-  .tint.gold {
-    background: var(--snooze-soft);
-    color: var(--snooze);
-  }
-  .gname {
-    color: var(--ink);
-    font-weight: 600;
-  }
   .gc {
     color: var(--ink-subtle);
+    font-size: 12px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
@@ -317,6 +348,28 @@
     transform: rotate(180deg);
   }
   .hbtn:hover {
+    background: var(--bg-hover);
+  }
+  /* The whole label folds the group, like the bundle rows unfold it. */
+  .htoggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    align-self: stretch;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .header:has(.htoggle) {
+    margin-inline: var(--space-2);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    transition: background-color var(--dur-instant) var(--ease-out);
+  }
+  .header:has(.htoggle:hover) {
     background: var(--bg-hover);
   }
   .bulk {
@@ -361,15 +414,22 @@
   }
   .summary {
     flex: 1;
+    color: var(--ink-subtle);
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .un {
-    color: var(--accent-ink);
+    flex: none;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: 12px;
-    font-weight: 500;
+    line-height: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .more {
     color: var(--ink-subtle);

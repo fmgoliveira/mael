@@ -118,6 +118,38 @@ async fn requests_stay_inside_the_quota_budget() {
 }
 
 #[tokio::test]
+async fn a_send_costing_more_than_the_budget_holds_still_goes_out() {
+    let fake = Fake::default();
+    // The production budget (80 units) is smaller than one send (100 units). The send must not
+    // wait for a bucket that can never fill.
+    let mut a = adapter_for(
+        &fake,
+        Tuning {
+            units_per_second: Tuning::default().units_per_second,
+            backoff: Duration::from_millis(1),
+            retries: 1,
+        },
+    )
+    .await;
+    a.connect().await.unwrap();
+    let identity = mael_sync::adapter::IdentityInfo {
+        email: "me@example.com".into(),
+        name: "Me".into(),
+    };
+    let raw = b"From: me@example.com\r\nTo: you@example.org\r\nSubject: Hi\r\n\r\nHi\r\n";
+    let sent = tokio::time::timeout(Duration::from_secs(5), a.send(raw, &identity)).await;
+    assert!(sent.expect("the send never left the rate budget").is_ok());
+    // The overdraft is paid back by the calls that follow.
+    let t = Instant::now();
+    a.list_mailboxes().await.unwrap();
+    assert!(
+        t.elapsed() >= Duration::from_millis(200),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn delete_from_trash_is_permanent_and_from_a_label_only_unlabels() {
     let fake = Fake::default();
     let a1 = fake.add(&["TRASH"], b"Subject: x\r\n\r\n");
