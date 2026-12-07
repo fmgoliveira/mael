@@ -30,6 +30,8 @@
   } = $props();
 
   const account = $derived(mail.account(thread.account_id));
+  /** The account colour only tells accounts apart when there is more than one. */
+  const multi = $derived(mail.accounts.length > 1);
   const sender = $derived(senderText(thread, mail.own));
   const time = $derived(listTime(thread.last_date));
   const inDone = $derived(mail.mb.hasRole(thread, 'archive'));
@@ -66,11 +68,24 @@
   role="presentation"
   data-thread-id={thread.id}
 >
+  {#snippet slot()}
+    <!-- One 10px slot: the account square with the unread dot on its corner, or the dot alone. -->
+    <span class="slot">
+      {#if multi}
+        <span
+          class="acct"
+          style:background="var(--account-{account?.color ?? 1})"
+          title={account?.name}
+        ></span>
+        <span class="dot ringed corner" class:on={thread.unread}></span>
+      {:else}
+        <span class="dot" class:on={thread.unread}></span>
+      {/if}
+      {#if thread.unread}<span class="sr-only">Unread</span>{/if}
+    </span>
+  {/snippet}
   {#if density === 'compact'}
-    <span class="dot" class:on={thread.unread}></span>
-    {#if thread.unread}<span class="sr-only">Unread</span>{/if}
-    <span class="acct" style:background="var(--account-{account?.color ?? 1})" title={account?.name}
-    ></span>
+    {@render slot()}
     <span class="sender">
       {sender}{#if thread.message_count > 1}<em>{thread.message_count}</em>{/if}
     </span>
@@ -84,20 +99,16 @@
     </span>
     {#if thread.has_attachments}<span class="clip"><Icon name="paperclip" size={13} /></span>{/if}
   {:else}
-    <span class="lead">
-      {#if density === 'comfortable'}
-        <Avatar address={first} accountColor={account?.color} size={34} />
-      {:else}
-        <span
-          class="acct"
-          style:background="var(--account-{account?.color ?? 1})"
-          title={account?.name}
-        ></span>
-      {/if}
-      <!-- Drawn over the avatar's corner (comfortable) or in the row's left gutter (cozy), so it never takes a slot. -->
-      <span class="dot" class:on={thread.unread}></span>
-      {#if thread.unread}<span class="sr-only">Unread</span>{/if}
-    </span>
+    {#if density === 'comfortable'}
+      <!-- The avatar sits flush with the row padding; unread is a ringed dot on its top-right corner. -->
+      <span class="lead">
+        <Avatar address={first} accountColor={multi ? account?.color : undefined} size={34} />
+        <span class="dot ringed" class:on={thread.unread}></span>
+        {#if thread.unread}<span class="sr-only">Unread</span>{/if}
+      </span>
+    {:else}
+      {@render slot()}
+    {/if}
     <span class="stack">
       <span class="line">
         <span class="sender">
@@ -355,13 +366,24 @@
   .compact.unread .subject {
     color: var(--ink);
   }
-  /* Unread dot, account marker and the gaps around them add up to 34px: the same width as the
-     category row icon plus its gap, so senders line up with the category names above. */
-  .compact .dot {
-    margin-right: -4px;
+  .slot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 10px;
+    height: 10px;
+    flex: none;
   }
-  .compact .acct {
-    margin-right: -1px;
+  /* A ringed dot sits on a corner; the ring (row background colour) is drawn outside it. */
+  .dot.ringed.on {
+    box-shadow: 0 0 0 1.5px var(--bg);
+  }
+  .slot .dot.corner {
+    position: absolute;
+    top: -1.5px;
+    right: -1.5px;
+    width: 5px;
+    height: 5px;
   }
 
   /* Cozy and comfortable: stacked lines. */
@@ -378,20 +400,12 @@
     gap: var(--space-2);
     flex: none;
   }
-  .cozy .lead .dot {
+  .lead .dot {
     position: absolute;
-    left: -12px;
-    top: calc(50% - 4px);
-  }
-  .comfortable .lead .dot {
-    position: absolute;
-    top: -2px;
-    right: -2px;
-    width: 10px;
-    height: 10px;
-  }
-  .comfortable .lead .dot.on {
-    box-shadow: 0 0 0 2px var(--bg);
+    top: -0.5px;
+    right: -0.5px;
+    width: 7px;
+    height: 7px;
   }
   .stack {
     display: flex;
