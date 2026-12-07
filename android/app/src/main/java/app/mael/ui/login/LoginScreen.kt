@@ -82,6 +82,10 @@ fun LoginScreen(container: AppContainer, onSignedIn: () -> Unit) {
 }
 
 /** Digits only, at most six: the authenticator code. */
+/** The code digits: large, spaced and centred in the field (web `.code`). */
+@Composable
+internal fun codeTextStyle() = MaelTheme.type.body.copy(fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.4.em, textAlign = TextAlign.Center)
+
 private val SixDigits = InputTransformation.maxLengthTrim(6).then {
     if (!asCharSequence().all(Char::isDigit)) revertAllChanges()
 }
@@ -199,7 +203,7 @@ private fun CodeStep(vm: LoginViewModel, status: LoginStatus) {
         inputTransformation = SixDigits,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         onKeyboardAction = { vm.submit() },
-        textStyle = MaelTheme.type.body.copy(fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.4.em, textAlign = TextAlign.Center),
+        textStyle = codeTextStyle(),
         minHeight = 48.dp,
         modifier = Modifier.focusRequester(focus),
     )

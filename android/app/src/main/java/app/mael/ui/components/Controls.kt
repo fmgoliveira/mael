@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -147,7 +148,11 @@ fun TextField(
                         .padding(start = MaelSpacing.space3, end = if (trailing != null) MaelSpacing.space1 else MaelSpacing.space3),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f).padding(vertical = MaelSpacing.space2)) {
+                    // Centred text needs the inner field centred too: it is only as wide as its text.
+                    Box(
+                        Modifier.weight(1f).padding(vertical = MaelSpacing.space2),
+                        contentAlignment = if (textStyle.textAlign == TextAlign.Center) Alignment.Center else Alignment.TopStart,
+                    ) {
                         if (placeholder != null && state.text.isEmpty()) {
                             Text(placeholder, style = textStyle, color = colors.inkSubtle, maxLines = 1, modifier = Modifier.fillMaxWidth())
                         }
