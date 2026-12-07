@@ -123,13 +123,13 @@ describe('stackSummary', () => {
 });
 
 describe('layout', () => {
-  it('places headers and compact rows at 36 px and rows at the density height', () => {
+  it('places group headers and the Inbox label at 44 px and rows at the density height', () => {
     const entries = buildEntries(sample(), opts());
     const { tops, total } = layout(entries, 'compact');
-    expect(tops[1]! - tops[0]!).toBe(36);
+    expect(tops[1]! - tops[0]!).toBe(44);
     expect(tops[2]! - tops[1]!).toBe(36);
-    // The "Inbox" label under the bundles is 44 px (it carries the gap above it).
-    expect(total).toBe((entries.length - 1) * 36 + 44);
+    // Four group headers and the "Inbox" label (it carries the gap above it) are 44 px.
+    expect(total).toBe((entries.length - 5) * 36 + 5 * 44);
     const cozy = layout(entries, 'cozy');
     expect(cozy.tops[2]! - cozy.tops[1]!).toBe(52);
   });

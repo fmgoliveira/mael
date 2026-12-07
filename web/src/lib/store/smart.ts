@@ -50,7 +50,7 @@ const COLLAPSIBLE: Group[] = ['invitations', 'notifications', 'newsletters'];
 
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
 export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
-export const HEADER_HEIGHT = 36;
+export const HEADER_HEIGHT = 44;
 /** Bundle rows are a little taller than mail rows so they read as their own kind of row. */
 export const STACK_HEIGHT = 44;
 /** The "Inbox" label under the bundles, including the gap above it. */

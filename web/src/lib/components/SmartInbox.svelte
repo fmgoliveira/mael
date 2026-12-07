@@ -189,11 +189,9 @@
 
 {#snippet entryRow(e: Entry)}
   {#if e.kind === 'header'}
-    <div class="header" class:pinned={e.group === 'pinned'}>
-      <span class="tile {e.group}">
-        <Icon name={groupIcon[e.group]} size={14} />
-      </span>
-      <span class="gt">{e.title}</span>
+    <div class="header">
+      <span class="tile {e.group}"><Icon name={groupIcon[e.group]} size={16} /></span>
+      <span class="gname">{e.title}</span>
       <span class="gc">{e.count}</span>
       {#if e.bulk}
         <button class="bulk" onclick={() => actions.done(groupIds(e.group))}>Mark all done</button>
@@ -269,29 +267,18 @@
     height: 100%;
     padding: 0 var(--space-6);
     color: var(--ink-subtle);
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-  }
-  .header.pinned {
-    color: var(--snooze);
+    font-size: 14px;
   }
   /* Each category has its own tinted tile, so bundles read as folders rather than mail. */
   .tile {
     flex: none;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-  }
-  .stack .tile {
     width: 28px;
     height: 28px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
   .tile.pinned {
     background: var(--snooze-soft);
@@ -328,6 +315,7 @@
   }
   .gc {
     color: var(--ink-subtle);
+    font-size: 12px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
