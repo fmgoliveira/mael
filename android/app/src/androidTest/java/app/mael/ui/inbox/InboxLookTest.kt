@@ -86,10 +86,10 @@ class InboxLookTest {
         t("d", "Margaret Hamilton", "Flight software", "Back from a snooze.", 200_000_000, wake = WakeReason.Snooze),
     )
 
-    private fun state(density: Density, view: String = ALL_INBOXES) = InboxState(
+    private fun state(density: Density, view: String = ALL_INBOXES, collapsed: Set<String> = setOf("newsletters")) = InboxState(
         loaded = true,
         view = view,
-        entries = buildEntries(threads.sortedByDescending { it.lastDate }, SmartOptions(collapsed = setOf("newsletters"))),
+        entries = buildEntries(threads.sortedByDescending { it.lastDate }, SmartOptions(collapsed = collapsed)),
         threads = threads.associateBy { it.id },
         accounts = accounts,
         prefs = DevicePrefs(density = density),
@@ -103,20 +103,20 @@ class InboxLookTest {
         File(dir, "$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun list(dark: Boolean, density: Density) {
+    private fun list(dark: Boolean, density: Density, collapsed: Set<String> = setOf("newsletters"), name: String? = null) {
         var opened by mutableStateOf<String?>(null)
         rule.setContent {
             MaelTheme(darkTheme = dark) {
                 Canvas {
                     Column(Modifier.statusBarsPadding()) {
                         ListBar("Inbox", offline = false, onMenu = {})
-                        ThreadList(state(density), onOpen = { opened = it }, onLongPress = {}, onSwipe = { _, _ -> }, onToggleGroup = {}, onDoneAll = {})
+                        ThreadList(state(density, collapsed = collapsed), onOpen = { opened = it }, onLongPress = {}, onSwipe = { _, _ -> }, onToggleGroup = {}, onDoneAll = {})
                     }
                 }
             }
         }
         rule.onNodeWithText("Lunch on Friday?", substring = true).assertExists()
-        shot("inbox-${density.name.lowercase()}-${if (dark) "dark" else "light"}")
+        shot(name ?: "inbox-${density.name.lowercase()}-${if (dark) "dark" else "light"}")
         rule.onNodeWithText("Lunch on Friday?", substring = true).performClick()
         rule.runOnIdle { assertEquals("a", opened) }
     }
@@ -125,6 +125,13 @@ class InboxLookTest {
     @Test fun comfortableDark() = list(dark = true, Density.Comfortable)
     @Test fun cozyLight() = list(dark = false, Density.Cozy)
     @Test fun compactDark() = list(dark = true, Density.Compact)
+
+    private val allFolded = setOf("pinned", "invitations", "notifications", "newsletters")
+
+    @Test fun categoriesFoldedLight() = list(dark = false, Density.Comfortable, allFolded, "categories-folded-light")
+    @Test fun categoriesFoldedDark() = list(dark = true, Density.Comfortable, allFolded, "categories-folded-dark")
+    @Test fun categoriesOpenDark() = list(dark = true, Density.Comfortable, emptySet(), "categories-open-dark")
+    @Test fun categoriesFoldedCompact() = list(dark = false, Density.Compact, allFolded, "categories-folded-compact-light")
 
     @Test fun drawerShowsViewsAccountsAndFolders() {
         var view by mutableStateOf(ALL_INBOXES)

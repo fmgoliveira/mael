@@ -19,7 +19,8 @@ enum class Group(val title: String, val category: Category?) {
 
     /** The synced key used in `collapsedGroups` / `hiddenGroups`. */
     val key: String get() = name.lowercase()
-    val collapsible: Boolean get() = this == Invitations || this == Notifications || this == Newsletters
+    /** Every bundle folds into one row, Pinned included (web PR #78). */
+    val collapsible: Boolean get() = this != People
 
     companion object {
         fun of(c: Category) = entries.first { it.category == c }
@@ -43,6 +44,11 @@ sealed interface Entry {
     /** A folded category: one summary row ("GitHub, Revolut and 11 more"). */
     data class Stack(val group: Group, val summary: String, val count: Int, val unread: Int, val ids: List<String>) : Entry {
         override val key = "s:${group.key}"
+    }
+
+    /** The "Inbox" label between the bundles and the people mail below them. */
+    data class Section(val title: String) : Entry {
+        override val key = "sec:${title.lowercase()}"
     }
 
     data class Thread(val thread: ThreadSummary) : Entry {
@@ -93,7 +99,11 @@ fun buildEntries(threads: List<ThreadSummary>, o: SmartOptions): List<Entry> {
         if (g.key in o.hidden) continue
         pushGroup(out, g, byCat[g.category].orEmpty(), o, header = true)
     }
-    if (Group.People.key !in o.hidden) byCat[Category.People]?.forEach { out += Entry.Thread(it) }
+    if (Group.People.key !in o.hidden) {
+        val people = byCat[Category.People].orEmpty()
+        if (people.isNotEmpty() && out.isNotEmpty()) out += Entry.Section("Inbox")
+        people.forEach { out += Entry.Thread(it) }
+    }
     return out
 }
 
@@ -101,7 +111,7 @@ private fun pushGroup(out: MutableList<Entry>, group: Group, list: List<ThreadSu
     if (list.isEmpty()) return
     val unread = list.count { it.unread }
     val collapsed = group.collapsible && group.key in o.collapsed
-    if ((header && !collapsed) || group == Group.Pinned) {
+    if ((header || group == Group.Pinned) && !collapsed) {
         out += Entry.Header(group, list.size, unread, group.collapsible, collapsed)
     }
     if (collapsed) {

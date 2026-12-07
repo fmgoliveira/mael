@@ -13,9 +13,9 @@ class SmartInboxTest {
     private val news2 = thread("n2", unread = false, category = Category.Newsletters).copy(participants = listOf(Address("Revolut", "r@x")))
     private val all = listOf(pinned, news1, people, news2)
 
-    @Test fun `rows put pinned first, folded bundles next, people underneath`() {
+    @Test fun `rows put pinned first, folded bundles next, people under an Inbox label`() {
         val out = buildEntries(all, SmartOptions())
-        assertEquals(listOf("h:pinned", "pin", "s:newsletters", "p1"), out.map { it.key })
+        assertEquals(listOf("h:pinned", "pin", "s:newsletters", "sec:inbox", "p1"), out.map { it.key })
         val stack = out[2] as Entry.Stack
         assertEquals("GitHub and Revolut", stack.summary)
         assertEquals(2, stack.count)
@@ -24,8 +24,18 @@ class SmartInboxTest {
 
     @Test fun `an unfolded bundle gets a header and its threads`() {
         val out = buildEntries(all, SmartOptions(collapsed = emptySet()))
-        assertEquals(listOf("h:pinned", "pin", "h:newsletters", "n1", "n2", "p1"), out.map { it.key })
+        assertEquals(listOf("h:pinned", "pin", "h:newsletters", "n1", "n2", "sec:inbox", "p1"), out.map { it.key })
         assertEquals(true, (out[2] as Entry.Header).collapsible)
+    }
+
+    @Test fun `pinned folds into one row like the categories`() {
+        val out = buildEntries(all, SmartOptions(collapsed = setOf("pinned", "newsletters")))
+        assertEquals(listOf("s:pinned", "s:newsletters", "sec:inbox", "p1"), out.map { it.key })
+        assertEquals(true, (buildEntries(all, SmartOptions()).first() as Entry.Header).collapsible)
+    }
+
+    @Test fun `no Inbox label when nothing is above the people mail`() {
+        assertEquals(listOf("p1"), buildEntries(listOf(people), SmartOptions()).map { it.key })
     }
 
     @Test fun `hidden groups disappear`() {

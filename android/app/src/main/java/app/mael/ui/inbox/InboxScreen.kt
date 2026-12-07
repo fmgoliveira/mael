@@ -244,7 +244,8 @@ internal fun ThreadList(
         items(state.entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
                 is Entry.Header -> GroupHeader(entry, onToggleGroup, onDoneAll, Modifier.animateItem())
-                is Entry.Stack -> StackRow(entry, onClick = { onToggleGroup(entry.group) }, modifier = Modifier.animateItem())
+                is Entry.Stack -> StackRow(entry, state.prefs.density, onClick = { onToggleGroup(entry.group) }, modifier = Modifier.animateItem())
+                is Entry.Section -> SectionRow(entry, Modifier.animateItem())
                 is Entry.Thread -> {
                     val t = entry.thread
                     SwipeableRow(
@@ -267,79 +268,6 @@ internal fun ThreadList(
                 }
             }
         }
-    }
-}
-
-private fun groupIcon(g: Group) = when (g) {
-    Group.Pinned -> MaelIcons.Pin
-    Group.People -> MaelIcons.User
-    Group.Invitations -> MaelIcons.Calendar
-    Group.Notifications -> MaelIcons.Bell
-    Group.Newsletters -> MaelIcons.Newspaper
-}
-
-/** The tinted round icon of a group (web `.tint`): `accent-soft` / `accent-ink`, gold for Pinned. */
-@Composable
-private fun GroupTint(g: Group) {
-    val colors = MaelTheme.colors
-    val pinned = g == Group.Pinned
-    Box(
-        Modifier.size(22.dp).background(if (pinned) colors.snoozeSoft else colors.accentSoft, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Icon(groupIcon(g), size = 14.dp, tint = if (pinned) colors.snooze else colors.accentInk) }
-}
-
-/** Uppercase header above an open bundle (web `.header`): icon, title, count, "Mark all done", fold. */
-@Composable
-private fun GroupHeader(h: Entry.Header, onToggle: (Group) -> Unit, onDoneAll: (Group) -> Unit, modifier: Modifier) {
-    val colors = MaelTheme.colors
-    val ink = if (h.group == Group.Pinned) colors.snooze else colors.inkSubtle
-    Row(
-        modifier.fillMaxWidth().heightIn(min = TouchTarget).padding(start = MaelSpacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
-    ) {
-        GroupTint(h.group)
-        Text(
-            h.group.title.uppercase(),
-            style = MaelTheme.type.caption.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.02.em),
-            color = ink,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(h.count.toString(), style = MaelTheme.type.caption, color = colors.inkSubtle, modifier = Modifier.weight(1f))
-        if (h.collapsible) {
-            Button("Mark all done", onClick = { onDoneAll(h.group) }, variant = ButtonVariant.Ghost, size = app.mael.ui.components.ButtonSize.Sm)
-            IconButton(
-                MaelIcons.ChevronDown,
-                "Collapse ${h.group.title}",
-                onClick = { onToggle(h.group) },
-                modifier = Modifier.rotate(180f),
-            )
-        }
-    }
-}
-
-/** A folded category (web `.stack`): icon, name, "GitHub and Revolut", "2 new", total and a chevron. */
-@Composable
-private fun StackRow(s: Entry.Stack, onClick: () -> Unit, modifier: Modifier) {
-    val colors = MaelTheme.colors
-    val shape = RoundedCornerShape(MaelRadius.radiusMd)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(shape)
-            .clickable(role = Role.Button, onClickLabel = "Show ${s.group.title}", onClick = onClick)
-            .padding(horizontal = MaelSpacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
-    ) {
-        GroupTint(s.group)
-        Text(s.group.title, style = MaelTheme.type.bodyStrong, color = colors.ink)
-        Text(s.summary, style = MaelTheme.type.body, color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (s.unread > 0) Text("${s.unread} new", style = MaelTheme.type.caption.copy(fontWeight = FontWeight.Medium), color = colors.accentInk)
-        Text(s.count.toString(), style = MaelTheme.type.caption, color = colors.inkSubtle)
-        Icon(MaelIcons.ChevronDown, size = 14.dp, tint = colors.inkMuted)
     }
 }
 
