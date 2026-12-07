@@ -71,8 +71,8 @@ const POLL: Duration = Duration::from_secs(30);
 const FETCH_PARALLEL: usize = 8;
 
 /// Messages kept for a short while so a message that sits in several labels is fetched once.
-const CACHE_TTL: Duration = Duration::from_secs(120);
-const CACHE_MAX: usize = 4000;
+const CACHE_TTL: Duration = Duration::from_secs(900);
+const CACHE_MAX: usize = 12000;
 
 #[derive(Deserialize)]
 struct Profile {

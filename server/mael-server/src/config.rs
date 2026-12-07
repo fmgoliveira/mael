@@ -171,7 +171,7 @@ impl Config {
             public_url,
             cors_origins,
             master_key,
-            log_filter: get("MAEL_LOG").unwrap_or_else(|| "info".into()),
+            log_filter: get("MAEL_LOG").unwrap_or_else(|| "info,html5ever=error".into()),
             log_format,
             trust_proxy,
             google,
@@ -222,7 +222,7 @@ mod tests {
         let c = cfg(&[("MAEL_MASTER_KEY", KEY)]).unwrap();
         assert_eq!(c.bind.to_string(), "127.0.0.1:8080");
         assert_eq!(c.data_dir, PathBuf::from("/data"));
-        assert_eq!(c.log_filter, "info");
+        assert_eq!(c.log_filter, "info,html5ever=error");
         assert!(!c.trust_proxy);
         assert_eq!(c.log_format, LogFormat::Pretty);
     }
