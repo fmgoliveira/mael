@@ -26,6 +26,10 @@ data class SyncedSettings(
     val darkMail: Boolean = false,
     /** Seconds a sent message can be taken back (server preference, default 10). */
     val undoSeconds: Int = 10,
+    /** Accounts whose Gatekeeper holds mail from new senders (server preference `gatekeeper.<account>`). */
+    val gatekeeper: Set<String> = emptySet(),
+    /** Where mail from blocked senders goes (server preference `gatekeeper.block_action`). */
+    val blockToTrash: Boolean = false,
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -50,9 +54,16 @@ data class SyncedSettings(
                 signatureAbove = map["signatureAbove"].bool() ?: d.signatureAbove,
                 signatureDelimiter = map["signatureDelimiter"].bool() ?: d.signatureDelimiter,
                 darkMail = map["darkMail"].bool() ?: d.darkMail,
-                undoSeconds = (map["undo_seconds"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: d.undoSeconds,
+                undoSeconds = (map["undo_seconds"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: d.undoSeconds,
+                gatekeeper = map.filter { (k, v) -> k.startsWith(GATEKEEPER) && k != BLOCK_ACTION && v.bool() == true }
+                    .keys.map { it.removePrefix(GATEKEEPER) }.toSet(),
+                blockToTrash = map[BLOCK_ACTION].string() == "trash",
             )
         }
+
+        const val UNDO_SECONDS = "undo_seconds"
+        const val GATEKEEPER = "gatekeeper."
+        const val BLOCK_ACTION = "gatekeeper.block_action"
 
         private fun JsonElement?.string() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
         private fun JsonElement?.bool() = (this as? JsonPrimitive)?.booleanOrNull

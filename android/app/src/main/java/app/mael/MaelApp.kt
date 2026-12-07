@@ -23,6 +23,7 @@ import app.mael.data.mail.MailRepository
 import app.mael.data.net.ApiClient
 import app.mael.data.net.normalizeServerUrl
 import app.mael.data.settings.PrefsRepository
+import app.mael.data.settings.SettingsRepository
 import app.mael.data.sync.OpQueue
 import app.mael.data.sync.SyncEngine
 import app.mael.data.sync.SyncWorker
@@ -89,6 +90,7 @@ class AppContainer(private val app: Application) {
 
     val mail: MailRepository by lazy { MailRepository(cache, api, queue) }
     val actions: Actions by lazy { Actions(mail) }
+    val settingsApi: SettingsRepository by lazy { SettingsRepository(api) { engine.syncNow() } }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
 
     /** Senders' pictures (`GET avatars?email=`), cached in memory and in `cache/avatars`. */
@@ -153,6 +155,8 @@ class AppContainer(private val app: Application) {
                 if (signedIn) {
                     engine.start()
                     queue.retryNow()
+                    // Each return to the app re-sends the push token: cheap, and heals a lost registration.
+                    push.onSignedIn()
                 }
             }
 

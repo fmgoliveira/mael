@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
@@ -59,6 +60,7 @@ fun SettingsRow(
     first: Boolean = false,
     stacked: Boolean = false,
     onClick: (() -> Unit)? = null,
+    lead: (@Composable () -> Unit)? = null,
     control: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -71,7 +73,7 @@ fun SettingsRow(
                 }
             }
         }
-        val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+        val click = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
         if (stacked) {
             Column(
                 click.fillMaxWidth().padding(horizontal = MaelSpacing.space4, vertical = MaelSpacing.space3),
@@ -86,6 +88,7 @@ fun SettingsRow(
                 horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                lead?.invoke()
                 text(Modifier.weight(1f))
                 if (control != null) control()
             }

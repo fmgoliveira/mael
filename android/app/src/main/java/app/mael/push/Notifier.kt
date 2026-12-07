@@ -24,14 +24,16 @@ import app.mael.data.proto.Account
 class Notifier(private val context: Context) {
     private val nm = NotificationManagerCompat.from(context)
 
-    private fun ensureChannel() {
+    /** Creates the "New mail" channel (idempotent), so it shows in the system settings before the first push. */
+    fun ensureChannel() {
         val channel = NotificationChannel(CHANNEL, "New mail", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Mail that passes your notification rules"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun allowed(): Boolean =
+    /** The app may post: permission granted (Android 13+) and notifications not switched off. */
+    fun allowed(): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             nm.areNotificationsEnabled()

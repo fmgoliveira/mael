@@ -33,6 +33,24 @@ class ApiClient(
         call<Unit>(Request.Builder().url(url(path)).put(json(body, bodySerializer)), null)
     }
 
+    /** `POST` whose answer, if any, is ignored. */
+    suspend fun <B> postIgnoring(path: String, body: B, bodySerializer: KSerializer<B>) {
+        call<Unit>(Request.Builder().url(url(path)).post(json(body, bodySerializer)), null)
+    }
+
+    /** `PUT` that answers with a body. */
+    suspend fun <B, T> putFor(path: String, body: B, bodySerializer: KSerializer<B>, serializer: KSerializer<T>): T =
+        call(Request.Builder().url(url(path)).put(json(body, bodySerializer)), serializer)
+
+    /** `PATCH` with a JSON body; the answer, if any, is ignored. */
+    suspend fun <B> patch(path: String, body: B, bodySerializer: KSerializer<B>) {
+        call<Unit>(Request.Builder().url(url(path)).patch(json(body, bodySerializer)), null)
+    }
+
+    /** `PATCH` that answers with a body. */
+    suspend fun <B, T> patchFor(path: String, body: B, bodySerializer: KSerializer<B>, serializer: KSerializer<T>): T =
+        call(Request.Builder().url(url(path)).patch(json(body, bodySerializer)), serializer)
+
     suspend fun delete(path: String) {
         call<Unit>(Request.Builder().url(url(path)).delete(), null)
     }
