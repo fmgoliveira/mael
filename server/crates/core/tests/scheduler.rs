@@ -248,3 +248,54 @@ async fn the_loop_sleeps_until_the_next_job_but_never_longer_than_the_cap() {
     assert_eq!(s.sleep_for(Some(T0 + 600_000), T0), Duration::from_secs(20));
     assert_eq!(s.sleep_for(Some(T0 - 5), T0), Duration::ZERO);
 }
+
+/// Never finishes (a provider call that hangs).
+struct Hanging;
+
+#[async_trait]
+impl JobHandler for Hanging {
+    async fn run(&self, _job: &JobRecord) -> JobOutcome {
+        std::future::pending::<()>().await;
+        JobOutcome::Done
+    }
+}
+
+#[tokio::test]
+async fn a_hanging_job_is_stopped_at_the_end_of_its_lease_and_retried() {
+    let env = Env::new().await;
+    let cfg = SchedulerConfig {
+        lease: Duration::from_millis(50),
+        ..SchedulerConfig::default()
+    };
+    let s = Scheduler::with_clock(env.store.clone(), Arc::new(env.clock.clone()), cfg);
+    s.register("t", Arc::new(Hanging));
+    s.schedule("u", "t", "a", T0, &json!({})).await.unwrap();
+    let ran = tokio::time::timeout(Duration::from_secs(5), s.run_due()).await;
+    assert_eq!(ran.expect("run_due waited on a hanging job").unwrap(), 1);
+    let mut conn = env.store.pool().acquire().await.unwrap();
+    let job = get_job(&mut conn, "t", "a").await.unwrap().unwrap();
+    assert_eq!(job.last_error.as_deref(), Some("the handler timed out"));
+    assert!(job.run_at > T0, "retried later, not at once");
+}
+
+#[tokio::test]
+async fn a_hanging_job_does_not_hold_back_the_others() {
+    let env = Env::new().await;
+    let s = env.scheduler();
+    s.register("slow", Arc::new(Hanging));
+    let h = Counting::new(vec![]);
+    s.register("t", h.clone());
+    s.schedule("u", "slow", "a", T0, &json!({})).await.unwrap();
+    let looping = s.spawn();
+    // Let the loop start the hanging job, then queue another one behind it.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    s.schedule("u", "t", "b", T0, &json!({})).await.unwrap();
+    let ran = tokio::time::timeout(Duration::from_secs(5), async {
+        while h.runs.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    looping.abort();
+    assert!(ran.is_ok(), "the second job never ran");
+}
