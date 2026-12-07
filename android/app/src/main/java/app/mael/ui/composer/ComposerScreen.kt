@@ -129,7 +129,7 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                     AndroidView(
                         factory = { ctx -> editorWebView(ctx, vm.bridge) },
                         onRelease = { view ->
-                            vm.bridge.detach()
+                            vm.bridge.detach(view.tag as? ScriptRunner)
                             view.destroy()
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor"),
@@ -440,13 +440,15 @@ private fun Dock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
         ) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
+            // Bounded (no scroll): the dropdowns ellipsize their choice instead of collapsing.
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space3), verticalAlignment = Alignment.CenterVertically) {
                 if (state.signatures.isNotEmpty()) {
                     Dropdown(
                         state.signatureId,
                         listOf<Pair<String?, String>>(null to "No signature") + state.signatures.map { it.id to it.name },
                         "Signature",
                         onSignature,
+                        Modifier.weight(1f, fill = false),
                         up = true,
                         flat = true,
                     )
@@ -457,6 +459,7 @@ private fun Dock(
                         state.templates.map { it.id to it.name },
                         "Insert template",
                         { id -> id?.let(onTemplate) },
+                        Modifier.weight(1f, fill = false),
                         placeholder = "Template…",
                         up = true,
                         flat = true,

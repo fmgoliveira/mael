@@ -29,7 +29,19 @@ function frame(host: HTMLElement): (html: string) => void {
     const doc = f.contentDocument;
     if (doc?.documentElement) f.style.height = `${Math.ceil(doc.documentElement.scrollHeight)}px`;
   };
-  f.addEventListener('load', fit);
+  // Fit on load and again whenever the frame's content changes size (fonts, late layout, a resized
+  // WebView): a single measure at load can catch a page that is not laid out yet and stay at 0.
+  let watch: ResizeObserver | null = null;
+  f.addEventListener('load', () => {
+    fit();
+    watch?.disconnect();
+    const root = f.contentDocument?.documentElement;
+    if (root && 'ResizeObserver' in window) {
+      watch = new ResizeObserver(fit);
+      watch.observe(root);
+    }
+  });
+  window.addEventListener('resize', fit);
   // Signatures and quotes are styled mail: like the reader, they sit on the light card in either theme.
   return (html) => {
     f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:${LIGHT.bg};color:${LIGHT.ink};font:14px/1.5 Inter,Roboto,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style></head><body>${html}</body></html>`;

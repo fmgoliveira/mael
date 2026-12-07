@@ -56,6 +56,18 @@ class EditorBridgeTest {
     }
 
     @Test
+    fun releasingAnOldViewKeepsTheNewOne() = runTest {
+        val bridge = EditorBridge()
+        val old = FakePage()
+        val new = FakePage("\"<p>new</p>\"")
+        ready(bridge, old)
+        ready(bridge, new)
+        bridge.detach(old) // the old view's release arrives after the new view attached
+        assertEquals("<p>new</p>", bridge.getHtml())
+        assertTrue(old.scripts.isEmpty())
+    }
+
+    @Test
     fun aReloadedPageIsWaitedForAgain() = runTest {
         val bridge = EditorBridge()
         ready(bridge, FakePage())

@@ -87,6 +87,8 @@ fun editorWebView(context: Context, bridge: EditorBridge): WebView = WebView(con
     val view = this
     // The main looper, not view.post: a view not (yet) in a window holds posted work until it is attached.
     val main = android.os.Handler(android.os.Looper.getMainLooper())
-    bridge.attach { script, result -> main.post { view.evaluateJavascript(script) { result(it) } } }
+    val runner = ScriptRunner { script, result -> main.post { view.evaluateJavascript(script) { result(it) } } }
+    view.tag = runner
+    bridge.attach(runner)
     loadUrl(EDITOR_ORIGIN + "index.html")
 }

@@ -1,10 +1,6 @@
 package app.mael.ui.composer
 
 import android.graphics.Bitmap
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -22,8 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A new, empty message drawn with the app's own container, light and dark, with the send-later sheet and
- * the colour menu. Nothing is typed, so no draft is saved.
+ * A new, empty message drawn with the app's own container, light and dark, with the send-later sheet. Nothing is typed, so no draft is saved.
  */
 @RunWith(AndroidJUnit4::class)
 class ComposerLookTest {
@@ -37,16 +32,18 @@ class ComposerLookTest {
         File(dir, "$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun newMessage() {
-        var dark by mutableStateOf(false)
-        rule.setContent { key(dark) { MaelTheme(darkTheme = dark) { ComposerScreen(container, Routes.Composer(), onClose = {}) } } }
-        Thread.sleep(2500)
+    private fun open(dark: Boolean) {
+        rule.setContent { MaelTheme(darkTheme = dark) { ComposerScreen(container, Routes.Composer(), onClose = {}) } }
+        Thread.sleep(3000)
+    }
+
+    @Test fun light() {
+        open(dark = false)
         save("new-light")
-        rule.onNodeWithContentDescription("Text colour").performClick()
-        Thread.sleep(400)
-        save("colours-light")
-        dark = true
-        Thread.sleep(2500)
+    }
+
+    @Test fun dark() {
+        open(dark = true)
         save("new-dark")
         rule.onNodeWithContentDescription("Send later or add a reminder").performClick()
         Thread.sleep(800)

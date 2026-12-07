@@ -99,8 +99,12 @@ class EditorBridge {
         this.runner = runner
     }
 
-    /** The WebView is gone; calls wait for the next one. */
-    fun detach() {
+    /**
+     * The WebView is gone; calls wait for the next one. With [owner], only that view's runner is dropped:
+     * a replacement view may already have attached (its release can come after the new one's creation).
+     */
+    fun detach(owner: ScriptRunner? = null) {
+        if (owner != null && runner !== owner) return
         ready.value = false
         runner = null
     }
