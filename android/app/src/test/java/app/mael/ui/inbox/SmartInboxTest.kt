@@ -64,7 +64,7 @@ class SmartInboxTest {
     private val now = java.time.ZonedDateTime.of(2026, 12, 9, 15, 0, 0, 0, zone).toInstant()
     private fun at(day: Int, hour: Int = 10) = java.time.ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
 
-    @Test fun `date labels: today, yesterday, this week's weekdays, then Before`() {
+    @Test fun `date labels are Today, Yesterday, this week's weekdays, then Before`() {
         val monday = java.time.DayOfWeek.MONDAY
         fun label(ms: Long) = dayLabel(ms, now, zone, locale, monday)
         assertEquals("Today", label(at(9, 1)))
