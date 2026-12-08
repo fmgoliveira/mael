@@ -13,6 +13,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import app.mael.data.settings.NotifyPolicy
+import app.mael.data.settings.localOffsetMin
+import app.mael.data.settings.quietOffsetRefresh
 import app.mael.ui.nav.MaelNavHost
 import app.mael.ui.nav.routeFor
 import app.mael.ui.theme.MaelTheme
@@ -55,6 +58,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        // Quiet hours are judged by the server in UTC plus a stored offset: after daylight saving or
+        // travel, store this phone's current one (web `refreshQuietOffset`).
+        lifecycleScope.launch {
+            container.auth.session.first { it != null }
+            val quiet = container.mail.settings.first().notify.quiet
+            quietOffsetRefresh(quiet, localOffsetMin())?.let { container.mail.setSetting(NotifyPolicy.QUIET, it) }
         }
         // Push is on (the build has a Firebase project): ask to notify once signed in.
         if (container.push.available && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

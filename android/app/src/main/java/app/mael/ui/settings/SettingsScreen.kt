@@ -63,7 +63,7 @@ enum class SettingsPage(val label: String, val icon: ImageVector, val hint: Stri
     Sending("Sending & screening", MaelIcons.Shield, "Undo send, Gatekeeper, blocked senders"),
     Appearance("Appearance", MaelIcons.Sliders, "Theme, density, Smart Inbox, reading"),
     Swipes("Swipe actions", MaelIcons.Rows, "What a swipe on a conversation does"),
-    Notifications("Notifications", MaelIcons.Bell, "Push status on this phone"),
+    Notifications("Notifications", MaelIcons.Bell, "What notifies, VIPs, quiet hours"),
     Devices("Devices", MaelIcons.Smartphone, "Where you are signed in"),
 }
 

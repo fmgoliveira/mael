@@ -32,6 +32,8 @@ data class SyncedSettings(
     val blockToTrash: Boolean = false,
     /** Categories that may notify (server preference `notify.categories`); null means the server's default. */
     val notifyCategories: Set<String>? = null,
+    /** What notifies (server preferences `notify.*`): categories, muted accounts, VIPs, quiet hours. */
+    val notify: NotifyPolicy = NotifyPolicy(),
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -61,6 +63,7 @@ data class SyncedSettings(
                     .keys.map { it.removePrefix(GATEKEEPER) }.toSet(),
                 blockToTrash = map[BLOCK_ACTION].string() == "trash",
                 notifyCategories = map[NOTIFY_CATEGORIES].strings(),
+                notify = NotifyPolicy.from(map),
             )
         }
 
