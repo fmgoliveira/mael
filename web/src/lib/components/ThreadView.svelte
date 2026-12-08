@@ -179,7 +179,7 @@
           {#each chips as c (c)}<LabelChip text={c} />{/each}
           <button
             class="addlabel"
-            aria-label="Edit labels"
+            aria-label={chips.length ? 'Edit labels' : 'Add label'}
             title="Labels (L)"
             onclick={() => ui.openPicker('label', [threadId])}
           >

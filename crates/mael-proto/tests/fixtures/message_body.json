@@ -10,6 +10,38 @@
     }
   ],
   "html": "<p>Hi <img data-mael-src=\"/api/v1/img?u=x&amp;sig=y\"></p>",
+  "invite": {
+    "attendees": [
+      {
+        "address": {
+          "email": "me@example.com",
+          "name": null
+        },
+        "status": "tentative"
+      }
+    ],
+    "can_respond": true,
+    "description": null,
+    "end": {
+      "all_day": false,
+      "iso": "2024-12-05T16:00:00",
+      "time_zone": "Europe/Lisbon"
+    },
+    "location": "Room 4",
+    "method": "request",
+    "my_status": "tentative",
+    "organizer": {
+      "email": "ana@example.com",
+      "name": "Ana"
+    },
+    "recurring": false,
+    "start": {
+      "all_day": false,
+      "iso": "2024-12-05T15:00:00Z",
+      "time_zone": null
+    },
+    "title": "Sync"
+  },
   "message_id": "m1",
   "text": "Hi",
   "unsubscribe": {

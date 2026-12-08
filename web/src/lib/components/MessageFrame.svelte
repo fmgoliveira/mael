@@ -16,7 +16,17 @@
     body,
     allowImages,
     onblocked,
-  }: { body: MessageBody; allowImages: boolean; onblocked?: (n: number) => void } = $props();
+    original = false,
+    ontransformed,
+  }: {
+    body: MessageBody;
+    allowImages: boolean;
+    onblocked?: (n: number) => void;
+    /** Show the message as sent (no dark-mode remapping). */
+    original?: boolean;
+    /** Tells whether smart dark mode changed this message's colours. */
+    ontransformed?: (changed: boolean) => void;
+  } = $props();
 
   /** Inline images fetched with the token; `null` while they load. */
   let inline = $state.raw<Map<string, string> | null>(null);
@@ -62,13 +72,17 @@
           inlineImages: inline,
           theme: colours,
           card: forceCard,
-          invert: settings.value.darkMail,
+          smartDark: settings.value.darkMail,
+          original,
         })
       : renderText(body.text ?? '', { origin, theme: colours });
   });
 
   $effect(() => {
     if (rendered) onblocked?.(rendered.blockedImages);
+  });
+  $effect(() => {
+    ontransformed?.(!!rendered?.transformed);
   });
 
   let observer: ResizeObserver | undefined;
@@ -104,8 +118,8 @@
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
     class:native={rendered.native}
-    class:card={appDark && !rendered.native && !rendered.inverted}
-    class:inverted={rendered.inverted}
+    class:card={appDark && !rendered.native && !rendered.ownBackground}
+    class:own={!!rendered.ownBackground}
     onload={attach}
   ></iframe>
 {:else}
@@ -124,9 +138,10 @@
   /* Styled mail in a dark app sits on a white card; everywhere else it has no fill of its own. */
   iframe.card {
     background: #fff;
+    border-radius: var(--radius-md);
   }
-  iframe.inverted {
-    filter: invert(1) hue-rotate(180deg);
+  iframe.own {
+    border-radius: var(--radius-md);
   }
   iframe.native {
     color-scheme: normal;

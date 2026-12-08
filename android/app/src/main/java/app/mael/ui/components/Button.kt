@@ -108,7 +108,8 @@ fun Button(
     }
     Box(
         modifier
-            .defaultMinSize(minHeight = TouchTarget)
+            // 44dp both ways: a short label ("Cc", "Add") still gets a full touch target.
+            .defaultMinSize(minWidth = TouchTarget, minHeight = TouchTarget)
             .combinedClickable(
                 interactionSource = source,
                 indication = null,

@@ -57,7 +57,14 @@ describe('TauriStore', () => {
     const n = calls.length;
     await s.deleteOps([]);
     expect(calls.length).toBe(n);
-    await s.putBody({ message_id: 'm', html: null, text: 'x', attachments: [], unsubscribe: null });
+    await s.putBody({
+      message_id: 'm',
+      html: null,
+      text: 'x',
+      attachments: [],
+      unsubscribe: null,
+      invite: null,
+    });
     expect(calls.at(-1)?.cmd).toBe('cache_put_body');
     expect(calls.at(-1)?.args?.messageId).toBe('m');
   });

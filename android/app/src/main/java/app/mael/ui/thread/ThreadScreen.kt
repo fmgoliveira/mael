@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.defaultMinSize
+import app.mael.ui.components.TouchTarget
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +68,7 @@ import app.mael.AppContainer
 import app.mael.data.proto.Account
 import app.mael.data.proto.Message
 import app.mael.data.proto.MessageBody
+import app.mael.data.proto.RsvpResponse
 import app.mael.data.reader.DarkLook
 import app.mael.data.reader.darkLook
 import app.mael.ui.components.Avatar
@@ -98,6 +102,7 @@ import app.mael.ui.theme.MaelRadius
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
@@ -131,6 +136,7 @@ fun ThreadScreen(
     val dockShown = rememberSaveable { mutableStateOf(true) }
     // Back from the composer (a reply, a draft kept or dropped): say so here, with its Undo.
     val toasts = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(vm) {
         container.pendingToast.filter { it?.fromComposer == true }.filterNotNull().collect { t ->
             container.pendingToast.value = null
@@ -184,6 +190,8 @@ fun ThreadScreen(
                         onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
                         onToggleDark = { vm.toggleDark(m) },
                         onReply = { mode -> reply(mode, m) },
+                        onRsvp = { r -> vm.rsvp(m.id, r) },
+                        onToast = { text -> scope.launch { toasts.showSnackbar(text) } },
                     )
                 }
             }
@@ -312,6 +320,8 @@ internal fun MessageCard(
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
     onReply: (String) -> Unit,
+    onRsvp: suspend (RsvpResponse) -> Unit = {},
+    onToast: (String) -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val from = message.headers.from.firstOrNull()
@@ -363,7 +373,7 @@ internal fun MessageCard(
             }
         }
         if (open) {
-            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onToggleDark)
+            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onToggleDark, onRsvp, onToast)
         }
     }
 }
@@ -382,6 +392,8 @@ private fun OpenContent(
     onShowImages: () -> Unit,
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
+    onRsvp: suspend (RsvpResponse) -> Unit,
+    onToast: (String) -> Unit,
 ) {
     val colors = MaelTheme.colors
     val reduced = MaelTheme.reducedMotion
@@ -393,13 +405,15 @@ private fun OpenContent(
         verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
-            Text(
-                if (details) "Hide details" else "Details",
-                style = MaelTheme.type.caption,
-                color = colors.inkSubtle,
-                modifier = Modifier.clip(RoundedCornerShape(MaelRadius.radiusXs)).clickable(role = Role.Button) { details = !details }
-                    .heightIn(min = 32.dp).padding(vertical = MaelSpacing.space2),
-            )
+            Box(
+                Modifier.clip(RoundedCornerShape(MaelRadius.radiusXs))
+                    .clickable(role = Role.Button) { details = !details }
+                    .semantics { stateDescription = if (details) "Expanded" else "Collapsed" }
+                    .defaultMinSize(minWidth = TouchTarget, minHeight = TouchTarget),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(if (details) "Hide details" else "Details", style = MaelTheme.type.caption, color = colors.inkSubtle)
+            }
             val look = (body as? BodyState.Ready)?.body?.let(::darkLook)
             if (colors.isDark && look != null && look != DarkLook.Plain) {
                 val isDark = if (look == DarkLook.OwnDark) !original else dark
@@ -419,7 +433,7 @@ private fun OpenContent(
             is BodyState.Failed -> Banner(body.message, tone = app.mael.ui.components.BannerTone.Danger) {
                 Button("Try again", onClick = onRetry, size = ButtonSize.Sm)
             }
-            is BodyState.Ready -> ReadyBody(body.body, allowImages, dark, original, server, baseHttp, apiHttp, message, onShowImages, onTrustSender)
+            is BodyState.Ready -> ReadyBody(body.body, allowImages, dark, original, server, baseHttp, apiHttp, message, onShowImages, onTrustSender, onRsvp, onToast)
         }
     }
 }
@@ -457,8 +471,11 @@ private fun ReadyBody(
     message: Message,
     onShowImages: () -> Unit,
     onTrustSender: () -> Unit,
+    onRsvp: suspend (RsvpResponse) -> Unit,
+    onToast: (String) -> Unit,
 ) {
     val colors = MaelTheme.colors
+    body.invite?.let { InviteCard(it, onRespond = onRsvp, onToast = onToast) }
     val held = remember(body) { body.html?.let { Regex("data-mael-src=").findAll(it).count() } ?: 0 }
     if (held > 0 && !allowImages) {
         Banner("Images are hidden to protect your privacy.", icon = MaelIcons.Image) {

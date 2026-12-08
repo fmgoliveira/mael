@@ -129,6 +129,16 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         }
     }
 
+    /** Answers the invitation in message [id]; the card shows the answer from the updated body. Throws on failure. */
+    suspend fun rsvp(id: String, response: app.mael.data.proto.RsvpResponse) {
+        c.mail.rsvp(id, response)
+        bodies.update { all ->
+            val b = (all[id] as? BodyState.Ready)?.body ?: return@update all
+            val inv = b.invite ?: return@update all
+            all + (id to BodyState.Ready(b.copy(invite = inv.copy(myStatus = response))))
+        }
+    }
+
     fun showImages(id: String) = imagesShown.update { it + id }
 
     /** Takes back what a toast offers to undo (a reply sent from here, within its undo window). */

@@ -9,6 +9,7 @@
   import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import InviteCard from './InviteCard.svelte';
   import MessageFrame from './MessageFrame.svelte';
   import SenderPopover from './SenderPopover.svelte';
 
@@ -33,6 +34,8 @@
   let body = $state.raw<MessageBody | null>(null);
   let error = $state('');
   let showDetails = $state(false);
+  let viewOriginal = $state(false);
+  let recoloured = $state(false);
 
   $effect(() => {
     if (!expanded || body) return;
@@ -67,14 +70,9 @@
 </script>
 
 <article class="card" class:open={expanded} class:unread={!message.flags.seen}>
-  <div
-    class="head"
-    role="button"
-    tabindex="0"
-    aria-expanded={expanded}
-    onclick={ontoggle}
-    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
-  >
+  <!-- Collapsed: the whole line is one button. Expanded: it holds the reply buttons, so only the mouse
+       toggles it and a real "Collapse" button is among them. -->
+  {#snippet headContent()}
     <Avatar address={from} size={expanded ? 40 : 24} />
     <div class="who">
       <div class="name">
@@ -100,6 +98,17 @@
         onclick={(e) => e.stopPropagation()}
         onkeydown={(e) => e.stopPropagation()}
       >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Collapse message"
+          aria-expanded="true"
+          title="Collapse"
+          onclick={ontoggle}
+        >
+          <Icon name="chevron-down" size={14} />
+        </Button>
         <Button
           variant="ghost"
           size="sm"
@@ -132,7 +141,24 @@
         </Button>
       </span>
     {/if}
-  </div>
+  {/snippet}
+  {#if expanded}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="head" onclick={ontoggle}>
+      {@render headContent()}
+    </div>
+  {:else}
+    <div
+      class="head"
+      role="button"
+      tabindex="0"
+      aria-expanded="false"
+      onclick={ontoggle}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
+    >
+      {@render headContent()}
+    </div>
+  {/if}
 
   {#if expanded}
     <div class="content">
@@ -179,8 +205,23 @@
         </div>
       {/if}
 
+      {#if body?.invite}<InviteCard invite={body.invite} messageId={message.id} />{/if}
+
       {#if body}
-        <MessageFrame {body} allowImages={showImages || trusted} onblocked={(n) => (blocked = n)} />
+        {#if recoloured || viewOriginal}
+          <div class="orig">
+            <button class="details" onclick={() => (viewOriginal = !viewOriginal)}>
+              {viewOriginal ? 'Dark view' : 'View original'}
+            </button>
+          </div>
+        {/if}
+        <MessageFrame
+          {body}
+          allowImages={showImages || trusted}
+          onblocked={(n) => (blocked = n)}
+          original={viewOriginal}
+          ontransformed={(c) => (recoloured = c)}
+        />
       {:else if error}
         <p class="field-error" role="alert">{error}</p>
       {:else}
@@ -296,6 +337,10 @@
     background: none;
     color: var(--ink-subtle);
     font-size: 12px;
+  }
+  .orig {
+    display: flex;
+    margin-bottom: var(--space-1);
   }
   .details:hover {
     color: var(--ink);

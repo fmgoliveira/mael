@@ -6,6 +6,7 @@
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
   import Productivity from './Productivity.svelte';
+  import Notifications from './Notifications.svelte';
   import Rules from './Rules.svelte';
   import Identities from './Identities.svelte';
   import Signatures from './Signatures.svelte';
@@ -22,6 +23,7 @@
     { id: 'templates', label: 'Templates', icon: 'file' },
     { id: 'rules', label: 'Rules', icon: 'layers' },
     { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
+    { id: 'notifications', label: 'Notifications', icon: 'bell' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
     ...(isDesktop() ? [{ id: 'desktop', label: 'Windows app', icon: 'monitor' as const }] : []),
@@ -42,7 +44,7 @@
 
 <div class="settings">
   <nav aria-label="Settings">
-    <button class="item back" type="button" aria-label="Back to mail" onclick={backToMail}>
+    <button class="item back" type="button" onclick={backToMail}>
       <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
       <kbd class="m-kbd lbl">Esc</kbd>
     </button>
@@ -70,6 +72,7 @@
           {:else if current === 'templates'}<Templates />
           {:else if current === 'rules'}<Rules />
           {:else if current === 'productivity'}<Productivity />
+          {:else if current === 'notifications'}<Notifications />
           {:else if current === 'desktop'}<Desktop />
           {:else}<Devices />{/if}
         </div>

@@ -88,7 +88,7 @@ class AppContainer(private val app: Application) {
         )
     }
 
-    val mail: MailRepository by lazy { MailRepository(cache, api, queue) }
+    val mail: MailRepository by lazy { MailRepository(cache, api, queue, scope) }
     val actions: Actions by lazy { Actions(mail) }
     val settingsApi: SettingsRepository by lazy { SettingsRepository(api) { engine.syncNow() } }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }

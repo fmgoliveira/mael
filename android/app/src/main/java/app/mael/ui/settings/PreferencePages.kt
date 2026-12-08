@@ -229,11 +229,9 @@ internal fun SendingPage(container: AppContainer, onBack: () -> Unit) {
 }
 
 /** Which categories may notify (server preference `notify.categories`; the server's default). */
-private val DefaultNotify = setOf("people", "invitations")
-
 /**
  * Push on this phone: a status line for each link of the chain (permission, Firebase token, the
- * server's registration and its Firebase set-up) and the categories that notify.
+ * server's registration and its Firebase set-up), the buttons, and the synced rules for what notifies.
  */
 @Composable
 internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
@@ -255,12 +253,13 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
             .onSuccess { server = it; serverError = null }
             .onFailure { serverError = "Could not ask your server." }
     }
-    val categories = synced.notifyCategories ?: DefaultNotify
     SettingsScaffold(
         "Notifications",
         onBack,
         hint = "Your Mael server sends a push when new mail arrives in an inbox. Nothing of the message goes through Google: the app fetches it from your server.",
     ) {
+        // The rules first: they are what people open this page for; the push checks follow.
+        NotifyPolicySections(container, synced.notify, set)
         SectionLabel("This phone")
         SettingsCard {
             StatusRow(
@@ -325,23 +324,6 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
         }
         SectionLabel("Buttons")
         NotificationButtons(container)
-        SectionLabel("Notify me about")
-        SettingsCard {
-            val all = listOf(
-                "people" to "People",
-                "invitations" to "Invitations",
-                "notifications" to "Notifications",
-                "newsletters" to "Newsletters",
-            )
-            all.forEachIndexed { i, (key, label) ->
-                SettingsRow(label, first = i == 0, hint = if (i == 0) "Only unread mail in an inbox that is not muted, snoozed or held by the Gatekeeper." else null) {
-                    Toggle(key in categories, { on ->
-                        val next = if (on) categories + key else categories - key
-                        set(SyncedSettings.NOTIFY_CATEGORIES, JsonArray(all.map { it.first }.filter { it in next }.map(::JsonPrimitive)))
-                    }, "Notify about $label")
-                }
-            }
-        }
     }
 }
 

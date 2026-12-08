@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { MockServer, installMock, seedSession } from './mock';
+
+// Node's fs, loaded by a computed name so the web tsconfig does not need @types/node.
+const { readFileSync } = (await import('node:' + 'fs')) as {
+  readFileSync(path: string, encoding: 'utf8'): string;
+};
+
+const fixtures: [string, 'simple' | 'designed' | 'dark'][] = [
+  ['simple-reply', 'simple'],
+  ['receipt-simple-table', 'simple'],
+  ['newsletter-designed', 'designed'],
+  ['gradient-banner', 'designed'],
+  ['already-dark', 'dark'],
+];
+
+test.beforeEach(async ({ context }) => {
+  await seedSession(context);
+});
+
+for (const [name, kind] of fixtures) {
+  test(`smart dark mode: ${name} is ${kind}`, async ({ page, context }) => {
+    const html = readFileSync(`fixtures/dark-mail/${name}.html`, 'utf8');
+    await installMock(
+      context,
+      new MockServer({
+        threads: 3,
+        bodies: {
+          'm-t00000': {
+            message_id: 'x',
+            html,
+            text: null,
+            attachments: [],
+            unsubscribe: null,
+            invite: null,
+          },
+        },
+      }),
+    );
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.goto('/mail/all_inboxes/t00000');
+    const iframe = page.locator('iframe[title="Message content"]');
+    await expect(iframe).toBeVisible();
+    const paint = () =>
+      iframe.evaluate((el: HTMLIFrameElement) => {
+        const cs = getComputedStyle(el.contentDocument!.body);
+        return { text: cs.color, bg: getComputedStyle(el).backgroundColor };
+      });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `test-results/dark-mail/${name}.png` });
+    const p = await paint();
+    const original = page.getByRole('button', { name: 'View original' });
+    if (kind === 'simple') {
+      // Recoloured onto the app panel: no white card, light text.
+      expect(p.bg).not.toBe('rgb(255, 255, 255)');
+      await expect(original).toBeVisible();
+      await original.click();
+      await expect(page.getByRole('button', { name: 'Dark view' })).toBeVisible();
+      await expect.poll(async () => (await paint()).bg).toBe('rgb(255, 255, 255)');
+      await page.screenshot({ path: `test-results/dark-mail/${name}-original.png` });
+    } else {
+      await expect(original).toHaveCount(0);
+      if (kind === 'designed') expect(p.bg).toBe('rgb(255, 255, 255)');
+    }
+  });
+}

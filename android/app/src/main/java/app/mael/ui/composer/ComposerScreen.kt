@@ -54,6 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.semantics.heading
+import app.mael.ui.components.TouchTarget
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -205,7 +208,7 @@ private fun Header(state: ComposerState, onClose: () -> Unit, onAttach: () -> Un
     ) {
         IconButton(MaelIcons.X, "Close and keep the draft", onClick = onClose)
         Column(Modifier.weight(1f).padding(horizontal = MaelSpacing.space1)) {
-            Text(state.title, style = MaelTheme.type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(state.title, style = MaelTheme.type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             val status = when {
                 state.sending -> "Sending…"
                 state.status == SaveStatus.Saving -> "Saving…"
@@ -295,9 +298,10 @@ private fun InlineField(
         cursorBrush = SolidColor(colors.accent),
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = keyboard,
-        modifier = modifier.padding(vertical = MaelSpacing.space2).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = label },
+        // The whole 44dp row height takes the tap, not only the line of text.
+        modifier = modifier.defaultMinSize(minHeight = TouchTarget).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = label },
         decorator = { inner ->
-            Box {
+            Box(Modifier.defaultMinSize(minHeight = TouchTarget), contentAlignment = Alignment.CenterStart) {
                 if (placeholder != null && state.text.isEmpty()) Text(placeholder, style = style.copy(color = colors.inkSubtle))
                 inner()
             }

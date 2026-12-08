@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{Draft, Message, MessageId, ThreadSummary};
+use crate::{Address, Draft, Message, MessageId, ThreadSummary};
 
 /// One page of `GET /api/v1/threads`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -59,6 +59,96 @@ pub struct MessageBody {
     /// How to leave the mailing list this message came from, when it offers a way.
     #[serde(default)]
     pub unsubscribe: Option<UnsubscribeInfo>,
+    /// The calendar invitation in this message, when it has one.
+    #[serde(default)]
+    pub invite: Option<Invite>,
+}
+
+/// What the organizer's calendar part says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum InviteMethod {
+    /// An invitation or an update to one.
+    Request,
+    /// The event was cancelled.
+    Cancel,
+    /// Someone answered an invitation.
+    Reply,
+    /// Anything else.
+    Other,
+}
+
+/// How a person answers an invitation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RsvpResponse {
+    /// Going.
+    Accepted,
+    /// Maybe.
+    Tentative,
+    /// Not going.
+    Declined,
+}
+
+/// A start or end time as the invitation wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InviteTime {
+    /// `YYYY-MM-DD` for a whole day, else `YYYY-MM-DDTHH:MM:SS`, with a trailing `Z` when it is
+    /// UTC. Without `Z` it is wall-clock time in `time_zone` (floating time when that is absent).
+    pub iso: String,
+    /// Zone name given with the time (IANA, or a Windows name from Outlook).
+    pub time_zone: Option<String>,
+    /// A date without a time.
+    pub all_day: bool,
+}
+
+/// A person invited to the event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InviteAttendee {
+    /// Name and address.
+    pub address: Address,
+    /// Their answer, absent when they have not answered.
+    pub status: Option<RsvpResponse>,
+}
+
+/// A calendar invitation, cancellation or answer found in a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Invite {
+    /// What the organizer sent.
+    pub method: InviteMethod,
+    /// Title of the event.
+    pub title: String,
+    /// Start.
+    pub start: Option<InviteTime>,
+    /// End.
+    pub end: Option<InviteTime>,
+    /// Where it happens.
+    pub location: Option<String>,
+    /// Notes, shortened.
+    pub description: Option<String>,
+    /// Who organizes it.
+    pub organizer: Option<Address>,
+    /// Everyone invited (at most 200).
+    pub attendees: Vec<InviteAttendee>,
+    /// The event repeats; Mael shows the first occurrence only.
+    pub recurring: bool,
+    /// The user's answer: what they sent from Mael, else what the invitation lists for them.
+    pub my_status: Option<RsvpResponse>,
+    /// The user can answer: a request addressed to one of their own addresses.
+    pub can_respond: bool,
+}
+
+/// `POST /api/v1/messages/:id/rsvp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RsvpRequest {
+    /// The answer to send to the organizer.
+    pub response: RsvpResponse,
 }
 
 /// What a `List-Unsubscribe` header allows.

@@ -184,8 +184,11 @@
       {#if i === 0 || results[i - 1]!.group !== it.group}
         <li class="group" role="presentation">{it.group}</li>
       {/if}
-      <li id="cp-{i}" role="option" aria-selected={i === active}>
+      <li role="presentation">
         <button
+          id="cp-{i}"
+          role="option"
+          aria-selected={i === active}
           class:active={i === active}
           tabindex="-1"
           onmousemove={() => (active = i)}

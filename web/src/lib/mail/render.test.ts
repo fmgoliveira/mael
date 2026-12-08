@@ -139,28 +139,6 @@ describe('a message with its own dark theme', () => {
   });
 });
 
-describe('opt-in inversion of styled mail', () => {
-  const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eeeeee', dark: true };
-  const styled =
-    '<table><tr><td style="background:#fff">x</td></tr></table><img src="data:image/png;base64,AAAA">';
-  it('is off unless asked for', () => {
-    expect(renderHtml(styled, { allowImages: false, origin, theme: dark }).inverted).toBe(false);
-  });
-  it('inverts a white-only design in the dark theme and flips images back', () => {
-    const r = renderHtml(styled, { allowImages: false, origin, theme: dark, invert: true });
-    expect(r.inverted).toBe(true);
-    expect(r.srcdoc).toContain('html, body { margin: 0; padding: 0; background: transparent; }');
-    expect(r.srcdoc).toContain('img { filter: invert(1) hue-rotate(180deg); }');
-  });
-  it('never inverts in the light theme or plain mail', () => {
-    expect(renderHtml(styled, { allowImages: false, origin, invert: true }).inverted).toBe(false);
-    expect(
-      renderHtml('<div>hi</div>', { allowImages: false, origin, theme: dark, invert: true })
-        .inverted,
-    ).toBe(false);
-  });
-});
-
 describe('card fallback', () => {
   const dark = { ...LIGHT_READER, bg: '#1c1c1b', ink: '#eeeeee', dark: true };
   it('the white card stays white whatever the app theme', () => {

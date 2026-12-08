@@ -357,6 +357,36 @@ fn fixtures() -> Vec<(&'static str, Value)> {
                     method: UnsubscribeMethod::OneClick,
                     url: None,
                 }),
+                invite: Some(Invite {
+                    method: InviteMethod::Request,
+                    title: "Sync".into(),
+                    start: Some(InviteTime {
+                        iso: "2024-12-05T15:00:00Z".into(),
+                        time_zone: None,
+                        all_day: false,
+                    }),
+                    end: Some(InviteTime {
+                        iso: "2024-12-05T16:00:00".into(),
+                        time_zone: Some("Europe/Lisbon".into()),
+                        all_day: false,
+                    }),
+                    location: Some("Room 4".into()),
+                    description: None,
+                    organizer: Some(Address {
+                        name: Some("Ana".into()),
+                        email: "ana@example.com".into(),
+                    }),
+                    attendees: vec![InviteAttendee {
+                        address: Address {
+                            name: None,
+                            email: "me@example.com".into(),
+                        },
+                        status: Some(RsvpResponse::Tentative),
+                    }],
+                    recurring: false,
+                    my_status: Some(RsvpResponse::Tentative),
+                    can_respond: true,
+                }),
             }),
         ),
         (

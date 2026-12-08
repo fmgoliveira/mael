@@ -14,7 +14,7 @@ async function shot(page: import('@playwright/test').Page, name: string): Promis
 }
 
 const rowOf = (page: import('@playwright/test').Page, text: string) =>
-  page.locator('[role=option]', { hasText: text }).first();
+  page.locator('[role=row][aria-selected]', { hasText: text }).first();
 
 test('Done moves the conversation out at once, Undo brings it back in the same place', async ({
   page,
@@ -31,12 +31,12 @@ test('Done moves the conversation out at once, Undo brings it back in the same p
   const target = rowById();
   const before = (await target.boundingBox())!.y;
   const above = await page
-    .locator('[role=option]')
+    .locator('[role=row][aria-selected]')
     .evaluateAll((els) => els.map((e) => e.textContent!.slice(0, 20)));
   await target.hover();
   // Time from the click to the row starting to leave.
   const ms = await page.evaluate(async () => {
-    const row = [...document.querySelectorAll('[role=option]')].find((e) =>
+    const row = [...document.querySelectorAll('[role=row][aria-selected]')].find((e) =>
       e.textContent!.includes('Re: Quarterly planning'),
     )!;
     const btn = row.querySelector('button[aria-label="Mark as done"]') as HTMLButtonElement;
@@ -64,7 +64,7 @@ test('Done moves the conversation out at once, Undo brings it back in the same p
   await expect(back).toBeVisible();
   expect((await back.boundingBox())!.y).toBe(before);
   const after = await page
-    .locator('[role=option]')
+    .locator('[role=row][aria-selected]')
     .evaluateAll((els) => els.map((e) => e.textContent!.slice(0, 20)));
   expect(after).toEqual(above);
   // Whatever happened on the wire, the server's final state has the thread in the inbox again.

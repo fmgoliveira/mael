@@ -98,7 +98,60 @@ data class MessageBody(
     val text: String? = null,
     val attachments: List<AttachmentInfo>,
     val unsubscribe: UnsubscribeInfo? = null,
+    val invite: Invite? = null,
 )
+
+/** What the organizer's calendar part says. */
+@Serializable
+enum class InviteMethod {
+    @SerialName("request") Request,
+    @SerialName("cancel") Cancel,
+    @SerialName("reply") Reply,
+    @SerialName("other") Other,
+}
+
+/** How a person answers an invitation. */
+@Serializable
+enum class RsvpResponse {
+    @SerialName("accepted") Accepted,
+    @SerialName("tentative") Tentative,
+    @SerialName("declined") Declined,
+}
+
+/**
+ * A start or end time as the invitation wrote it: `YYYY-MM-DD` for a whole day, else
+ * `YYYY-MM-DDTHH:MM:SS`, ending in `Z` when UTC; without `Z` it is wall-clock time in [timeZone].
+ */
+@Serializable
+data class InviteTime(
+    val iso: String,
+    @SerialName("time_zone") val timeZone: String? = null,
+    @SerialName("all_day") val allDay: Boolean,
+)
+
+/** A person invited to the event. */
+@Serializable
+data class InviteAttendee(val address: Address, val status: RsvpResponse? = null)
+
+/** A calendar invitation, cancellation or answer found in a message. */
+@Serializable
+data class Invite(
+    val method: InviteMethod,
+    val title: String,
+    val start: InviteTime? = null,
+    val end: InviteTime? = null,
+    val location: String? = null,
+    val description: String? = null,
+    val organizer: Address? = null,
+    val attendees: List<InviteAttendee>,
+    val recurring: Boolean,
+    @SerialName("my_status") val myStatus: RsvpResponse? = null,
+    @SerialName("can_respond") val canRespond: Boolean,
+)
+
+/** `POST /api/v1/messages/{id}/rsvp`. */
+@Serializable
+data class RsvpRequest(val response: RsvpResponse)
 
 @Serializable
 data class DraftList(val drafts: List<Draft>)

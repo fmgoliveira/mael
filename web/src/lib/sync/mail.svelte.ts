@@ -1,5 +1,6 @@
 import { ownAddresses } from '../format';
 import { isNewMail } from '../platform/notify';
+import { refreshQuietOffset } from '../notify/settings';
 import { auth } from '../auth/auth.svelte';
 import { api, ApiException, webLock } from '../api';
 import type { Account } from '../proto/Account';
@@ -223,6 +224,7 @@ class MailState {
     settings.pushHook = (key, value) =>
       void this.dispatch({ op: 'set_setting', key, value }).catch(() => {});
     void library.refresh();
+    refreshQuietOffset();
     engine.start(snap.state);
     await queue.init();
     void engine.syncNow().then(async () => {

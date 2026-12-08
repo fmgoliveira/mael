@@ -12,6 +12,7 @@
   import SendMenu from './SendMenu.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
+  import { flyOut, sink } from '../motion';
 
   // The editor (ProseMirror) is a separate chunk, fetched when the first window opens.
   import SignaturePreview from './SignaturePreview.svelte';
@@ -45,6 +46,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <section
       class="win"
+      out:sink|global
       class:full={w.mode === 'full' || viewport.layout === 'narrow'}
       aria-label="Compose message"
       onkeydown={(e) => onkeydown(e, w)}
@@ -286,7 +288,10 @@
             variant="primary"
             class="main"
             disabled={!!composer.problem(w) || w.sending}
-            onclick={() => void composer.send(w.id)}
+            onclick={(e) => {
+              flyOut(e.currentTarget.querySelector('svg'));
+              void composer.send(w.id);
+            }}
           >
             <Icon name="send" size={14} />Send <span class="m-kbd">Ctrl ↵</span>
           </Button>

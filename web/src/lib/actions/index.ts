@@ -1,3 +1,4 @@
+import { markLeave } from '../motion';
 import type { Category } from '../proto/Category';
 import type { Op } from '../proto/Op';
 import type { ThreadSummary } from '../proto/ThreadSummary';
@@ -208,6 +209,7 @@ export async function snooze(ids: string[] | undefined, at: number): Promise<voi
   const ts = resolve(ids);
   if (!ts.length) return;
   const tids = ts.map((t) => t.id);
+  markLeave('snooze');
   leave(tids);
   await perform({ op: 'snooze', thread_ids: tids, until: at }, `Snoozed until ${whenText(at)}`, [
     { op: 'unsnooze', thread_ids: tids },

@@ -5,7 +5,6 @@
  * reading order, and painted with the CSS Custom Highlight API, so the mail DOM is never changed.
  */
 import { LIGHT } from './lightTokens';
-import { invertHex } from './render';
 
 /** Never searched: not visible text, or the find bar itself. */
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE', 'HEAD']);
@@ -62,7 +61,7 @@ function walk(root: Node, q: string, out: Range[]): void {
   }
 }
 
-/** Fill colours for matches inside one document: the app's own, or the light/inverted ones a mail frame needs. */
+/** Fill colours for matches inside one document: the app's own, or the light ones a mail frame needs. */
 export interface FindColours {
   match: string;
   current: string;
@@ -76,9 +75,6 @@ export function coloursFor(frame: HTMLIFrameElement | null): FindColours {
     current: cs.getPropertyValue('--find-current').trim() || LIGHT.findCurrent,
   };
   if (!frame || frame.classList.contains('native')) return app;
-  // An inverted frame shows every colour flipped: pre-flip the dark ones so they look right.
-  if (frame.classList.contains('inverted'))
-    return { match: invertHex(app.match), current: invertHex(app.current) };
   return { match: LIGHT.findMatch, current: LIGHT.findCurrent };
 }
 

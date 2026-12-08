@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -102,6 +103,9 @@ fun InboxScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val offline by vm.offline.collectAsStateWithLifecycle()
+    // Startup timing (adb `am start -W`, Play vitals): the app is usable once the first rows are drawn,
+    // or the inbox is known to be empty. Reported once per activity.
+    ReportDrawnWhen { state.entries.isNotEmpty() || state.loaded }
     val toasts = remember { SnackbarHostState() }
     var snoozing by remember { mutableStateOf<Collection<String>?>(null) }
     var labelError by remember { mutableStateOf<String?>(null) }

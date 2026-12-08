@@ -5,6 +5,8 @@ import { mail } from '../sync/mail.svelte';
 import { isDesktop } from './index';
 import { parseMailto } from './mailto';
 import { toastsFor, type ToastRequest } from './notify';
+import { decide, policyFrom } from '../notify/policy';
+import { settings } from '../settings.svelte';
 import { invoke, listen } from './tauri';
 
 /** Settings kept by the Windows shell itself (the Rust side applies them). */
@@ -69,7 +71,15 @@ class Desktop {
 
   private async notify(threads: Parameters<typeof toastsFor>[0]): Promise<void> {
     if (!this.prefs?.notifications || document.hasFocus()) return;
-    const toasts: ToastRequest[] = toastsFor(threads, (e) => mail.own.has(e.toLowerCase()));
+    const policy = policyFrom(settings.prefs);
+    const now = Date.now();
+    const allowed = threads.filter((t) => {
+      const senders = [...t.participants]
+        .map((p) => p.email)
+        .filter((e) => !mail.own.has(e.toLowerCase()));
+      return decide(policy, t.account_id, t.category, senders, now).notify;
+    });
+    const toasts: ToastRequest[] = toastsFor(allowed, (e) => mail.own.has(e.toLowerCase()));
     for (const t of toasts) await invoke('toast_show', { toast: t }).catch(() => {});
   }
 

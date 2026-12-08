@@ -291,6 +291,7 @@ test('a mailing list offers Unsubscribe, with and without marking its mail done'
           text: 'Weekly news',
           attachments: [],
           unsubscribe: { method: 'one_click', url: null },
+          invite: null,
         },
       },
     }),

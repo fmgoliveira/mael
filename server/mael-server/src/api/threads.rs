@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/threads", get(list))
         .route("/threads/{id}", get(thread))
         .route("/messages/{id}/body", get(body))
+        .route("/messages/{id}/rsvp", axum::routing::post(rsvp))
         .route("/messages/{id}/attachments/{aid}", get(attachment))
         .route("/messages/{id}/inline/{cid}", get(inline))
         .route("/drafts", get(drafts))
@@ -126,6 +127,21 @@ async fn owned_message(
         .ok_or_else(|| ApiError::not_found("message not found"))
 }
 
+async fn rsvp(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Path(id): Path<String>,
+    Json(req): Json<mael_proto::RsvpRequest>,
+) -> Result<StatusCode, ApiError> {
+    owned_message(&state, &ctx, &id).await?;
+    state
+        .ops
+        .respond_to_invite(&ctx.user_id, &id, req.response)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "rsvp_failed", e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn body(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthContext>,
@@ -168,6 +184,7 @@ async fn body(
         text,
         attachments: attachments.iter().map(info).collect(),
         unsubscribe: state.ops.unsubscribe_info(&id).await,
+        invite: state.ops.invite_for(&ctx.user_id, &id).await,
     }))
 }
 
