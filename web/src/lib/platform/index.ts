@@ -77,7 +77,10 @@ export async function checkServer(url: string, doFetch: typeof fetch = fetch): P
  * has no tabs, so the shell hands the URL to the default browser.
  */
 export function openExternal(url: string): void {
-  if (isDesktop()) void invoke('open_external', { url }).catch(() => {});
+  if (isDesktop())
+    void invoke('open_external', { url }).catch((e) =>
+      console.error('open_external failed', url, e),
+    );
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
 
@@ -88,6 +91,7 @@ export function openExternal(url: string): void {
 export function interceptLinks(e: MouseEvent): void {
   if (!isDesktop() || e.defaultPrevented || e.button !== 0) return;
   const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+  console.debug('link click', e.target, a?.getAttribute('href'));
   if (!a) return;
   const href = a.getAttribute('href') ?? '';
   if (!/^(https?:|mailto:)/i.test(href)) return;
