@@ -134,10 +134,11 @@
   <div class="s-card">
     <div class="s-row">
       <label class="grow" for="dark-mail">
-        <div class="name">Dark mode for styled mail</div>
+        <div class="name">Smart dark mode for mail</div>
         <div class="sub">
-          In the dark theme, invert the colours of newsletters that only come in white. Images keep
-          their colours. Off by default: the result can look odd on some designs.
+          In the dark theme, simple mail (replies, receipts, notifications) is recoloured to match
+          the app. Designed newsletters stay on a light card, and mail that is already dark is left
+          alone. "View original" undoes it for one message.
         </div>
       </label>
       <input

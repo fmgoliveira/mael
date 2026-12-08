@@ -34,6 +34,8 @@
   let body = $state.raw<MessageBody | null>(null);
   let error = $state('');
   let showDetails = $state(false);
+  let viewOriginal = $state(false);
+  let recoloured = $state(false);
 
   $effect(() => {
     if (!expanded || body) return;
@@ -183,7 +185,20 @@
       {#if body?.invite}<InviteCard invite={body.invite} messageId={message.id} />{/if}
 
       {#if body}
-        <MessageFrame {body} allowImages={showImages || trusted} onblocked={(n) => (blocked = n)} />
+        {#if recoloured || viewOriginal}
+          <div class="orig">
+            <button class="details" onclick={() => (viewOriginal = !viewOriginal)}>
+              {viewOriginal ? 'Dark view' : 'View original'}
+            </button>
+          </div>
+        {/if}
+        <MessageFrame
+          {body}
+          allowImages={showImages || trusted}
+          onblocked={(n) => (blocked = n)}
+          original={viewOriginal}
+          ontransformed={(c) => (recoloured = c)}
+        />
       {:else if error}
         <p class="field-error" role="alert">{error}</p>
       {:else}
@@ -299,6 +314,10 @@
     background: none;
     color: var(--ink-subtle);
     font-size: 12px;
+  }
+  .orig {
+    display: flex;
+    margin-bottom: var(--space-1);
   }
   .details:hover {
     color: var(--ink);

@@ -17,8 +17,10 @@ export interface RenderOptions {
   theme?: ReaderTheme;
   /** Draw the white card even for plain mail or mail with a dark theme of its own (the reader found unreadable text). */
   card?: boolean;
-  /** Opt-in: in a dark theme, styled mail without a dark theme of its own is colour-inverted. */
-  invert?: boolean;
+  /** Smart dark mode (see `darkmode.ts`): in a dark theme, simple styled mail gets its colours remapped. */
+  smartDark?: boolean;
+  /** Show the message as the sender made it: on the white card, nothing remapped. */
+  original?: boolean;
 }
 
 export interface Rendered {
@@ -29,11 +31,16 @@ export interface Rendered {
   hasQuote: boolean;
   /** Drawn on the app's background in the app's colours (plain mail) instead of a white card. */
   native: boolean;
-  /** The frame must carry the inversion filter (see `RenderOptions.invert`). */
-  inverted: boolean;
+  /** How smart dark mode saw the message (only meaningful in a dark theme). */
+  kind: MailKind;
+  /** The colours were remapped for the dark theme; "View original" undoes it. */
+  transformed: boolean;
+  /** Already-dark mail: the colour it paints itself on, used behind it. */
+  ownBackground?: string;
 }
 
 import { LIGHT } from './lightTokens';
+import { classifyMail, darkenDocument, type MailKind } from './darkmode';
 
 const INLINE_PREFIX = '/api/v1/messages/';
 
@@ -124,22 +131,6 @@ export function readerTheme(): ReaderTheme {
   };
 }
 
-/** `#rrggbb` with every channel inverted, so that after the frame's invert filter it shows `hex`. */
-export function invertHex(hex: string): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
-  if (!m) return '#000000';
-  const c = [m[1]!, m[2]!, m[3]!].map((h) => (255 - parseInt(h, 16)).toString(16).padStart(2, '0'));
-  return `#${c.join('')}`;
-}
-
-/** Extra rules of the inverted reader: page colours pre-inverted, images flipped back. */
-function invertCss(t: ReaderTheme): string {
-  return `
-  body { color: ${invertHex(t.ink)}; }
-  img { filter: invert(1) hue-rotate(180deg); }
-`;
-}
-
 /** `bare`: no fill of its own, the message sits on the app's panel (always, except a white card in a dark app). */
 function baseCss(t: ReaderTheme, native: boolean, bare: boolean): string {
   return `
@@ -217,14 +208,19 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
   const darkCss = doc.querySelector('style[data-mael-dark]')?.textContent ?? '';
   for (const st of doc.querySelectorAll('style')) st.remove();
   const theme = o.theme ?? LIGHT_READER;
-  const ownDark = !!darkCss && theme.dark && !o.card;
-  const plain = !ownDark && !o.card && isPlainHtml(doc);
-  const native = ownDark || plain;
-  const inverted = !native && !!o.invert && theme.dark;
+  const ownDark = !!darkCss && theme.dark && !o.card && !o.original;
+  const plain = !ownDark && !o.card && !o.original && isPlainHtml(doc);
+  const cls = classifyMail(doc);
+  const smart = !ownDark && !plain && theme.dark && !o.card && !o.original && o.smartDark === true;
+  const transformed = smart && cls.kind === 'simple';
+  // Already-dark mail keeps its own colours and paints its own background; it needs no card.
+  const selfDark = smart && cls.kind === 'dark';
+  const native = ownDark || plain || transformed;
   if (plain) {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
+  if (transformed) darkenDocument(doc);
   const hasQuote = foldQuote(doc);
   return {
     srcdoc: wrap(
@@ -232,12 +228,15 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
       o.origin,
       theme,
       native,
-      (ownDark ? darkCss : '') + (inverted ? invertCss(theme) : ''),
+      (ownDark ? darkCss : '') + (selfDark ? `html { background: ${cls.background}; }` : ''),
+      selfDark,
     ),
     blockedImages: blocked,
     hasQuote,
     native,
-    inverted,
+    kind: cls.kind,
+    transformed,
+    ownBackground: selfDark ? cls.background : undefined,
   };
 }
 
@@ -273,7 +272,8 @@ export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'them
     blockedImages: 0,
     hasQuote: !!split,
     native: true,
-    inverted: false,
+    kind: 'simple',
+    transformed: false,
   };
 }
 
@@ -296,12 +296,13 @@ function wrap(
   theme: ReaderTheme,
   native: boolean,
   extraCss = '',
+  bare = false,
 ): string {
   return (
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(readerCsp(origin))}">` +
     `<meta name="referrer" content="no-referrer"><base target="_blank">` +
-    `<style>${baseCss(native ? theme : LIGHT_READER, native, native || !theme.dark || extraCss.includes('invert'))}${extraCss}</style></head><body>${bodyHtml}</body></html>`
+    `<style>${baseCss(native ? theme : LIGHT_READER, native, native || !theme.dark || bare)}${extraCss}</style></head><body>${bodyHtml}</body></html>`
   );
 }
 
