@@ -44,12 +44,15 @@ for (const [name, kind] of fixtures) {
     await expect(iframe).toBeVisible();
     const paint = () =>
       iframe.evaluate((el: HTMLIFrameElement) => {
-        const cs = getComputedStyle(el.contentDocument!.body);
-        return { text: cs.color, bg: getComputedStyle(el).backgroundColor };
+        const body = el.contentDocument?.body;
+        if (!body) return null;
+        return { text: getComputedStyle(body).color, bg: getComputedStyle(el).backgroundColor };
       });
+    // The frame is visible before its document is parsed; wait for the body instead of racing it.
+    await expect.poll(paint).not.toBeNull();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `test-results/dark-mail/${name}.png` });
-    const p = await paint();
+    const p = (await paint())!;
     const original = page.getByRole('button', { name: 'View original' });
     if (kind === 'simple') {
       // Recoloured onto the app panel: no white card, light text.
@@ -57,7 +60,7 @@ for (const [name, kind] of fixtures) {
       await expect(original).toBeVisible();
       await original.click();
       await expect(page.getByRole('button', { name: 'Dark view' })).toBeVisible();
-      await expect.poll(async () => (await paint()).bg).toBe('rgb(255, 255, 255)');
+      await expect.poll(async () => (await paint())?.bg).toBe('rgb(255, 255, 255)');
       await page.screenshot({ path: `test-results/dark-mail/${name}-original.png` });
     } else {
       await expect(original).toHaveCount(0);

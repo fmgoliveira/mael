@@ -6,6 +6,8 @@ declare const process: { env: Record<string, string | undefined> };
 // Set PW_CHROMIUM to use a Chromium that is already installed instead of `npx playwright install`.
 const executablePath = process.env.PW_CHROMIUM || undefined;
 
+const TIMING = /motion\.spec\.ts$/;
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -16,6 +18,12 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     launchOptions: { executablePath },
   },
+  projects: [
+    { name: 'functional', testIgnore: TIMING },
+    // Specs that measure the main thread run alone, after everything else, so that parallel workers
+    // cannot cause the long tasks they look for (no retries needed; a real regression still fails).
+    { name: 'timing', testMatch: TIMING, dependencies: ['functional'], fullyParallel: false },
+  ],
   // The app is exercised against an in-browser mock of the server API (e2e/mock.ts).
   webServer: {
     command: 'npm run build && npx vite preview --port 4173 --strictPort --host 127.0.0.1',
