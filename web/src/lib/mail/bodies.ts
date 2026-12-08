@@ -1,5 +1,7 @@
 import { api } from '../api';
 import type { MessageBody } from '../proto/MessageBody';
+import { isDesktop } from '../platform';
+import { saveAs, saveDownload } from '../platform/download';
 import { mail } from '../sync/mail.svelte';
 
 const bodies = new Map<string, Promise<MessageBody>>();
@@ -57,15 +59,13 @@ export async function loadInline(urls: string[]): Promise<Map<string, string>> {
   return out;
 }
 
-/** Saves an attachment through an authenticated download. */
-export async function downloadAttachment(
-  messageId: string,
-  attachmentId: string,
-  filename: string,
-): Promise<void> {
-  const blob = await api.blob(
+async function fetchAttachment(messageId: string, attachmentId: string): Promise<Blob> {
+  return api.blob(
     `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
   );
+}
+
+function browserDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -74,4 +74,25 @@ export async function downloadAttachment(
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Saves an attachment: in the browser as a download, in the Windows app to Downloads, then opened. */
+export async function downloadAttachment(
+  messageId: string,
+  attachmentId: string,
+  filename: string,
+): Promise<void> {
+  const blob = await fetchAttachment(messageId, attachmentId);
+  if (isDesktop()) await saveDownload(blob, filename);
+  else browserDownload(blob, filename);
+}
+
+/** Saves an attachment where the person chooses ("Save as…"). */
+export async function saveAttachmentAs(
+  messageId: string,
+  attachmentId: string,
+  filename: string,
+): Promise<void> {
+  const blob = await fetchAttachment(messageId, attachmentId);
+  await saveAs(blob, filename, () => browserDownload(blob, filename), isDesktop());
 }

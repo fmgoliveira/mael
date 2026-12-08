@@ -3,12 +3,17 @@ import './styles/tokens.css';
 import './styles/base.css';
 import App from './App.svelte';
 import { desktop } from './lib/platform/desktop.svelte';
-import { isDesktop } from './lib/platform';
+import { interceptLinks, isDesktop } from './lib/platform';
 import { installScrollbars } from './lib/scrollbars';
+import { shellMenu } from './lib/platform/shellmenu.svelte';
 import { theme } from './lib/theme.svelte';
 
 theme.apply();
-if (isDesktop()) document.documentElement.dataset.shell = 'desktop';
+if (isDesktop()) {
+  document.documentElement.dataset.shell = 'desktop';
+  document.addEventListener('click', interceptLinks);
+  document.addEventListener('contextmenu', (e) => shellMenu.handle(e));
+}
 installScrollbars();
 void desktop.init();
 

@@ -5,6 +5,7 @@
 
 mod badge;
 mod desktop;
+mod downloads;
 mod links;
 mod notify;
 mod popout;
@@ -141,6 +142,9 @@ pub fn run() {
             desktop::set_unread,
             desktop::set_theme,
             links::take_pending_links,
+            links::open_external,
+            downloads::save_download,
+            downloads::save_download_as,
             popout::open_popout,
             popout::close_window,
             popout::show_main,

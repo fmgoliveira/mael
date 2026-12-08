@@ -12,6 +12,7 @@
   import TitleBar from './lib/components/TitleBar.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { isDesktop } from './lib/platform';
+  import ShellMenu from './lib/components/ShellMenu.svelte';
   import { desktop } from './lib/platform/desktop.svelte';
 
   // Guard: signed-out users only see /login; signed-in users never do.
@@ -82,6 +83,7 @@
   {/if}
 {/if}
 {#if isDesktop()}<TitleBar />{/if}
+<ShellMenu />
 {#if isDesktop() && !desktop.popout}<UpdateBanner />{/if}
 <Toast />
 <Tooltips />

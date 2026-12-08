@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Please check the [non-goals](https://github.com/fmgoliveira/mael#non-goals) and the [decision records](https://github.com/fmgoliveira/mael/tree/main/docs/adr) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which clients does it affect?
+      multiple: true
+      options: [Server, Web, Windows, Android]
