@@ -47,7 +47,8 @@ data class InboxState(
     fun labelsOf(t: ThreadSummary): List<String> {
         if (t.labels.isEmpty()) return emptyList()
         val custom = customNames
-        return t.labels.mapNotNull { custom[it] }
+        // The shared empty list when none is custom, so a row's argument stays the same object.
+        return t.labels.mapNotNull { custom[it] }.ifEmpty { emptyList() }
     }
 
     private val customNames: Map<String, String> by lazy {

@@ -77,6 +77,8 @@ android {
 
     // The web composer's bodies for fixed inputs (web/fixtures): the editor device test must match them.
     sourceSets.getByName("androidTest").assets.directories.add("../../web/fixtures")
+    // Room schema history, read by MigrationTestHelper.
+    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -121,6 +123,7 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
