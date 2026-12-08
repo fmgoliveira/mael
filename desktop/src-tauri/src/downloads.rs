@@ -195,6 +195,38 @@ pub async fn save_download(app: AppHandle, request: Request<'_>) -> Result<Saved
     })
 }
 
+/// "Save as…": asks where to put the file with the system dialog, then writes it there. Returns
+/// the chosen path, or `None` when the person cancelled. Nothing is opened afterwards.
+#[tauri::command]
+pub async fn save_download_as(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    request: Request<'_>,
+) -> Result<Option<String>, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let name = request
+        .headers()
+        .get("x-filename")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .unwrap_or_default();
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_file_name(safe_name(&name))
+        .set_parent(&window);
+    if let Ok(dir) = app.path().download_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(file) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    mark_of_the_web(&path);
+    Ok(Some(path.display().to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

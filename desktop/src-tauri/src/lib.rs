@@ -144,6 +144,7 @@ pub fn run() {
             links::take_pending_links,
             links::open_external,
             downloads::save_download,
+            downloads::save_download_as,
             popout::open_popout,
             popout::close_window,
             popout::show_main,
