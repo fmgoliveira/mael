@@ -141,6 +141,7 @@ pub fn run() {
             desktop::set_unread,
             desktop::set_theme,
             links::take_pending_links,
+            links::open_external,
             popout::open_popout,
             popout::close_window,
             popout::show_main,
