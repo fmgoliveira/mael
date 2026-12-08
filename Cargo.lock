@@ -2042,6 +2042,7 @@ dependencies = [
  "mael-core",
  "mael-mime",
  "mael-proto",
+ "mael-push",
  "mael-store",
  "proptest",
  "serde",

@@ -19,8 +19,8 @@ use crate::ingest::Arrival;
 use crate::ops::OpsEngine;
 use crate::reminders::own_addresses;
 
-/// Setting: categories that notify, a JSON array of category names.
-pub const NOTIFY_CATEGORIES: &str = "notify.categories";
+pub use mael_push::policy::NOTIFY_CATEGORIES;
+use mael_push::policy::{Policy, Verdict, NOTIFY_MUTED_ACCOUNTS, NOTIFY_QUIET, NOTIFY_VIPS};
 
 /// Receives the conversations that should notify. The server implements it with FCM.
 #[async_trait]
@@ -89,11 +89,30 @@ impl OpsEngine {
             .acquire()
             .await
             .map_err(|e| e.to_string())?;
-        let wanted: Vec<String> = get_value(&mut conn, &account.user_id, NOTIFY_CATEGORIES)
-            .await
-            .map_err(|e| e.to_string())?
-            .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-            .unwrap_or_else(|| vec!["people".to_owned(), "invitations".to_owned()]);
+        let policy = {
+            let mut vals = Vec::new();
+            for key in [
+                NOTIFY_CATEGORIES,
+                NOTIFY_MUTED_ACCOUNTS,
+                NOTIFY_VIPS,
+                NOTIFY_QUIET,
+            ] {
+                vals.push(
+                    get_value(&mut conn, &account.user_id, key)
+                        .await
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+            Policy::from_settings(
+                vals[0].as_ref(),
+                vals[1].as_ref(),
+                vals[2].as_ref(),
+                vals[3].as_ref(),
+            )
+        };
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
         let own = own_addresses(&mut conn, &account.id).await?;
         let inbox_ids: Vec<String> = list_mailboxes(&mut conn, &account.id)
             .await
@@ -108,16 +127,20 @@ impl OpsEngine {
                 skip(a, "conversation already notified in this sync");
                 continue;
             }
-            let from_me = get_message(&mut conn, &a.message_id)
+            let msg = get_message(&mut conn, &a.message_id)
                 .await
-                .map_err(|e| e.to_string())?
-                .is_none_or(|m| {
-                    m.flags.draft
-                        || m.headers
-                            .from
-                            .iter()
-                            .any(|f| own.contains(&f.email.to_ascii_lowercase()))
-                });
+                .map_err(|e| e.to_string())?;
+            let sender_emails: Vec<String> = msg
+                .as_ref()
+                .map(|m| m.headers.from.iter().map(|f| f.email.clone()).collect())
+                .unwrap_or_default();
+            let from_me = msg.is_none_or(|m| {
+                m.flags.draft
+                    || m.headers
+                        .from
+                        .iter()
+                        .any(|f| own.contains(&f.email.to_ascii_lowercase()))
+            });
             if from_me {
                 skip(a, "sent by you or a draft");
                 continue;
@@ -139,10 +162,12 @@ impl OpsEngine {
                 Some("new sender waiting in New senders")
             } else if t.snoozed_until.is_some() {
                 Some("snoozed")
-            } else if !wanted.iter().any(|w| w == category_name(t.category)) {
-                Some("category turned off")
             } else {
-                None
+                let senders: Vec<&str> = sender_emails.iter().map(String::as_str).collect();
+                match policy.decide(&account.id, category_name(t.category), &senders, now_unix) {
+                    Verdict::Notify => None,
+                    Verdict::Skip(reason) => Some(reason),
+                }
             };
             if let Some(reason) = reason {
                 tracing::info!(

@@ -5,6 +5,8 @@
 //! the service-account key file named by `MAEL_FCM_CREDENTIALS`: a signed JWT is exchanged for a
 //! short-lived OAuth token that is cached until shortly before it expires.
 
+pub mod policy;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
