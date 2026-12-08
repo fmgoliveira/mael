@@ -68,9 +68,21 @@ class ProtoFixturesTest {
     @Test fun reads() {
         check("thread_page", ThreadPage.serializer())
         check("thread_detail", ThreadDetail.serializer())
-        check("message_body", MessageBody.serializer())
+        val body = check("message_body", MessageBody.serializer())
+        val invite = body.invite!!
+        assertEquals(InviteMethod.Request, invite.method)
+        assertEquals(RsvpResponse.Tentative, invite.myStatus)
+        assertEquals("Europe/Lisbon", invite.end?.timeZone)
+        assertEquals(RsvpResponse.Tentative, invite.attendees.single().status)
         check("draft_list", DraftList.serializer())
         check("token_pair", TokenPair.serializer())
+    }
+
+    @Test fun `rsvp request encodes snake_case`() {
+        assertEquals(
+            """{"response":"declined"}""",
+            MaelJson.encodeToString(RsvpRequest.serializer(), RsvpRequest(RsvpResponse.Declined)),
+        )
     }
 
     @Test fun events() {
