@@ -83,7 +83,7 @@ Pushing a `v*` tag (for example `v0.2.0`) runs `.github/workflows/release.yml`. 
    | `ANDROID_KEY_PASSWORD` | The key password (the same as the keystore password if you pressed Enter when asked) |
    | `GOOGLE_SERVICES_JSON` | `android/app/google-services.json` (Part 4) as base64, the same way as the keystore, so the released app has push |
 
-The job stops with an error naming these secrets if any is missing. R8's `mapping.txt` for each release is kept as a workflow artifact (90 days), to read crash stack traces.
+Until any of these secrets is set, the job skips with a notice and the release has no APK (the server and Windows parts are unaffected); with only some of them set, it stops with an error naming them all. R8's `mapping.txt` for each release is kept as a workflow artifact (90 days), to read crash stack traces.
 
 ### Installing a release on a phone
 
