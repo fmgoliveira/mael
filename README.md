@@ -10,6 +10,8 @@
   Gmail, Microsoft 365 / Outlook and any IMAP account in one fast, calm, keyboard-first client.
 </p>
 
+https://github.com/user-attachments/assets/60bb6368-9e42-42f2-93b7-920e586c89ca
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.png">
