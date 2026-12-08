@@ -3,8 +3,9 @@ name: Release
 # A finished release (a `v*` tag), and only then:
 #  - publishes the server image to GHCR (pull requests and main only build it, see docker.yml);
 #  - builds the Windows app, signs the update artifacts and publishes them to GitHub Releases
-#    together with `latest.json`, which installed apps poll to update themselves.
-# Uses the Docker CLI, the `gh` CLI and the built-in token: no extra actions.
+#    together with `latest.json`, which installed apps poll to update themselves;
+#  - builds the Android app, signs it with the release key and attaches the APK to the same release.
+# Uses the Docker CLI, the `gh` CLI, the built-in token and the actions the CI workflows already use.
 
 on:
   push:
@@ -101,3 +102,56 @@ jobs:
           $flags = @()
           if ($dry) { $flags += '--prerelease' }
           gh release create $env:TAG --repo $env:REPO --title "Mael $version" --generate-notes @flags @assets
+
+  android:
+    # After the desktop job, which creates the GitHub release this job adds the APK to.
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Install the compile SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Build, sign and attach the APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          # Upload key (docs/android-setup.md, "5. Releasing"). Keep the keystore safe: every update must
+          # be signed with the same key or phones refuse to install it over the old version.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          MAEL_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MAEL_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MAEL_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$MAEL_KEY_ALIAS" ] || [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and GOOGLE_SERVICES_JSON secrets first (docs/android-setup.md)."
+            exit 1
+          fi
+          export MAEL_KEYSTORE="$RUNNER_TEMP/mael-release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$MAEL_KEYSTORE"
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          version="${TAG#v}"
+          ./gradlew --no-daemon assembleRelease -PmaelVersion="$version"
+          apk="$RUNNER_TEMP/mael-$version.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          # Refuse to publish an APK whose signature does not verify; the log shows which key signed it.
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | grep "certificate DN"
+          gh release upload "$TAG" "$apk" --repo "$REPO" --clobber
+          rm -f "$MAEL_KEYSTORE" app/google-services.json
+      # R8's map from obfuscated to real names, to read crash stack traces from this build.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-mapping-${{ github.ref_name }}
+          path: android/app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90

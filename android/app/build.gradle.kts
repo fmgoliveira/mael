@@ -11,6 +11,18 @@ if (file("google-services.json").exists()) {
     apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
+// A release build takes its version from the tag: `-PmaelVersion=0.2.0` (release.yml passes the tag
+// without its `v`; a pre-release label such as `-rc1` is kept in the name and left out of the code).
+// versionCode = major * 10000 + minor * 100 + patch, so 0.2.0 is 200.
+val maelVersion = (findProperty("maelVersion") as String?)?.removePrefix("v") ?: "0.2.0"
+val maelVersionCode = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(maelVersion)?.destructured
+    ?.let { (major, minor, patch) -> major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt() }
+    ?: error("maelVersion must start with MAJOR.MINOR.PATCH, got '$maelVersion'")
+
+// Release signing comes from the environment only (release.yml writes the keystore from repo secrets;
+// docs/android-setup.md, "Releasing"). Without MAEL_KEYSTORE the release build is left unsigned.
+val releaseKeystore = System.getenv("MAEL_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+
 android {
     namespace = "app.mael"
     // Newest stable platform (37.2); Compose 1.13 needs at least 37.1.
@@ -22,13 +34,25 @@ android {
         applicationId = "app.mael"
         minSdk = 26
         targetSdk = 37
-        versionCode = 200
-        versionName = "0.2.0"
+        versionCode = maelVersionCode
+        versionName = maelVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("MAEL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MAEL_KEY_ALIAS")
+                keyPassword = System.getenv("MAEL_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -16,6 +16,11 @@
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Mael">
 
+        <!-- Mael's pushes are data messages drawn by Notifier; should FCM ever draw one itself, it uses Mael's icon. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

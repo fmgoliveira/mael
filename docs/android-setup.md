@@ -60,6 +60,35 @@ Without `google-services.json` the app still builds and runs; push is simply off
 2. Send yourself a mail from someone you have written to before (People). A notification arrives within a few seconds, grouped under the account, with **Done**, **Mark read** and **Reply**.
 3. Tap **Done** with the app closed: the notification disappears and the conversation leaves the inbox on the web. **Reply** sends a short text answer (no quote or signature) and marks the conversation read.
 
+## 5. Releasing
+
+Pushing a `v*` tag (for example `v0.2.0`) runs `.github/workflows/release.yml`. After the Windows app, its `android` job builds the release APK, signs it with your release key and attaches `mael-<version>.apk` to the same GitHub release. The version comes from the tag: `v0.2.0` gives versionName `0.2.0` and versionCode `200` (major × 10000 + minor × 100 + patch). A pre-release tag such as `v0.2.0-rc5` keeps `-rc5` in the name and has the same code as the final release.
+
+### One-time setup
+
+1. Make the release key once, on your PC, and keep it outside the repo (Android Studio's JDK has `keytool`):
+
+   ```powershell
+   & "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "$HOME\mael-release.jks" -alias mael -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+   Back the `.jks` file and its passwords up somewhere safe (a password manager). Every future update must be signed with this same key, or phones refuse to install it over the old version.
+2. In GitHub, **Settings → Secrets and variables → Actions → New repository secret**, add:
+
+   | Secret | Value |
+   |---|---|
+   | `ANDROID_KEYSTORE_BASE64` | The keystore as base64: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\mael-release.jks")) \| Set-Clipboard`, then paste |
+   | `ANDROID_KEYSTORE_PASSWORD` | The keystore password |
+   | `ANDROID_KEY_ALIAS` | `mael` (the `-alias` above) |
+   | `ANDROID_KEY_PASSWORD` | The key password (the same as the keystore password if you pressed Enter when asked) |
+   | `GOOGLE_SERVICES_JSON` | The whole content of `android/app/google-services.json` (Part 4), so the released app has push |
+
+The job stops with an error naming these secrets if any is missing. R8's `mapping.txt` for each release is kept as a workflow artifact (90 days), to read crash stack traces.
+
+### Installing a release on a phone
+
+Download the APK from the release page on the phone and open it (allow installing from your browser when asked). A phone that has the debug build from Android Studio must uninstall it first: the two are signed with different keys, so one cannot update the other.
+
 ## Troubleshooting
 
 | Symptom | Fix |
