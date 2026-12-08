@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarDuration
@@ -198,13 +197,16 @@ fun InboxScreen(
             exit = scaleOut(tween(MaelDuration.durFast)) + fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(MaelSpacing.space5),
         ) {
+            // Web `.compose`: the accent button with the library's rounded-rect shape (radius-md), not a circle.
             Button(
                 onClick = onCompose,
                 variant = ButtonVariant.Primary,
-                shape = CircleShape,
-                height = 56.dp,
-                modifier = Modifier.size(56.dp).semantics { contentDescription = "Compose" },
-            ) { Icon(MaelIcons.Pencil, size = 22.dp) }
+                height = 48.dp,
+                modifier = Modifier.semantics { contentDescription = "Compose" },
+            ) {
+                Icon(MaelIcons.Pencil, size = 18.dp)
+                Text("Compose", style = MaelTheme.type.label, fontWeight = FontWeight.SemiBold)
+            }
         }
         ToastHost(toasts, Modifier.align(Alignment.BottomCenter))
         MailDrawer(
