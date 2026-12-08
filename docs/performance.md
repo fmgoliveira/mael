@@ -34,6 +34,13 @@ Raw lines (2026-12-08, SM-S911U1, debug build `0.3.0-dev`, after changes 1–3):
 
 Before: inbox median 2181 ms (first frame 613 ms), and 2600 ms before the decoded list was shared.
 
+Later the same day, once Android had compiled the installed app in the background (first frame ~300 ms), the inbox took 529 ms (median of 3) and 535 ms (1 run). A scroll run in that state measured 11.3 % janky, p95 48 ms:
+
+```
+{"budget":"android cold start","device":"SM-S911U1","runs":3,"first_frame_median_ms":309,"inbox_median_ms":529,"limit_ms":1000,"pass":true}
+{"budget":"android list scroll","device":"SM-S911U1","frames":847,"janky":96,"janky_pct":11.33,"p50_ms":9,"p90_ms":38,"p95_ms":48,"p99_ms":81,"limit":"p95 under the frame interval (16 ms at 60 Hz)"}
+```
+
 The other rows meet their budgets. The web scroll figure is close to the 34 ms test limit on a loaded machine; it is not a user-visible miss (60 Hz frames are 16.7 ms), but the limit is the one to watch.
 
 ## How to repeat
