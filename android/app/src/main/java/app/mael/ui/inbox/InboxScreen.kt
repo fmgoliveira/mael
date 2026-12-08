@@ -104,7 +104,9 @@ fun InboxScreen(
 ) {
     val vm: InboxViewModel = viewModel { InboxViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val syncing by vm.refreshing.collectAsStateWithLifecycle()
+    // Only a pull the person made shows the pull handle; automatic syncs stay invisible.
+    val refreshing by vm.pulling.collectAsStateWithLifecycle()
     val offline by vm.offline.collectAsStateWithLifecycle()
     // Startup timing (adb `am start -W`, Play vitals): the app is usable once the first rows are drawn,
     // or the inbox is known to be empty. Reported once per activity.
@@ -224,7 +226,7 @@ fun InboxScreen(
             onClose = { drawer = false },
             state = state,
             online = !offline,
-            syncing = refreshing,
+            syncing = syncing,
             onView = vm::setView,
             onCompose = onCompose,
             onSettings = onSettings,

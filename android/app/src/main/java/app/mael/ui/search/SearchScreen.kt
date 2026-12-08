@@ -204,7 +204,7 @@ private fun OperatorChip(token: String, onRemove: () -> Unit) {
     val shape = RoundedCornerShape(MaelRadius.radiusMd)
     Row(
         Modifier
-            .defaultMinSize(minHeight = TouchTarget)
+            .defaultMinSize(minHeight = 28.dp)
             .clip(shape)
             .background(colors.activeFill, shape)
             .clickable(onClickLabel = "Remove", onClick = onRemove)
@@ -262,12 +262,16 @@ private fun Results(
         }
         if (s.answered || s.results.isNotEmpty()) {
             item("foot") {
-                Column(Modifier.fillMaxWidth().padding(MaelSpacing.space3), verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(MaelSpacing.space3),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
+                ) {
                     if (s.more) {
-                        Button("Show more", onClick = vm::more, variant = ButtonVariant.Default, size = ButtonSize.Sm, loading = s.loadingMore)
+                        Button("Show more", onClick = vm::more, variant = ButtonVariant.Ghost, size = ButtonSize.Sm, loading = s.loadingMore)
                     }
-                    Button("Search older mail on the provider", onClick = vm::searchProviders, size = ButtonSize.Sm, loading = s.remoteBusy)
-                    s.remoteNote?.let { Text(it, style = MaelTheme.type.caption, color = colors.inkSubtle) }
+                    Button("Search older mail on the provider", onClick = vm::searchProviders, variant = ButtonVariant.Ghost, size = ButtonSize.Sm, loading = s.remoteBusy)
+                    s.remoteNote?.let { Text(it, style = MaelTheme.type.caption, color = colors.inkSubtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 }
             }
         }

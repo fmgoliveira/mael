@@ -158,8 +158,19 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         tab.value = t
     }
 
+    /** True only while a pull-to-refresh the person started runs; background syncs must not show the pull handle. */
+    val pulling = MutableStateFlow(false)
+
     fun refresh() {
-        viewModelScope.launch { c.engine.syncNow() }
+        if (pulling.value) return
+        pulling.value = true
+        viewModelScope.launch {
+            try {
+                c.engine.syncNow()
+            } finally {
+                pulling.value = false
+            }
+        }
     }
 
     fun toggleSelect(id: String) = selected.update { if (id in it) it - id else it + id }
