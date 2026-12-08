@@ -4,7 +4,6 @@ import app.mael.data.proto.Category
 import app.mael.data.proto.ThreadSummary
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -86,8 +85,8 @@ data class SmartOptions(
  * (the week starts on [weekStart]), else "Before". Mirrors web `dayLabel`.
  */
 fun dayLabel(epochMs: Long, now: Instant, zone: ZoneId, locale: Locale, weekStart: DayOfWeek): String {
-    val today = LocalDate.ofInstant(now, zone)
-    val day = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), zone)
+    val today = now.atZone(zone).toLocalDate()
+    val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
     val diff = ChronoUnit.DAYS.between(day, today)
     if (diff <= 0) return "Today"
     if (diff == 1L) return "Yesterday"
