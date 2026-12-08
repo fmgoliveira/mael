@@ -57,6 +57,8 @@ export type Event =
   | { type: 'ready' }
   | { type: 'change'; empty: boolean }
   | { type: 'state'; active: string[] }
+  /** What follows an `@` being typed (null when no mention is being typed). */
+  | { type: 'mention'; query: string | null }
   /** The signature's text was edited in place for this message: its new HTML (same markup, new text). */
   | { type: 'signature'; id: string | null; html: string };
 
@@ -90,6 +92,8 @@ export interface BridgeApi {
   /** Runs a toolbar command. Returns false when the command or its argument is not accepted. */
   exec(command: string, arg?: string | null): boolean;
   insertImage(src: string, alt: string): boolean;
+  /** Replaces the `@query` being typed with a link to the person. */
+  insertMention(name: string | null, email: string): boolean;
   /** The draft's HTML and text bodies (the web composer's `draftBody`). */
   body(signatureAbove: boolean, signatureDelimiter: boolean): { html: string; text: string };
   /** `draftBody` on explicit parts (no editor state): lets the app check it builds what the web builds. */
@@ -188,6 +192,9 @@ export function createBridge(
     insertImage(src, alt) {
       if (!src.startsWith('data:image/')) return false;
       return chain().setImage({ src, alt }).run();
+    },
+    insertMention(name, email) {
+      return editor.commands.insertMention({ name, email });
     },
     body(signatureAbove, signatureDelimiter) {
       return draftBody({

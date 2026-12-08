@@ -21,8 +21,31 @@
     onfiles?: (files: File[]) => void;
     /** Shown under the text, inside the scrolling area (the signature preview). */
     after?: Snippet;
+    /** People matching what follows an `@` in the body. */
+    mentions?: (query: string) => { name?: string | null; email: string }[];
+    /** A person was mentioned: the composer adds them to To. */
+    onmention?: (person: { name: string | null; email: string }) => void;
   };
-  let { html, onchange, onsend, autofocus = false, onfiles, after }: Props = $props();
+  let {
+    html,
+    onchange,
+    onsend,
+    autofocus = false,
+    onfiles,
+    after,
+    mentions,
+    onmention,
+  }: Props = $props();
+  /** The `@query` being typed and where to draw its list; null when none. */
+  let mention = $state<{ query: string; left: number; bottom: number } | null>(null);
+  let mentionIdx = $state(0);
+  const mentionItems = $derived(mention && mentions ? mentions(mention.query) : []);
+
+  function pickMention(c: { name?: string | null; email: string }) {
+    editor?.commands.insertMention({ name: c.name, email: c.email });
+    onmention?.({ name: c.name ?? null, email: c.email });
+    mention = null;
+  }
   let mount: HTMLDivElement | undefined = $state();
   let picker: HTMLInputElement | undefined = $state();
 
@@ -84,7 +107,12 @@
     const ed = new Editor({
       element: mount!,
       content: html,
-      extensions: editorExtensions(),
+      extensions: editorExtensions({
+        onQuery: (q, at) => {
+          mention = q && at ? { query: q.query, left: at.left, bottom: at.bottom } : null;
+          mentionIdx = 0;
+        },
+      }),
       editorProps: {
         attributes: {
           class: 'prose',
@@ -105,6 +133,24 @@
           return true;
         },
         handleKeyDown(_v, e) {
+          if (mention && mentionItems.length) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              const n = mentionItems.length;
+              mentionIdx = (mentionIdx + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+              return true;
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault();
+              pickMention(mentionItems[mentionIdx] ?? mentionItems[0]!);
+              return true;
+            }
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              mention = null;
+              return true;
+            }
+          }
           if (e.key === 'F10' && e.altKey) {
             e.preventDefault();
             focusTool(0);
@@ -435,6 +481,32 @@
     <div bind:this={mount}></div>
     {@render after?.()}
   </div>
+  {#if mention && mentionItems.length}
+    <ul
+      class="mentions"
+      role="listbox"
+      aria-label="People"
+      style:left="{mention.left}px"
+      style:top="{mention.bottom + 4}px"
+    >
+      {#each mentionItems as c, i (c.email)}
+        <li role="option" aria-selected={i === mentionIdx}>
+          <button
+            type="button"
+            tabindex="-1"
+            class:on={i === mentionIdx}
+            onmousedown={(e) => {
+              e.preventDefault();
+              pickMention(c);
+            }}
+          >
+            <span class="n">{c.name || c.email}</span>
+            {#if c.name}<span class="e">{c.email}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </div>
 
 <style>
@@ -503,6 +575,36 @@
     width: 14px;
     height: 3px;
     border-radius: 2px;
+  }
+  .mentions {
+    position: fixed;
+    z-index: 30;
+    list-style: none;
+    margin: 0;
+    padding: var(--space-1);
+    min-width: 220px;
+    max-width: 320px;
+    background: var(--bg-raised);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop);
+    animation: m-rise var(--dur-fast) var(--ease-out);
+  }
+  .mentions button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    padding: 5px var(--space-2);
+    border-radius: var(--radius-sm);
+    text-align: left;
+    font-size: 13px;
+  }
+  .mentions button.on {
+    background: var(--bg-hover);
+  }
+  .mentions .e {
+    font-size: 12px;
+    color: var(--ink-muted);
   }
   .menu {
     position: absolute;

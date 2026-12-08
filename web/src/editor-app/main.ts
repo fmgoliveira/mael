@@ -93,7 +93,9 @@ toggle.addEventListener('click', () => {
 
 const editor = new Editor({
   element: document.getElementById('editor')!,
-  extensions: editorExtensions(),
+  extensions: editorExtensions({
+    onQuery: (q) => post({ type: 'mention', query: q?.query ?? null }),
+  }),
   editorProps: {
     attributes: {
       class: 'prose',

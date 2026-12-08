@@ -83,6 +83,7 @@ import app.mael.ui.components.TimeSheet
 import app.mael.ui.components.ToastHost
 import app.mael.ui.components.maelShadow
 import app.mael.ui.components.panel
+import app.mael.ui.components.popSurface
 import app.mael.ui.format.formatBytes
 import app.mael.ui.nav.Routes
 import app.mael.ui.theme.MaelRadius
@@ -137,6 +138,25 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor"),
                     )
+                }
+            }
+            val mentions by vm.mentionResults.collectAsStateWithLifecycle()
+            if (mentions.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3).popSurface(colors).padding(MaelSpacing.space1).semantics { contentDescription = "People to mention" },
+                ) {
+                    mentions.forEach { c ->
+                        MenuItem(
+                            text = c.name ?: c.email,
+                            onClick = { vm.pickMention(c) },
+                            icon = MaelIcons.User,
+                            trailing = if (c.name != null) {
+                                { Text(c.email, style = MaelTheme.type.caption, color = colors.inkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
             state.problem?.let {
@@ -245,19 +265,19 @@ private fun Fields(state: ComposerState, vm: ComposerViewModel) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
         }
         FieldRow("To") {
-            InlineField("To", vm.to, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.to, it) })
+            RecipientField("To", vm.to, Modifier.weight(1f), onFocus = { focus(vm.to, it) })
             if (!state.showCc) Button("Cc", onClick = vm::toggleCc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
             if (!state.showBcc) Button("Bcc", onClick = vm::toggleBcc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
         }
         Suggestions(vm.to, contacts, focused == vm.to)
         if (state.showCc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Cc") { InlineField("Cc", vm.cc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.cc, it) }) }
+            FieldRow("Cc") { RecipientField("Cc", vm.cc, Modifier.weight(1f), onFocus = { focus(vm.cc, it) }) }
             Suggestions(vm.cc, contacts, focused == vm.cc)
         }
         if (state.showBcc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Bcc") { InlineField("Bcc", vm.bcc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.bcc, it) }) }
+            FieldRow("Bcc") { RecipientField("Bcc", vm.bcc, Modifier.weight(1f), onFocus = { focus(vm.bcc, it) }) }
             Suggestions(vm.bcc, contacts, focused == vm.bcc)
         }
         Hairline(Modifier.fillMaxWidth().height(1.dp))

@@ -35,6 +35,9 @@ sealed interface EditorEvent {
     data class Change(val empty: Boolean) : EditorEvent
     data class State(val active: Set<String>) : EditorEvent
 
+    /** What follows an `@` being typed in the body; null when no mention is being typed. */
+    data class Mention(val query: String?) : EditorEvent
+
     /**
      * The signature's text was edited in place for this message (its markup is unchanged): [id] is still
      * the chosen signature, [html] what it says now.
@@ -49,6 +52,7 @@ sealed interface EditorEvent {
                 "ready" -> Ready
                 "change" -> Change(o["empty"]?.jsonPrimitive?.booleanOrNull ?: false)
                 "state" -> State(o["active"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: emptySet())
+                "mention" -> Mention(o["query"]?.jsonPrimitive?.contentOrNull)
                 "signature" -> o["html"]?.jsonPrimitive?.contentOrNull?.let { Signature(o["id"]?.jsonPrimitive?.contentOrNull, it) }
                 else -> null
             }
@@ -98,6 +102,11 @@ class EditorBridge {
     /** The person edited the body. */
     val changes: SharedFlow<EditorEvent.Change> = _changes
 
+    private val _mention = MutableStateFlow<String?>(null)
+
+    /** The `@query` being typed in the body, or null. */
+    val mention: StateFlow<String?> = _mention
+
     private val _signatures = MutableSharedFlow<EditorEvent.Signature>(extraBufferCapacity = 4)
 
     /** The person edited the signature's text in place (Edit): what this message's signature says now. */
@@ -144,6 +153,7 @@ class EditorBridge {
             is EditorEvent.Change -> _changes.tryEmit(e)
             is EditorEvent.State -> _active.value = e.active
             is EditorEvent.Signature -> _signatures.tryEmit(e)
+            is EditorEvent.Mention -> _mention.value = e.query
             null -> Unit
         }
     }
@@ -179,6 +189,10 @@ class EditorBridge {
     /** Runs a toolbar command; false when the page refused it (e.g. a link that is not http, https or mailto). */
     suspend fun exec(command: EditorCommand, arg: String? = null): Boolean =
         (call("exec", JsonPrimitive(command.wire), JsonPrimitive(arg)) as? JsonPrimitive)?.booleanOrNull == true
+
+    /** Replaces the `@query` being typed with a link to the person. */
+    suspend fun insertMention(name: String?, email: String): Boolean =
+        (call("insertMention", JsonPrimitive(name), JsonPrimitive(email)) as? JsonPrimitive)?.booleanOrNull == true
 
     suspend fun insertImage(dataUrl: String, alt: String): Boolean =
         (call("insertImage", JsonPrimitive(dataUrl), JsonPrimitive(alt)) as? JsonPrimitive)?.booleanOrNull == true

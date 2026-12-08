@@ -91,6 +91,23 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** People matching the `@query` being typed in the body (empty when none is being typed). */
+    val mentionResults: StateFlow<List<Contact>> = combine(bridge.mention, contacts) { q, all ->
+        if (q.isNullOrEmpty()) emptyList() else suggest(all, q, emptySet(), 5)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Writes the mention into the body and adds the person to To (unless they are already a recipient). */
+    fun pickMention(person: Contact) {
+        viewModelScope.launch {
+            if (!bridge.insertMention(person.name, person.email)) return@launch
+            val have = (parseAddresses(to.text.toString()).first + parseAddresses(cc.text.toString()).first + parseAddresses(bcc.text.toString()).first)
+                .map { it.email.lowercase() }
+            if (person.email.lowercase() in have) return@launch
+            val (done, typed) = splitRecipients(to.text.toString())
+            to.setTextAndPlaceCursorAtEnd(joinRecipients(done + formatAddresses(listOf(person.address)), typed))
+        }
+    }
+
     private val _state = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = _state
 
