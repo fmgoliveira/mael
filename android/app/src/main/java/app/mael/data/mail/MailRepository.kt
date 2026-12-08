@@ -11,6 +11,7 @@ import app.mael.data.proto.RsvpRequest
 import app.mael.data.proto.RsvpResponse
 import app.mael.data.proto.Setting
 import app.mael.data.proto.Signature
+import app.mael.data.proto.threadIds
 import app.mael.data.proto.ThreadDetail
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.settings.SyncedSettings
