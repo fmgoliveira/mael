@@ -1,6 +1,6 @@
 /**
  * Line icons on a 24px grid, 1.6px stroke, round caps (see docs/DESIGN_SYSTEM.md › Iconography).
- * Hand-drawn in the same style as Lucide; the markup is static and trusted.
+ * Drawn in the style of, and in part copied from, Lucide (ISC, see THIRD_PARTY_NOTICES.md); the markup is static and trusted.
  */
 const p = (...d: string[]) => d.map((x) => `<path d="${x}"/>`).join('');
 
