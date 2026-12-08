@@ -1,3 +1,4 @@
+import { STYLED_SIGNATURE } from '../src/lib/library/signatureEdit.fixture';
 import { expect, test } from '@playwright/test';
 import { MockServer, installMock, seedSession } from './mock';
 
@@ -126,12 +127,67 @@ test('the chosen signature shows under the body', async ({ page, context }) => {
     .click();
   const sig = win.frameLocator('iframe[title="Signature"]');
   await expect(sig.getByText('Francisco')).toBeVisible();
-  // Clicking it moves it into the text, where it can be edited for this message.
+  // Edit makes its text editable where it is, for this message; it stays the chosen signature.
   const body = win.getByRole('textbox', { name: 'Message body' });
   await win.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(win.locator('iframe[title="Signature"]')).toHaveCount(0);
-  await expect(body).toContainText('Francisco');
-  await body.pressSequentially(' (on holiday)');
-  await expect(body).toContainText('Mael (on holiday)');
-  await expect(win.getByRole('button', { name: 'Signature' })).toHaveText(/No signature/);
+  await expect(win.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+  await page.keyboard.type(' (on holiday)');
+  await expect(sig.locator('body')).toContainText('Mael (on holiday)');
+  await expect(body).not.toContainText('Francisco');
+  await expect(win.getByRole('button', { name: 'Signature' })).toHaveText(/Personal/);
+});
+
+test('editing a signature in place changes its text and keeps its tables, fonts and links', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 4 });
+  server.signatures = [{ id: 's1', name: 'Work', html: STYLED_SIGNATURE }];
+  await installMock(context, server);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  await win.getByRole('button', { name: 'Signature' }).click();
+  await page
+    .getByRole('listbox', { name: 'Signature' })
+    .getByRole('option', { name: 'Work' })
+    .click();
+  // A draft is kept once it has something of its own.
+  await win.getByRole('textbox', { name: 'Message body' }).pressSequentially('Thanks');
+  const sig = win.frameLocator('iframe[title="Signature"]');
+  await expect(sig.getByText('Lead Engineer')).toBeVisible();
+  const before = await sig.locator('body').innerHTML();
+
+  await win.getByRole('button', { name: 'Edit', exact: true }).click();
+  // Select the word "Engineer" in its <font> and type over it; then try to make it bold.
+  await sig.locator('font').evaluate((el) => {
+    const text = el.firstChild as Text;
+    const start = text.data.indexOf('Engineer');
+    const r = el.ownerDocument.createRange();
+    r.setStart(text, start);
+    r.setEnd(text, start + 'Engineer'.length);
+    const s = el.ownerDocument.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  });
+  await page.keyboard.type('Architect');
+  await page.keyboard.press('ControlOrMeta+b');
+  await page.keyboard.type('s');
+
+  await expect(sig.locator('body')).toContainText('Lead Architects');
+  expect(await sig.locator('body').innerHTML()).toBe(
+    before.replace('Lead Engineer', 'Lead Architects'),
+  );
+  // The draft saved for this message carries the edited signature in its own block.
+  await expect
+    .poll(() => [...server.drafts.values()].at(-1)?.body_html ?? '', { timeout: 10_000 })
+    .toContain('Lead Architects');
+  const saved = [...server.drafts.values()].at(-1)!.body_html;
+  expect(saved).toContain('data-mael-signature="s1"');
+  expect(saved).toContain('<font face="Courier New" color="#7f8c8d">Lead Architects</font>');
+  expect(saved).toContain('border-left:2px solid #c0392b');
 });

@@ -133,13 +133,18 @@ class EditorBridgeTest {
     }
 
     @Test
-    fun theSignatureMovingIntoTheTextIsReported() = runTest {
-        assertEquals(EditorEvent.Signature(null), EditorEvent.parse("""{"type":"signature","id":null}"""))
+    fun anInPlaceSignatureEditIsReported() = runTest {
+        assertEquals(
+            EditorEvent.Signature("s1", "<b>Ada</b> · Looms"),
+            EditorEvent.parse("""{"type":"signature","id":"s1","html":"<b>Ada</b> · Looms"}"""),
+        )
+        // An edit always says what the signature is now.
+        assertNull(EditorEvent.parse("""{"type":"signature","id":"s1"}"""))
         val bridge = EditorBridge()
-        val moved = async { bridge.signatureMoved.first() }
+        val edited = async { bridge.signatureEdits.first() }
         yield()
-        bridge.onMessage("""{"type":"signature","id":null}""")
-        assertNull(moved.await().id)
+        bridge.onMessage("""{"type":"signature","id":"s1","html":"<i>Ada</i>"}""")
+        assertEquals(EditorEvent.Signature("s1", "<i>Ada</i>"), edited.await())
     }
 
     @Test

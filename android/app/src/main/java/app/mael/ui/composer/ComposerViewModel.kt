@@ -130,13 +130,11 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             ).collect { changed() }
         }
         viewModelScope.launch { bridge.readies.collect { if (built) seed() } }
-        // Edit moved the signature into the text: it is part of what was typed now, and none is chosen.
+        // The signature's text was edited in place: it stays the chosen one, with its new text for this message.
         viewModelScope.launch {
-            bridge.signatureMoved.collect { e ->
-                signatureId = e.id
-                signatureHtml = ""
-                _state.update { it.copy(signatureId = e.id) }
-                editorHtml = bridge.getHtml()
+            bridge.signatureEdits.collect { e ->
+                if (e.id != signatureId || e.html == signatureHtml) return@collect
+                signatureHtml = e.html
                 changed()
             }
         }

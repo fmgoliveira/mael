@@ -35,8 +35,11 @@ sealed interface EditorEvent {
     data class Change(val empty: Boolean) : EditorEvent
     data class State(val active: Set<String>) : EditorEvent
 
-    /** The signature left the preview (Edit moved it into the text); [id] is the message's signature now. */
-    data class Signature(val id: String?) : EditorEvent
+    /**
+     * The signature's text was edited in place for this message (its markup is unchanged): [id] is still
+     * the chosen signature, [html] what it says now.
+     */
+    data class Signature(val id: String?, val html: String) : EditorEvent
 
     companion object {
         /** Parses one message of the page; anything unexpected is ignored (null). */
@@ -46,7 +49,7 @@ sealed interface EditorEvent {
                 "ready" -> Ready
                 "change" -> Change(o["empty"]?.jsonPrimitive?.booleanOrNull ?: false)
                 "state" -> State(o["active"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: emptySet())
-                "signature" -> Signature(o["id"]?.jsonPrimitive?.contentOrNull)
+                "signature" -> o["html"]?.jsonPrimitive?.contentOrNull?.let { Signature(o["id"]?.jsonPrimitive?.contentOrNull, it) }
                 else -> null
             }
         }.getOrNull()
@@ -97,8 +100,8 @@ class EditorBridge {
 
     private val _signatures = MutableSharedFlow<EditorEvent.Signature>(extraBufferCapacity = 4)
 
-    /** The person moved the signature into the text (Edit): the message has no separate signature any more. */
-    val signatureMoved: SharedFlow<EditorEvent.Signature> = _signatures
+    /** The person edited the signature's text in place (Edit): what this message's signature says now. */
+    val signatureEdits: SharedFlow<EditorEvent.Signature> = _signatures
 
     /**
      * Pictures the page may load from the web: those of the person's own signature and draft text (never of

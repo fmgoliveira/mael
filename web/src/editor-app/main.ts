@@ -7,6 +7,7 @@ import { editorExtensions } from '../lib/editor/extensions';
 import { LIGHT } from '../lib/mail/lightTokens';
 import { readerTheme } from '../lib/mail/render';
 import { createBridge, type BridgeApi, type Event } from '../lib/editor/bridge';
+import { editSignatureText } from '../lib/library/signatureEdit';
 import './editor.css';
 
 declare global {
@@ -20,7 +21,11 @@ declare global {
 const post = (e: Event) => window.MaelBridge?.post(JSON.stringify(e));
 
 /** Untrusted HTML (quoted mail) and the signature are shown in script-free frames, never in this page. */
-function frame(host: HTMLElement, look: () => string): (html: string) => void {
+function frame(
+  host: HTMLElement,
+  look: () => string,
+  loaded: (f: HTMLIFrameElement) => void = () => {},
+): (html: string) => void {
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-same-origin');
   f.setAttribute('referrerpolicy', 'no-referrer');
@@ -41,6 +46,7 @@ function frame(host: HTMLElement, look: () => string): (html: string) => void {
       watch = new ResizeObserver(fit);
       watch.observe(root);
     }
+    loaded(f);
   });
   window.addEventListener('resize', fit);
   return (html) => {
@@ -65,7 +71,17 @@ const sigHost = document.getElementById('signature')!;
 const sigFrame = document.getElementById('signature-frame')!;
 const quoteHost = document.getElementById('quote')!;
 const toggle = document.getElementById('quote-toggle')!;
-const showSignature = frame(sigFrame, signatureLook);
+const sigEdit = document.getElementById('signature-edit')!;
+const sigLabel = sigHost.querySelector('.sig-label')!;
+/** Editing the signature's text in place: its markup stays (see `signatureEdit`). */
+let editing = false;
+let stopEditing: (() => void) | null = null;
+let sigDoc: Document | null = null;
+const showSignature = frame(sigFrame, signatureLook, (f) => {
+  sigDoc = f.contentDocument;
+  // A new theme draws the signature again: keep editing where it was.
+  if (editing) attachEditing(false);
+});
 const showQuote = frame(quoteHost, quoteLook);
 let signature = '';
 quoteHost.classList.add('folded');
@@ -92,6 +108,8 @@ const bridge = createBridge(
   editor,
   {
     signature(html) {
+      // A new signature was picked or the draft reloaded: what was being edited is gone.
+      setEditing(false);
       signature = html;
       sigHost.hidden = !html.trim();
       showSignature(html);
@@ -104,12 +122,43 @@ const bridge = createBridge(
   post,
 );
 
-// Edit (or a tap anywhere on the signature) moves it into the text, as on the web.
-for (const el of [
-  document.getElementById('signature-edit')!,
-  document.getElementById('signature-hit')!,
-])
-  el.addEventListener('click', () => bridge.editSignature());
+function attachEditing(focus: boolean) {
+  stopEditing?.();
+  stopEditing = null;
+  const doc = sigDoc;
+  if (!doc?.body) return;
+  stopEditing = editSignatureText(doc, (html) => {
+    signature = html;
+    bridge.signatureEdited(html);
+  });
+  if (focus) {
+    doc.body.focus();
+    const end = doc.createRange();
+    end.selectNodeContents(doc.body);
+    end.collapse(false);
+    doc.getSelection()?.removeAllRanges();
+    doc.getSelection()?.addRange(end);
+  }
+}
+
+function setEditing(on: boolean) {
+  if (on === editing) return;
+  editing = on;
+  sigHost.classList.toggle('editing', on);
+  sigEdit.textContent = on ? 'Done' : 'Edit';
+  sigEdit.title = on ? 'Stop editing the signature' : 'Edit the text for this message';
+  sigEdit.setAttribute('aria-pressed', String(on));
+  sigLabel.textContent = on ? 'Editing signature for this message' : 'Signature';
+  if (on) attachEditing(true);
+  else {
+    stopEditing?.();
+    stopEditing = null;
+  }
+}
+
+// Edit (or a tap anywhere on the signature) makes its text editable in place, as on the web.
+sigEdit.addEventListener('click', () => setEditing(!editing));
+document.getElementById('signature-hit')!.addEventListener('click', () => setEditing(true));
 
 window.mael = {
   ...bridge,

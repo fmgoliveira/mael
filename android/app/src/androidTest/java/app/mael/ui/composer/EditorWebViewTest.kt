@@ -128,13 +128,24 @@ class EditorWebViewTest {
     }
 
     @Test
-    fun signatureHasNoBackgroundShowsItsPictureAndMovesIntoTheText() = onPage {
+    fun signatureHasNoBackgroundShowsItsPictureAndEditsOnlyItsTextInPlace() = onPage {
         bridge.setTheme(true)
         bridge.setHtml("<p>Thanks!</p>")
-        bridge.insertSignature("s1", "<p>Ada Lovelace</p><img src=\"https://cdn.example.test/logo.png\" alt=\"logo\">")
+        // A signature as email builders make them: a table, inline styles, <font>, a link and a picture
+        // (the same shape as the web fixture STYLED_SIGNATURE).
+        val signature =
+            "<table cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;font-family:Georgia,serif\"><tbody><tr>" +
+                "<td style=\"padding:0 12px 0 0;vertical-align:top\"><img src=\"https://cdn.example.test/logo.png\" alt=\"logo\"></td>" +
+                "<td style=\"border-left:2px solid #c0392b;padding:0 0 0 12px\">" +
+                "<p style=\"margin:0;font-size:16px;font-weight:bold;color:#2c3e50\">Ada Lovelace</p>" +
+                "<p style=\"margin:0;font-size:12px\"><font face=\"Courier New\" color=\"#7f8c8d\">Lead Engineer</font> · <i>Analytical Engines</i></p>" +
+                "<p style=\"margin:0;font-size:12px\"><a href=\"https://example.com/\" style=\"color:#c0392b;text-decoration:none\">example.com</a></p>" +
+                "</td></tr></tbody></table>"
+        bridge.insertSignature("s1", signature)
         bridge.setQuote("<p>Earlier</p><img src=\"https://tracker.example.test/pixel.png\">")
+        val frameDoc = "document.querySelector('#signature-frame iframe')?.contentDocument"
         val probe = """(() => {
-            const d = document.querySelector('#signature-frame iframe')?.contentDocument;
+            const d = $frameDoc;
             const img = d?.querySelector('img');
             const f = document.querySelector('#signature-frame iframe');
             // The frame and its page must agree on the colour scheme, or the browser paints the frame opaque.
@@ -153,19 +164,50 @@ class EditorWebViewTest {
         assertEquals("false", hidden)
         assertEquals("the frame takes the app's (dark) scheme, so nothing is painted behind the signature", "dark/dark", schemes)
         assertEquals("only the signature's own picture is fetched, never quoted mail's", listOf("https://cdn.example.test/logo.png"), fetched.distinct())
+        val before = MaelJson.decodeFromString<String>(js("$frameDoc.body.innerHTML"))
 
-        // Edit moves it into the text: the message has no separate signature any more.
-        val moved = kotlinx.coroutines.CompletableDeferred<EditorEvent.Signature>()
-        val watch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { moved.complete(bridge.signatureMoved.first()) }
-        kotlinx.coroutines.delay(100)
+        // Edit makes the text editable where it is; it stays the chosen signature.
         js("document.getElementById('signature-edit').click()")
-        assertEquals(null, moved.await().id)
+        assertEquals("\"true\"", js("$frameDoc.body.contentEditable"))
+        assertEquals("\"Done\"", js("document.getElementById('signature-edit').textContent.trim()"))
+        assertEquals("false", js("document.getElementById('signature').hidden"))
+
+        // Replace one word, as the keyboard does (an insertText edit inside the frame).
+        val edited = kotlinx.coroutines.CompletableDeferred<EditorEvent.Signature>()
+        val watch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { edited.complete(bridge.signatureEdits.first()) }
+        kotlinx.coroutines.delay(100)
+        js(
+            """(() => {
+                const d = $frameDoc;
+                const t = d.querySelector('font').firstChild;
+                const r = d.createRange();
+                r.setStart(t, t.data.indexOf('Engineer'));
+                r.setEnd(t, t.data.indexOf('Engineer') + 8);
+                d.getSelection().removeAllRanges();
+                d.getSelection().addRange(r);
+                return d.execCommand('insertText', false, 'Architect');
+            })()""",
+        )
+        val e = edited.await()
         watch.cancel()
-        val html = bridge.getHtml()
-        assertTrue(html, html.contains("Thanks!") && html.contains("Ada Lovelace") && html.contains("https://cdn.example.test/logo.png"))
-        assertEquals("true", js("document.getElementById('signature').hidden").trim('"'))
+        assertEquals("s1", e.id)
+        assertEquals("only the word changed; tables, fonts, colours, the link and the picture are as they were", before.replace("Lead Engineer", "Lead Architect"), e.html)
+
+        // The typed body is untouched; the signature keeps its own block, with the new text.
+        assertEquals("<p>Thanks!</p>", bridge.getHtml())
         val body = bridge.body(signatureAbove = true, signatureDelimiter = false)
-        assertFalse(body.html, body.html.contains("data-mael-signature"))
-        assertTrue(body.html, body.html.contains("Ada Lovelace"))
+        assertTrue(body.html, body.html.contains("data-mael-signature=\"s1\""))
+        assertTrue(body.html, body.html.contains("<font face=\"Courier New\" color=\"#7f8c8d\">Lead Architect</font>"))
+        assertFalse(body.html, body.html.contains("Engineer"))
+
+        // A theme change draws the signature again: what was typed stays, and it is still being edited.
+        bridge.setTheme(false)
+        var again = ""
+        repeat(40) {
+            again = js("(() => { const d = $frameDoc; return d?.body ? d.body.contentEditable + '|' + d.body.textContent : '' })()").trim('"')
+            if (again.startsWith("true|")) return@repeat
+            kotlinx.coroutines.delay(100)
+        }
+        assertTrue(again, again.startsWith("true|") && again.contains("Lead Architect"))
     }
 }

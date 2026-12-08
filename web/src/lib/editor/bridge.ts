@@ -57,8 +57,8 @@ export type Event =
   | { type: 'ready' }
   | { type: 'change'; empty: boolean }
   | { type: 'state'; active: string[] }
-  /** The signature left the preview (moved into the text by Edit): the message now has none of its own. */
-  | { type: 'signature'; id: string | null };
+  /** The signature's text was edited in place for this message: its new HTML (same markup, new text). */
+  | { type: 'signature'; id: string | null; html: string };
 
 /** Where the signature and quote previews are drawn (sandboxed frames, outside the editable area). */
 export interface Previews {
@@ -73,10 +73,10 @@ export interface BridgeApi {
   /** The signature kept with the draft (outside the editor, like on the web). */
   insertSignature(id: string | null, html: string): void;
   /**
-   * Moves the signature into the text so it can be edited for this message (web `editSignatureInline`);
-   * the saved signature is untouched. False when there is none.
+   * The signature's text was edited in place (web `editSignatureText`): it stays the chosen signature with
+   * this HTML for this message; the saved signature is untouched. The preview already shows it.
    */
-  editSignature(): boolean;
+  signatureEdited(html: string): void;
   setQuote(html: string | null): void;
   /** Builds the quoted history of a reply or forward (the web composer's `quoteHtml`). */
   quote(
@@ -125,16 +125,10 @@ export function createBridge(
       signatureHtml = html;
       previews.signature(html);
     },
-    editSignature() {
-      if (!signatureHtml.trim()) return false;
-      const own = editor.isEmpty ? '<p></p>' : editor.getHTML();
-      editor.commands.setContent(own + signatureHtml, { emitUpdate: true });
-      signatureId = null;
-      signatureHtml = '';
-      previews.signature('');
-      post({ type: 'signature', id: null });
-      editor.commands.focus('end');
-      return true;
+    signatureEdited(html) {
+      if (html === signatureHtml) return;
+      signatureHtml = html;
+      post({ type: 'signature', id: signatureId, html });
     },
     setQuote(html) {
       quote = html;

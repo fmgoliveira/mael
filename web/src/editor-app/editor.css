@@ -114,6 +114,14 @@ iframe {
   border-radius: 0;
   color-scheme: inherit;
 }
+#signature.editing #signature-frame iframe {
+  pointer-events: auto;
+  outline: 1px dashed var(--line);
+  outline-offset: 2px;
+}
+#signature.editing #signature-hit {
+  display: none;
+}
 #signature-hit {
   position: absolute;
   left: 0;

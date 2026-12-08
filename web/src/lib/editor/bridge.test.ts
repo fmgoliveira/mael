@@ -156,16 +156,27 @@ describe('editor bridge', () => {
     });
   });
 
-  it('moves the signature into the text to edit it for this message (web editSignatureInline)', () => {
+  it('keeps an in-place signature edit as the signature, block and id included', () => {
     const { bridge, events, previews } = setup();
     bridge.setHtml('<p>Hi</p>');
     bridge.insertSignature('s1', '<p><b>Ada</b> · Engines</p>');
-    expect(bridge.editSignature()).toBe(true);
-    expect(bridge.getHtml()).toBe('<p>Hi</p><p><strong>Ada</strong> · Engines</p>');
-    expect(previews.signature.at(-1)).toBe('');
-    expect(events).toContainEqual({ type: 'signature', id: null });
-    // The body is sent as typed: no signature block of its own any more.
-    expect(bridge.body(true, false).html).not.toContain('data-mael-signature');
-    expect(bridge.editSignature()).toBe(false);
+    bridge.signatureEdited('<p><b>Ada</b> · Looms</p>');
+    expect(events).toContainEqual({
+      type: 'signature',
+      id: 's1',
+      html: '<p><b>Ada</b> · Looms</p>',
+    });
+    // The preview already shows what was typed: it is not drawn again (that would lose the caret).
+    expect(previews.signature).toEqual(['<p><b>Ada</b> · Engines</p>']);
+    // The text typed in the body is untouched, and the signature keeps its own block and id.
+    expect(bridge.getHtml()).toBe('<p>Hi</p>');
+    const html = bridge.body(true, false).html;
+    expect(html).toContain('data-mael-signature="s1"');
+    expect(html).toContain('<b>Ada</b> · Looms');
+    expect(html).not.toContain('Engines');
+    // The same HTML again is no change.
+    const count = events.length;
+    bridge.signatureEdited('<p><b>Ada</b> · Looms</p>');
+    expect(events.length).toBe(count);
   });
 });

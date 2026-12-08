@@ -202,7 +202,7 @@
           {#snippet after()}
             {#if w.signatureHtml.trim()}<SignaturePreview
                 html={w.signatureHtml}
-                onedit={() => composer.editSignatureInline(w.id)}
+                onchange={(h) => composer.editSignatureText(w.id, h)}
               />{/if}
           {/snippet}
         </EditorPane>
