@@ -2,6 +2,7 @@ package app.mael.ui.composer
 
 import app.mael.data.net.MaelJson
 import app.mael.data.proto.Message
+import app.mael.data.reader.httpsImageSources
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,9 @@ sealed interface EditorEvent {
     data class Change(val empty: Boolean) : EditorEvent
     data class State(val active: Set<String>) : EditorEvent
 
+    /** The signature left the preview (Edit moved it into the text); [id] is the message's signature now. */
+    data class Signature(val id: String?) : EditorEvent
+
     companion object {
         /** Parses one message of the page; anything unexpected is ignored (null). */
         fun parse(json: String): EditorEvent? = runCatching {
@@ -42,6 +46,7 @@ sealed interface EditorEvent {
                 "ready" -> Ready
                 "change" -> Change(o["empty"]?.jsonPrimitive?.booleanOrNull ?: false)
                 "state" -> State(o["active"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: emptySet())
+                "signature" -> Signature(o["id"]?.jsonPrimitive?.contentOrNull)
                 else -> null
             }
         }.getOrNull()
@@ -90,6 +95,23 @@ class EditorBridge {
     /** The person edited the body. */
     val changes: SharedFlow<EditorEvent.Change> = _changes
 
+    private val _signatures = MutableSharedFlow<EditorEvent.Signature>(extraBufferCapacity = 4)
+
+    /** The person moved the signature into the text (Edit): the message has no separate signature any more. */
+    val signatureMoved: SharedFlow<EditorEvent.Signature> = _signatures
+
+    /**
+     * Pictures the page may load from the web: those of the person's own signature and draft text (never of
+     * quoted mail, which stays blocked like any mail). Read by the editor's WebViewClient on its own thread.
+     */
+    @Volatile var ownImages: Set<String> = emptySet()
+        private set
+
+    private fun allowImagesOf(html: String) {
+        val found = imageSources(html)
+        if (found.isNotEmpty()) ownImages = ownImages + found
+    }
+
     /** The page (re)loaded and is empty: the owner seeds it again (a new WebView after rotation). */
     val readies: SharedFlow<Unit> = _readies
 
@@ -118,6 +140,7 @@ class EditorBridge {
             }
             is EditorEvent.Change -> _changes.tryEmit(e)
             is EditorEvent.State -> _active.value = e.active
+            is EditorEvent.Signature -> _signatures.tryEmit(e)
             null -> Unit
         }
     }
@@ -132,11 +155,17 @@ class EditorBridge {
         return done.await()
     }
 
-    suspend fun setHtml(html: String) { call("setHtml", JsonPrimitive(html)) }
+    suspend fun setHtml(html: String) {
+        allowImagesOf(html)
+        call("setHtml", JsonPrimitive(html))
+    }
 
     suspend fun getHtml(): String = (call("getHtml") as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-    suspend fun insertSignature(id: String?, html: String) { call("insertSignature", JsonPrimitive(id), JsonPrimitive(html)) }
+    suspend fun insertSignature(id: String?, html: String) {
+        allowImagesOf(html)
+        call("insertSignature", JsonPrimitive(id), JsonPrimitive(html))
+    }
 
     suspend fun setQuote(html: String?) { call("setQuote", JsonPrimitive(html)) }
 
@@ -172,6 +201,9 @@ class EditorBridge {
     }
 
     companion object {
+        /** The https picture addresses in [html], for [ownImages]. */
+        fun imageSources(html: String): Set<String> = httpsImageSources(html)
+
         /** `window.mael.fn(a,b)` with every argument as a JSON literal (safe for any string). */
         fun script(fn: String, vararg args: JsonElement): String {
             require(fn.all { it.isLetter() }) { "not a bridge function: $fn" }

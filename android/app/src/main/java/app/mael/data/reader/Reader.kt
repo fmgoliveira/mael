@@ -94,6 +94,26 @@ fun readerDocument(
     return ReaderDocument(wrap(cleaned, origin, allowImages, colors, native, bare, extra), blocked, native, inverted)
 }
 
+/**
+ * A signature of the person's own, for previews (settings): no card or fill of its own unless its HTML sets
+ * one, the app's text colours, and its own https pictures may load (web `SignaturePreview`). Active content
+ * is still removed, and the page still runs no script.
+ */
+fun signatureDocument(html: String, origin: HttpUrl, app: ReaderColors): ReaderDocument {
+    val cleaned = html.replace(DANGEROUS, "").replace(EVENT_ATTR, "")
+    return ReaderDocument(wrap(cleaned, origin, allowImages = false, t = app, native = true, bare = true, ownImages = true), 0, native = true)
+}
+
+private val OWN_IMG = Regex("""<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
+
+/** The https picture addresses in [html] (entities decoded as a page reads them): the person's own pictures. */
+fun httpsImageSources(html: String): Set<String> =
+    OWN_IMG.findAll(html).mapNotNull { m ->
+        m.groupValues[1].ifEmpty { m.groupValues[2] }
+            .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").trim()
+            .takeIf { it.startsWith("https://", ignoreCase = true) }
+    }.toSet()
+
 /** How a body can look in a dark app: in the app's colours (no choice to make), its own dark theme, or styled mail. */
 enum class DarkLook { Plain, OwnDark, Styled }
 
@@ -143,11 +163,12 @@ internal fun prepareHtml(html: String, allowImages: Boolean): Pair<String, Int> 
 }
 
 /** The Content-Security-Policy of the reader document. */
-fun readerCsp(origin: HttpUrl, allowImages: Boolean): String {
+fun readerCsp(origin: HttpUrl, allowImages: Boolean, ownImages: Boolean = false): String {
     val root = origin.newBuilder().encodedPath("/").build().toString().trimEnd('/')
     val img = buildString {
         append("data: $root/api/v1/messages/")
         if (allowImages) append(" $root/api/v1/img")
+        if (ownImages) append(" https:")
     }
     return "default-src 'none'; img-src $img; style-src 'unsafe-inline'; font-src data:"
 }
@@ -161,9 +182,10 @@ private fun wrap(
     native: Boolean,
     bare: Boolean,
     extraCss: String = "",
+    ownImages: Boolean = false,
 ): String = buildString {
     append("<!doctype html><html><head><meta charset=\"utf-8\">")
-    append("<meta http-equiv=\"Content-Security-Policy\" content=\"${escapeHtml(readerCsp(origin, allowImages))}\">")
+    append("<meta http-equiv=\"Content-Security-Policy\" content=\"${escapeHtml(readerCsp(origin, allowImages, ownImages))}\">")
     append("<meta name=\"referrer\" content=\"no-referrer\">")
     append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
     append("<title>Message</title><style>")
@@ -203,12 +225,14 @@ enum class ReaderRequest {
 }
 
 /** Decides every request of one reader page. [server] is the signed-in server's base URL. */
-class ReaderPolicy(private val server: HttpUrl, private val allowImages: Boolean) {
+/** [own]: exact https picture addresses of the person's own markup (a signature preview), fetched like proxied ones. */
+class ReaderPolicy(private val server: HttpUrl, private val allowImages: Boolean, private val own: Set<String> = emptySet()) {
     private val proxy = server.api("img")
     private val messages = server.api("messages/")
 
     fun decide(url: String): ReaderRequest {
         val u = url.toHttpUrlOrNull() ?: return ReaderRequest.Blocked
+        if (url in own && u.scheme == "https" && u.username.isEmpty() && u.password.isEmpty()) return ReaderRequest.ProxyImage
         if (u.scheme != server.scheme || u.host != server.host || u.port != server.port) return ReaderRequest.Blocked
         if (u.username.isNotEmpty() || u.password.isNotEmpty()) return ReaderRequest.Blocked
         val path = u.encodedPath

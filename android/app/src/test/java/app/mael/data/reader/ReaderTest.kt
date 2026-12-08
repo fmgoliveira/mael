@@ -190,4 +190,29 @@ class ReaderTest {
         assertEquals("#000000", invertHex("#ffffff"))
         assertEquals("#000000", invertHex("nope"))
     }
+
+    @Test
+    fun aSignatureHasNoCardTakesTheAppColoursAndShowsItsOwnPictures() {
+        val dark = ReaderColors("#191919", "#1e1e1e", "#232b47", "#9baeff", "#ededeb", "#a5a4a0", "#3b3b3b", true)
+        val sig = """<table><tr><td><b>Ada</b></td><td><img src="https://cdn.example.test/logo.png?a=1&amp;b=2"></td></tr></table><script>x()</script>"""
+        val doc = signatureDocument(sig, server, dark)
+        assertTrue(doc.html, doc.html.contains("background: transparent"))
+        assertTrue(doc.html, doc.html.contains("color: #ededeb"))
+        assertTrue("its own pictures may load", doc.html.contains("img-src data: https://mail.example.test/api/v1/messages/ https:"))
+        assertFalse(doc.html.contains("<script"))
+        assertEquals(setOf("https://cdn.example.test/logo.png?a=1&b=2"), httpsImageSources(sig))
+        // Exactly those pictures are fetched; any other address is still refused.
+        val policy = ReaderPolicy(server, allowImages = false, own = httpsImageSources(sig))
+        assertEquals(ReaderRequest.ProxyImage, policy.decide("https://cdn.example.test/logo.png?a=1&b=2"))
+        assertEquals(ReaderRequest.Blocked, policy.decide("https://cdn.example.test/other.png"))
+        assertEquals(ReaderRequest.Blocked, ReaderPolicy(server, allowImages = false).decide("https://cdn.example.test/logo.png?a=1&b=2"))
+    }
+
+    @Test
+    fun onlyHttpsPicturesCount() {
+        assertEquals(
+            setOf("https://a.example/x.png"),
+            httpsImageSources("""<IMG alt='x' SRC='https://a.example/x.png'><img src="http://b.example/y.png"><img src="data:image/png;base64,AA"><img data-src="https://c.example/z.png">"""),
+        )
+    }
 }

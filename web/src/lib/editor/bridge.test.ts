@@ -155,4 +155,17 @@ describe('editor bridge', () => {
       rest: '<p>Hi</p>',
     });
   });
+
+  it('moves the signature into the text to edit it for this message (web editSignatureInline)', () => {
+    const { bridge, events, previews } = setup();
+    bridge.setHtml('<p>Hi</p>');
+    bridge.insertSignature('s1', '<p><b>Ada</b> · Engines</p>');
+    expect(bridge.editSignature()).toBe(true);
+    expect(bridge.getHtml()).toBe('<p>Hi</p><p><strong>Ada</strong> · Engines</p>');
+    expect(previews.signature.at(-1)).toBe('');
+    expect(events).toContainEqual({ type: 'signature', id: null });
+    // The body is sent as typed: no signature block of its own any more.
+    expect(bridge.body(true, false).html).not.toContain('data-mael-signature');
+    expect(bridge.editSignature()).toBe(false);
+  });
 });

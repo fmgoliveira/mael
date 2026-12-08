@@ -25,7 +25,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.mael.data.proto.MessageBody
 import app.mael.data.reader.ReaderColors
 import app.mael.data.reader.ReaderPolicy
+import app.mael.data.reader.httpsImageSources
 import app.mael.data.reader.readerDocument
+import app.mael.data.reader.signatureDocument
 import app.mael.ui.theme.MaelColors
 import app.mael.ui.theme.MaelColorsLight
 import app.mael.ui.theme.MaelRadius
@@ -48,7 +50,8 @@ val LightReader: ReaderColors = with(MaelColorsLight) {
 /**
  * One message body in a locked-down WebView (see [lockDown] and [ReaderClient]). In a dark app, styled mail
  * is inverted when [dark] is on and otherwise sits on a white card (web `MessageFrame`); mail with a dark
- * theme of its own uses it unless the person asked for the [original].
+ * theme of its own uses it unless the person asked for the [original]. A [signature] (the person's own) has no
+ * card, takes the app's colours and shows its own pictures ([signatureDocument]).
  */
 @Composable
 fun ReaderFrame(
@@ -60,14 +63,18 @@ fun ReaderFrame(
     modifier: Modifier = Modifier,
     dark: Boolean = false,
     original: Boolean = false,
+    signature: Boolean = false,
 ) {
     val colors = MaelTheme.colors
     val uri = LocalUriHandler.current
     val openLink = rememberUpdatedState<(String) -> Unit> { runCatching { uri.openUri(it) } }
-    val doc = remember(body, allowImages, server, colors, dark, original) {
-        readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original)
+    val doc = remember(body, allowImages, server, colors, dark, original, signature) {
+        if (signature) signatureDocument(body.html.orEmpty(), server, colors.reader())
+        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original)
     }
-    val policy = remember(server, allowImages) { ReaderPolicy(server, allowImages) }
+    val policy = remember(server, allowImages, signature, body) {
+        ReaderPolicy(server, allowImages, own = if (signature) httpsImageSources(body.html.orEmpty()) else emptySet())
+    }
     val pool = LocalReaderPool.current
     // The message's height in px, from its frame: Compose sizes the reader by it (see [ReaderTouchFrame.onFull]).
     var full by remember(body.messageId) { mutableIntStateOf(0) }

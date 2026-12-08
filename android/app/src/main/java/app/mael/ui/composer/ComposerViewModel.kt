@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import okhttp3.OkHttpClient
 
 /** Largest file the server takes (server `MAX_UPLOAD`). */
 private const val MAX_UPLOAD = 30L * 1024 * 1024
@@ -93,6 +94,9 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
     private val _state = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = _state
 
+    /** Fetches the pictures of the person's own signature and text for the editor (no account credentials). */
+    val pictures: OkHttpClient get() = c.baseHttp
+
     /** One-off messages for this screen (upload failures). */
     val notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -126,6 +130,16 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             ).collect { changed() }
         }
         viewModelScope.launch { bridge.readies.collect { if (built) seed() } }
+        // Edit moved the signature into the text: it is part of what was typed now, and none is chosen.
+        viewModelScope.launch {
+            bridge.signatureMoved.collect { e ->
+                signatureId = e.id
+                signatureHtml = ""
+                _state.update { it.copy(signatureId = e.id) }
+                editorHtml = bridge.getHtml()
+                changed()
+            }
+        }
         viewModelScope.launch { c.mail.signatures.collect { list -> _state.update { it.copy(signatures = list) } } }
         viewModelScope.launch {
             runCatching { c.settingsApi.templates() }.onSuccess { list -> _state.update { it.copy(templates = list) } }

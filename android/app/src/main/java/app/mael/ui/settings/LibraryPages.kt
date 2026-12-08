@@ -162,7 +162,7 @@ private fun SignatureEditor(container: AppContainer, start: Signature, onCancel:
             if (html.text.isNotBlank() && srv != null) {
                 Text("Preview", style = MaelTheme.type.label, color = MaelTheme.colors.inkMuted)
                 // Untrusted markup like any mail: the locked-down reader, no scripts, no remote images.
-                ReaderFrame(MessageBody(messageId = "signature", html = html.text.toString(), attachments = emptyList()), false, srv, container.baseHttp, container.apiHttp)
+                ReaderFrame(MessageBody(messageId = "signature", html = html.text.toString(), attachments = emptyList()), false, srv, container.baseHttp, container.apiHttp, signature = true)
             }
         }
         ErrorText(error)

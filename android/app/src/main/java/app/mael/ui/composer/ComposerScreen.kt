@@ -127,7 +127,7 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                         Hairline(Modifier.fillMaxWidth().height(1.dp))
                     }
                     AndroidView(
-                        factory = { ctx -> editorWebView(ctx, vm.bridge) },
+                        factory = { ctx -> editorWebView(ctx, vm.bridge, vm.pictures) },
                         onRelease = { view ->
                             vm.bridge.detach(view.tag as? ScriptRunner)
                             view.destroy()

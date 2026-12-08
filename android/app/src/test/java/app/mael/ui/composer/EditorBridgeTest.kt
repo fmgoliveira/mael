@@ -1,6 +1,7 @@
 package app.mael.ui.composer
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonNull
@@ -129,5 +130,26 @@ class EditorBridgeTest {
             "window.mael.draftBody({\"editorHtml\":\"\",\"signatureId\":null,\"signatureHtml\":\"\",\"quote\":null,\"signatureAbove\":true,\"signatureDelimiter\":false})",
             page.scripts.single(),
         )
+    }
+
+    @Test
+    fun theSignatureMovingIntoTheTextIsReported() = runTest {
+        assertEquals(EditorEvent.Signature(null), EditorEvent.parse("""{"type":"signature","id":null}"""))
+        val bridge = EditorBridge()
+        val moved = async { bridge.signatureMoved.first() }
+        yield()
+        bridge.onMessage("""{"type":"signature","id":null}""")
+        assertNull(moved.await().id)
+    }
+
+    @Test
+    fun onlyThePersonsOwnPicturesMayLoad() = runTest {
+        val bridge = EditorBridge()
+        bridge.attach(FakePage(null, null, null, null))
+        bridge.onMessage("""{"type":"ready"}""")
+        bridge.setHtml("""<p>Hi</p><img src="https://a.example/me.png">""")
+        bridge.insertSignature("s1", """<img src="https://cdn.example/logo.png">""")
+        bridge.setQuote("""<img src="https://tracker.example/pixel.png">""")
+        assertEquals(setOf("https://a.example/me.png", "https://cdn.example/logo.png"), bridge.ownImages)
     }
 }
