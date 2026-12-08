@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.defaultMinSize
+import app.mael.ui.components.TouchTarget
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -403,13 +405,15 @@ private fun OpenContent(
         verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
-            Text(
-                if (details) "Hide details" else "Details",
-                style = MaelTheme.type.caption,
-                color = colors.inkSubtle,
-                modifier = Modifier.clip(RoundedCornerShape(MaelRadius.radiusXs)).clickable(role = Role.Button) { details = !details }
-                    .heightIn(min = 32.dp).padding(vertical = MaelSpacing.space2),
-            )
+            Box(
+                Modifier.clip(RoundedCornerShape(MaelRadius.radiusXs))
+                    .clickable(role = Role.Button) { details = !details }
+                    .semantics { stateDescription = if (details) "Expanded" else "Collapsed" }
+                    .defaultMinSize(minWidth = TouchTarget, minHeight = TouchTarget),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(if (details) "Hide details" else "Details", style = MaelTheme.type.caption, color = colors.inkSubtle)
+            }
             val look = (body as? BodyState.Ready)?.body?.let(::darkLook)
             if (colors.isDark && look != null && look != DarkLook.Plain) {
                 val isDark = if (look == DarkLook.OwnDark) !original else dark

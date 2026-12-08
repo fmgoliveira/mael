@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -221,14 +222,21 @@ fun <T> Seg(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaelTheme.colors
-    val track = RoundedCornerShape(MaelRadius.radiusMd)
     Row(
         modifier
             .semantics { contentDescription = label }
             .selectableGroup()
-            .clip(track)
-            .background(colors.hoverFill, track)
-            .padding(3.dp),
+            // The track is drawn 42dp tall inside a 44dp row, so each option can be a full touch target.
+            .drawBehind {
+                val inset = 1.dp.toPx()
+                drawRoundRect(
+                    colors.hoverFill,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height - 2 * inset),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(MaelRadius.radiusMd.toPx()),
+                )
+            }
+            .padding(horizontal = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for ((value, text) in options) {
@@ -238,15 +246,22 @@ fun <T> Seg(
             val ink by animateColorAsState(if (on) colors.ink else colors.inkMuted, tween(MaelDuration.durFast, easing = MaelEasing.easeOut), label = "segInk")
             Box(
                 Modifier
-                    .then(if (on) Modifier.maelShadow(colors.shadowSm, thumb) else Modifier)
-                    .clip(thumb)
-                    .background(fill, thumb)
-                    .selectable(on, role = Role.RadioButton, onClick = { onSelect(value) })
-                    .defaultMinSize(minHeight = 36.dp)
-                    .padding(horizontal = MaelSpacing.space3),
+                    .defaultMinSize(minWidth = TouchTarget, minHeight = TouchTarget)
+                    .selectable(on, role = Role.RadioButton, interactionSource = null, indication = null, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text, style = MaelTheme.type.label, color = ink, maxLines = 1)
+                Box(
+                    Modifier
+                        .padding(vertical = 4.dp)
+                        .then(if (on) Modifier.maelShadow(colors.shadowSm, thumb) else Modifier)
+                        .clip(thumb)
+                        .background(fill, thumb)
+                        .defaultMinSize(minWidth = TouchTarget - 6.dp, minHeight = 36.dp)
+                        .padding(horizontal = MaelSpacing.space3),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text, style = MaelTheme.type.label, color = ink, maxLines = 1)
+                }
             }
         }
     }
