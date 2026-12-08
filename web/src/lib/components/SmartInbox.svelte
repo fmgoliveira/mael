@@ -28,6 +28,7 @@
       collapsed: settings.value.collapsedGroups,
       hidden: settings.value.hiddenGroups,
       tab: ui.inboxTab,
+      dates: view === 'all_inboxes' || view === 'inbox',
     }),
   );
 
@@ -233,6 +234,8 @@
       <span class="more">{e.count}</span>
       <Icon name="chevron-down" size={14} />
     </button>
+  {:else if e.kind === 'day'}
+    <div class="day">{e.title}</div>
   {:else if e.kind === 'section'}
     <div class="section">{e.title}</div>
   {:else}
@@ -328,6 +331,19 @@
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  /* Date labels: quieter than a category header, aligned with the row content. */
+  .day {
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+    padding: 0 var(--space-6) var(--space-1);
+    color: var(--ink-subtle);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 700;
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }

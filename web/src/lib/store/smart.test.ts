@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEntries,
+  dayLabel,
   indexAt,
   layout,
   navigableIds,
@@ -153,5 +154,58 @@ describe('layout', () => {
     expect(indexAt(tops, 51)).toBe(0);
     expect(indexAt(tops, 52)).toBe(1);
     expect(indexAt(tops, 10_000)).toBe(5);
+  });
+});
+
+describe('date sections', () => {
+  // Wednesday 2026-12-09 15:00 local.
+  const now = new Date(2026, 11, 9, 15).getTime();
+  const at = (d: number, h = 10) => new Date(2026, 11, d, h).getTime();
+
+  it('labels today, yesterday, weekdays of this week and Before', () => {
+    expect(dayLabel(at(9, 1), now, 1)).toBe('Today');
+    expect(dayLabel(at(8), now, 1)).toBe('Yesterday');
+    expect(dayLabel(at(7), now, 1)).toBe(
+      new Date(at(7)).toLocaleDateString(undefined, { weekday: 'long' }),
+    );
+    expect(dayLabel(at(6), now, 1)).toBe('Before'); // Sunday: previous week when weeks start Monday
+    expect(dayLabel(at(6), now, 0)).toBe(
+      new Date(at(6)).toLocaleDateString(undefined, { weekday: 'long' }),
+    );
+    expect(dayLabel(at(1), now, 1)).toBe('Before');
+  });
+
+  it('inserts one label per run and keeps threads navigable', () => {
+    const ts = [
+      thread('a', { last_date: at(9) }),
+      thread('b', { last_date: at(9, 8) }),
+      thread('c', { last_date: at(8) }),
+      thread('d', { last_date: at(2) }),
+    ];
+    const e = buildEntries(ts, opts({ mode: 'off', dates: true, now }));
+    expect(e.map((x) => (x.kind === 'day' ? x.title : x.key))).toEqual([
+      'Today',
+      'a',
+      'b',
+      'Yesterday',
+      'c',
+      'Before',
+      'd',
+    ]);
+    expect(navigableIds(e)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('labels only the people mail in rows mode, not pinned', () => {
+    const ts = [
+      thread('p', { pinned: true, last_date: at(9) }),
+      thread('a', { category: 'people', last_date: at(9) }),
+    ];
+    const e = buildEntries(ts, opts({ dates: true, now }));
+    expect(e.map((x) => x.kind)).toEqual(['header', 'thread', 'day', 'thread']);
+  });
+
+  it('adds nothing when dates are off', () => {
+    const e = buildEntries([thread('a', { last_date: at(9) })], opts({ mode: 'off', now }));
+    expect(e.some((x) => x.kind === 'day')).toBe(false);
   });
 });

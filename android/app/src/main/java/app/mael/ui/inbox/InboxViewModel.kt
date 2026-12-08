@@ -130,7 +130,7 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         val (v, list, t, sel) = q
         // Grouping only makes sense for the unified inbox; every other view is chronological (as on the web).
         val mode = if (v == ALL_INBOXES) settings.smartInbox else SmartInboxMode.Off
-        val options = SmartOptions(mode, settings.collapsedGroups, settings.hiddenGroups, t)
+        val options = SmartOptions(mode, settings.collapsedGroups, settings.hiddenGroups, t, dates = v == ALL_INBOXES)
         InboxState(
             loaded = true,
             view = v,

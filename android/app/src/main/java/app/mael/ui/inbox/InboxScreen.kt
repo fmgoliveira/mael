@@ -298,6 +298,7 @@ internal fun ThreadList(
                 is Entry.Header -> GroupHeader(entry, onToggleGroup, onDoneAll, Modifier.animateItem())
                 is Entry.Stack -> StackRow(entry, state.prefs.density, onClick = { onToggleGroup(entry.group) }, modifier = Modifier.animateItem())
                 is Entry.Section -> SectionRow(entry, Modifier.animateItem())
+                is Entry.Day -> DayRow(entry, Modifier.animateItem())
                 is Entry.Thread -> {
                     val t = entry.thread
                     SwipeableRow(

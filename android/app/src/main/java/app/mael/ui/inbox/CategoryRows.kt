@@ -59,6 +59,8 @@ data class CategoryRowStyle(
     val stackMax: Dp = 56.dp,
     /** The "Inbox" label, gap above included (web `SECTION_HEIGHT` 44). */
     val sectionHeight: Dp = 44.dp,
+    /** A date label such as "Yesterday" (web `DAY_HEIGHT` 32). */
+    val dayHeight: Dp = 32.dp,
     val gap: Dp = MaelSpacing.space3,
     val inset: Dp = MaelSpacing.space4,
 ) {
@@ -203,6 +205,19 @@ fun SectionRow(s: Entry.Section, modifier: Modifier = Modifier, style: CategoryR
         Text(
             s.title.uppercase(),
             style = MaelTheme.type.sectionLabel,
+            color = MaelTheme.colors.inkSubtle,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+}
+
+/** "Today", "Yesterday", "Monday", "Before": a small quiet label (web `.day`). */
+@Composable
+fun DayRow(d: Entry.Day, modifier: Modifier = Modifier, style: CategoryRowStyle = CategoryRowStyle()) {
+    Box(modifier.fillMaxWidth().height(style.dayHeight).padding(start = style.inset, bottom = MaelSpacing.space1), contentAlignment = Alignment.BottomStart) {
+        Text(
+            d.title.uppercase(),
+            style = MaelTheme.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
             color = MaelTheme.colors.inkSubtle,
             modifier = Modifier.semantics { heading() },
         )

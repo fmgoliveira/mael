@@ -28,7 +28,9 @@ export type Entry =
     }
   | { kind: 'thread'; key: string; thread: ThreadSummary }
   /** Separates the bundled categories from the people mail below them. */
-  | { kind: 'section'; key: string; title: string };
+  | { kind: 'section'; key: string; title: string }
+  /** A small date label ("Today", "Yesterday", "Monday", "Before") above the mail it covers. */
+  | { kind: 'day'; key: string; title: string };
 
 export type Group = 'pinned' | Category;
 
@@ -55,11 +57,14 @@ export const HEADER_HEIGHT = 44;
 export const STACK_HEIGHT = 44;
 /** The "Inbox" label under the bundles, including the gap above it. */
 export const SECTION_HEIGHT = 44;
+/** The small date label above a run of mail from one day. */
+export const DAY_HEIGHT = 32;
 
 /** Height of an entry of the given kind. */
 export function entryHeight(kind: string, density: Density): number {
   if (kind === 'header') return HEADER_HEIGHT;
   if (kind === 'section') return SECTION_HEIGHT;
+  if (kind === 'day') return DAY_HEIGHT;
   // At least 44 px, but never as tall as a three-line comfortable row: a bundle is one line.
   if (kind === 'stack') return Math.max(STACK_HEIGHT, Math.min(ROW_HEIGHT[density], 56));
   return ROW_HEIGHT[density];
@@ -71,6 +76,58 @@ export interface SmartOptions {
   hidden: readonly string[];
   /** Tab shown in tabs mode. */
   tab: Category;
+  /** Put "Today / Yesterday / weekday / Before" labels between the dated threads. */
+  dates?: boolean;
+  /** Epoch ms treated as now (tests). */
+  now?: number;
+}
+
+/** First day of the week for the user's locale (0 = Sunday); Monday when the runtime cannot say. */
+export function localeWeekStart(): number {
+  try {
+    const l = new Intl.Locale(navigator.language) as Intl.Locale & {
+      getWeekInfo?: () => { firstDay: number };
+      weekInfo?: { firstDay: number };
+    };
+    const first = (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay;
+    if (first) return first % 7; // Intl: 1 = Monday ... 7 = Sunday
+  } catch {
+    /* fall through */
+  }
+  return 1;
+}
+
+/**
+ * Which date section a time belongs to, in the user's local time zone: Today, Yesterday, the weekday name for
+ * earlier days of this week (the week starts on `weekStart`, 0 = Sunday), and "Before" for everything older.
+ */
+export function dayLabel(epochMs: number, now: number, weekStart = 1): string {
+  const d = new Date(epochMs);
+  const n = new Date(now);
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const today = midnight(n);
+  // Calendar-day difference (DST safe: both are local midnights).
+  const diff = Math.round((today.getTime() - midnight(d).getTime()) / 86_400_000);
+  if (diff <= 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  const sinceWeekStart = (today.getDay() - weekStart + 7) % 7;
+  if (diff <= sinceWeekStart) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return 'Before';
+}
+
+/** Appends `list` (newest first) as thread entries, with a date label wherever the section changes. */
+function pushThreads(out: Entry[], list: readonly ThreadSummary[], o: SmartOptions): void {
+  const now = o.now ?? Date.now();
+  const weekStart = localeWeekStart();
+  let last = '';
+  for (const t of list) {
+    if (o.dates) {
+      const label = dayLabel(t.last_date, now, weekStart);
+      if (label !== last) out.push({ kind: 'day', key: `d:${label}`, title: label });
+      last = label;
+    }
+    out.push({ kind: 'thread', key: t.id, thread: t });
+  }
 }
 
 /** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */
@@ -95,7 +152,11 @@ export function stackSummary(threads: readonly ThreadSummary[]): string {
 
 /** The flat list for a Smart Inbox view. `threads` must already be sorted newest first. */
 export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions): Entry[] {
-  if (o.mode === 'off') return threads.map((t) => ({ kind: 'thread', key: t.id, thread: t }));
+  if (o.mode === 'off') {
+    const flat: Entry[] = [];
+    pushThreads(flat, threads, o);
+    return flat;
+  }
   const pinned: ThreadSummary[] = [];
   const byCat = new Map<Category, ThreadSummary[]>();
   for (const t of threads) {
@@ -110,7 +171,7 @@ export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions)
   const out: Entry[] = [];
   if (o.mode === 'tabs') {
     pushGroup(out, 'pinned', pinned, o, false);
-    for (const t of byCat.get(o.tab) ?? []) out.push({ kind: 'thread', key: t.id, thread: t });
+    pushThreads(out, byCat.get(o.tab) ?? [], o);
     return out;
   }
   // Rows (Spark style): Pinned, then one row per bundled category, then the people mail underneath.
@@ -121,9 +182,10 @@ export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions)
   }
   if (!o.hidden.includes('people')) {
     const people = byCat.get('people') ?? [];
-    if (people.length && out.length)
+    // The date labels double as the divider under the bundles.
+    if (people.length && out.length && !o.dates)
       out.push({ kind: 'section', key: 'sec:people', title: 'Inbox' });
-    for (const t of people) out.push({ kind: 'thread', key: t.id, thread: t });
+    pushThreads(out, people, o);
   }
   return out;
 }

@@ -57,4 +57,31 @@ class SmartInboxTest {
         assertEquals("S1, S2 and 3 more", stackSummary(ts))
         assertEquals("S1", stackSummary(ts.take(1)))
     }
+
+    // Wednesday 2026-12-09 15:00 in Lisbon.
+    private val zone = java.time.ZoneId.of("Europe/Lisbon")
+    private val locale = java.util.Locale.UK
+    private val now = java.time.ZonedDateTime.of(2026, 12, 9, 15, 0, 0, 0, zone).toInstant()
+    private fun at(day: Int, hour: Int = 10) = java.time.ZonedDateTime.of(2026, 12, day, hour, 0, 0, 0, zone).toInstant().toEpochMilli()
+
+    @Test fun `date labels are Today, Yesterday, this week's weekdays, then Before`() {
+        val monday = java.time.DayOfWeek.MONDAY
+        fun label(ms: Long) = dayLabel(ms, now, zone, locale, monday)
+        assertEquals("Today", label(at(9, 1)))
+        assertEquals("Yesterday", label(at(8)))
+        assertEquals("Monday", label(at(7)))
+        assertEquals("Before", label(at(6)))
+        assertEquals("Sunday", dayLabel(at(6), now, zone, locale, java.time.DayOfWeek.SUNDAY))
+    }
+
+    @Test fun `date labels go in once per run and threads stay in order`() {
+        val ts = listOf(
+            thread("a", date = at(9)),
+            thread("b", date = at(9, 8)),
+            thread("c", date = at(8)),
+            thread("d", date = at(2)),
+        )
+        val out = buildEntries(ts, SmartOptions(mode = SmartInboxMode.Off, dates = true, now = now, zone = zone, locale = locale))
+        assertEquals(listOf("d:Today", "a", "b", "d:Yesterday", "c", "d:Before", "d"), out.map { it.key })
+    }
 }

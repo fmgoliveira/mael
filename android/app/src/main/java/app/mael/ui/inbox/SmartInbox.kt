@@ -2,6 +2,13 @@ package app.mael.ui.inbox
 
 import app.mael.data.proto.Category
 import app.mael.data.proto.ThreadSummary
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.time.temporal.WeekFields
+import java.util.Locale
 
 // Port of web/src/lib/store/smart.ts: the Smart Inbox as a flat list of entries.
 
@@ -51,6 +58,11 @@ sealed interface Entry {
         override val key = "sec:${title.lowercase()}"
     }
 
+    /** A small date label ("Today", "Yesterday", "Monday", "Before") above the mail it covers (web `day`). */
+    data class Day(val title: String) : Entry {
+        override val key = "d:$title"
+    }
+
     data class Thread(val thread: ThreadSummary) : Entry {
         override val key: String = thread.id
     }
@@ -61,7 +73,39 @@ data class SmartOptions(
     val collapsed: Set<String> = setOf("invitations", "notifications", "newsletters"),
     val hidden: Set<String> = emptySet(),
     val tab: Category = Category.People,
+    /** Put date labels between the dated threads. */
+    val dates: Boolean = false,
+    val now: Instant = Instant.now(),
+    val zone: ZoneId = ZoneId.systemDefault(),
+    val locale: Locale = Locale.getDefault(),
 )
+
+/**
+ * The date section of [epochMs] in local time: Today, Yesterday, the weekday name for earlier days of this week
+ * (the week starts on [weekStart]), else "Before". Mirrors web `dayLabel`.
+ */
+fun dayLabel(epochMs: Long, now: Instant, zone: ZoneId, locale: Locale, weekStart: DayOfWeek): String {
+    val today = now.atZone(zone).toLocalDate()
+    val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+    val diff = ChronoUnit.DAYS.between(day, today)
+    if (diff <= 0) return "Today"
+    if (diff == 1L) return "Yesterday"
+    val sinceWeekStart = Math.floorMod(today.dayOfWeek.value - weekStart.value, 7)
+    return if (diff <= sinceWeekStart) day.dayOfWeek.getDisplayName(TextStyle.FULL, locale) else "Before"
+}
+
+private fun pushThreads(out: MutableList<Entry>, list: List<ThreadSummary>, o: SmartOptions) {
+    val weekStart = WeekFields.of(o.locale).firstDayOfWeek
+    var last = ""
+    for (t in list) {
+        if (o.dates) {
+            val label = dayLabel(t.lastDate, o.now, o.zone, o.locale, weekStart)
+            if (label != last) out += Entry.Day(label)
+            last = label
+        }
+        out += Entry.Thread(t)
+    }
+}
 
 /** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */
 fun stackSummary(threads: List<ThreadSummary>): String {
@@ -82,7 +126,7 @@ fun stackSummary(threads: List<ThreadSummary>): String {
 
 /** The flat list for a Smart Inbox view; [threads] already sorted newest first. */
 fun buildEntries(threads: List<ThreadSummary>, o: SmartOptions): List<Entry> {
-    if (o.mode == SmartInboxMode.Off) return threads.map(Entry::Thread)
+    if (o.mode == SmartInboxMode.Off) return mutableListOf<Entry>().also { pushThreads(it, threads, o) }
     val pinned = mutableListOf<ThreadSummary>()
     val byCat = HashMap<Category, MutableList<ThreadSummary>>()
     for (t in threads) {
@@ -91,7 +135,7 @@ fun buildEntries(threads: List<ThreadSummary>, o: SmartOptions): List<Entry> {
     val out = mutableListOf<Entry>()
     if (o.mode == SmartInboxMode.Tabs) {
         pushGroup(out, Group.Pinned, pinned, o, header = false)
-        byCat[o.tab]?.forEach { out += Entry.Thread(it) }
+        pushThreads(out, byCat[o.tab].orEmpty(), o)
         return out
     }
     pushGroup(out, Group.Pinned, pinned, o, header = false)
@@ -101,8 +145,9 @@ fun buildEntries(threads: List<ThreadSummary>, o: SmartOptions): List<Entry> {
     }
     if (Group.People.key !in o.hidden) {
         val people = byCat[Category.People].orEmpty()
-        if (people.isNotEmpty() && out.isNotEmpty()) out += Entry.Section("Inbox")
-        people.forEach { out += Entry.Thread(it) }
+        // The date labels double as the divider under the bundles.
+        if (people.isNotEmpty() && out.isNotEmpty() && !o.dates) out += Entry.Section("Inbox")
+        pushThreads(out, people, o)
     }
     return out
 }
