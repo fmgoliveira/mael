@@ -210,3 +210,16 @@ fun SectionRow(s: Entry.Section, modifier: Modifier = Modifier, style: CategoryR
         )
     }
 }
+
+/** "Today", "Yesterday", "Monday", "Before": a small quiet label (web `.day`). */
+@Composable
+fun DayRow(d: Entry.Day, modifier: Modifier = Modifier, style: CategoryRowStyle = CategoryRowStyle()) {
+    Box(modifier.fillMaxWidth().height(style.dayHeight).padding(start = style.inset, bottom = MaelSpacing.space1), contentAlignment = Alignment.BottomStart) {
+        Text(
+            d.title,
+            style = MaelTheme.type.caption,
+            color = MaelTheme.colors.inkSubtle,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+}
