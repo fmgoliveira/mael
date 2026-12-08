@@ -12,11 +12,16 @@
   import SendMenu from './SendMenu.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
+  import { buildContacts, suggest } from '../compose/contacts';
   import { flyOut, sink } from '../motion';
 
   // The editor (ProseMirror) is a separate chunk, fetched when the first window opens.
   import SignaturePreview from './SignaturePreview.svelte';
   const editorChunk = import('./EditorPane.svelte');
+
+  /** People for `@` mentions in the body: the synced address book. */
+  const contacts = $derived(buildContacts(mail.threads, mail.own));
+  const mentionable = (q: string) => suggest(contacts, q, new Set(), 5);
 
   const open = $derived(composer.windows.find((w) => w.mode !== 'min'));
   let sendMenuOpen = $state(false);
@@ -200,6 +205,13 @@
           }}
           onsend={() => void composer.send(w.id)}
           onfiles={(f) => void composer.attach(w.id, f)}
+          mentions={mentionable}
+          onmention={(p) => {
+            const have = new Set([...w.to, ...w.cc, ...w.bcc].map((a) => a.email.toLowerCase()));
+            if (have.has(p.email.toLowerCase())) return;
+            w.to = [...w.to, p];
+            composer.changed(w.id);
+          }}
         >
           {#snippet after()}
             {#if w.signatureHtml.trim()}<SignaturePreview

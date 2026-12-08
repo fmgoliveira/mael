@@ -83,6 +83,7 @@ import app.mael.ui.components.TimeSheet
 import app.mael.ui.components.ToastHost
 import app.mael.ui.components.maelShadow
 import app.mael.ui.components.panel
+import app.mael.ui.components.popSurface
 import app.mael.ui.format.formatBytes
 import app.mael.ui.nav.Routes
 import app.mael.ui.theme.MaelRadius
@@ -137,6 +138,25 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth().testTag("editor"),
                     )
+                }
+            }
+            val mentions by vm.mentionResults.collectAsStateWithLifecycle()
+            if (mentions.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3).popSurface(colors).padding(MaelSpacing.space1).semantics { contentDescription = "People to mention" },
+                ) {
+                    mentions.forEach { c ->
+                        MenuItem(
+                            text = c.name ?: c.email,
+                            onClick = { vm.pickMention(c) },
+                            icon = MaelIcons.User,
+                            trailing = if (c.name != null) {
+                                { Text(c.email, style = MaelTheme.type.caption, color = colors.inkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
                 }
             }
             state.problem?.let {
