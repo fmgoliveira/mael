@@ -145,10 +145,13 @@ fun MessageRow(
                 }
             }
         }
-        val sender = buildAnnotatedString {
-            append(senderText(thread, own))
-            if (thread.messageCount > 1) {
-                withStyle(SpanStyle(color = colors.inkSubtle, fontSize = 12.sp, fontWeight = FontWeight.Normal)) { append("  ${thread.messageCount}") }
+        // Built once per thread (and palette), not on every recomposition while the list scrolls.
+        val sender = remember(thread.participants, thread.messageCount, own, colors.inkSubtle) {
+            buildAnnotatedString {
+                append(senderText(thread, own))
+                if (thread.messageCount > 1) {
+                    withStyle(SpanStyle(color = colors.inkSubtle, fontSize = 12.sp, fontWeight = FontWeight.Normal)) { append("  ${thread.messageCount}") }
+                }
             }
         }
         val senderStyle = type.body.copy(color = ink, fontWeight = if (thread.unread) FontWeight.SemiBold else FontWeight.Normal)
@@ -259,8 +262,9 @@ private fun RowScope.Chips(labels: List<String>) {
 
 @Composable
 private fun Time(thread: ThreadSummary) {
+    val text = remember(thread.lastDate) { listTime(thread.lastDate) }
     Text(
-        listTime(thread.lastDate),
+        text,
         style = MaelTheme.type.caption,
         color = MaelTheme.colors.inkSubtle,
         maxLines = 1,
