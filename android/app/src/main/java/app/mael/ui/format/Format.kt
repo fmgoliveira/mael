@@ -13,16 +13,25 @@ import java.util.Locale
 
 // Port of web/src/lib/format.ts and schedule.ts: the same text on every client.
 
+private val formatters = java.util.concurrent.ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+/** Formatters are costly to build and a list builds one per row, so each pattern is built once per locale. */
+private fun formatter(pattern: String?, locale: Locale): DateTimeFormatter =
+    formatters.getOrPut((pattern ?: "") to locale) {
+        if (pattern == null) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+        else DateTimeFormatter.ofPattern(pattern, locale)
+    }
+
 /** List time: clock today, weekday this week, "12 Mar" this year, else with the year. */
 fun listTime(epochMs: Long, now: ZonedDateTime = ZonedDateTime.now(), locale: Locale = Locale.getDefault()): String {
     val d = Instant.ofEpochMilli(epochMs).atZone(now.zone)
     val today = now.toLocalDate()
     val day = d.toLocalDate()
     return when {
-        !day.isBefore(today) -> d.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
-        !day.isBefore(today.minusDays(6)) -> d.format(DateTimeFormatter.ofPattern("EEE", locale))
-        day.year == today.year -> d.format(DateTimeFormatter.ofPattern("d MMM", locale))
-        else -> d.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+        !day.isBefore(today) -> d.format(formatter(null, locale))
+        !day.isBefore(today.minusDays(6)) -> d.format(formatter("EEE", locale))
+        day.year == today.year -> d.format(formatter("d MMM", locale))
+        else -> d.format(formatter("d MMM yyyy", locale))
     }
 }
 
@@ -34,7 +43,7 @@ fun fullTime(epochMs: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Local
 /** "Today, 08:00", "Tomorrow, 08:00", "Mon 9 Dec, 08:00": how a snooze or send time is shown. */
 fun whenText(epochMs: Long, now: ZonedDateTime = ZonedDateTime.now(), locale: Locale = Locale.getDefault()): String {
     val d = Instant.ofEpochMilli(epochMs).atZone(now.zone)
-    val time = d.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+    val time = d.format(formatter(null, locale))
     val diff = ChronoUnit.DAYS.between(now.toLocalDate(), d.toLocalDate())
     return when {
         diff == 0L -> "Today, $time"
@@ -45,7 +54,7 @@ fun whenText(epochMs: Long, now: ZonedDateTime = ZonedDateTime.now(), locale: Lo
                 append("d MMM")
                 if (d.year != now.year) append(" yyyy")
             }
-            "${d.format(DateTimeFormatter.ofPattern(pattern, locale))}, $time"
+            "${d.format(formatter(pattern, locale))}, $time"
         }
     }
 }
