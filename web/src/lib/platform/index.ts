@@ -91,7 +91,6 @@ export function openExternal(url: string): void {
 export function interceptLinks(e: MouseEvent): void {
   if (!isDesktop() || e.defaultPrevented || e.button !== 0) return;
   const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  console.debug('link click', e.target, a?.getAttribute('href'));
   if (!a) return;
   const href = a.getAttribute('href') ?? '';
   if (!/^(https?:|mailto:)/i.test(href)) return;
