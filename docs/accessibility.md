@@ -21,4 +21,18 @@ Audit of M7 (December 2026). Target: WCAG 2.1 level AA on web, Windows (same UI)
 
 ## Android
 
-TalkBack and Accessibility Scanner passes are recorded in the section below after they were run on the device.
+**Method.** A device test, `A11yAuditTest` (`android/app/src/androidTest/java/app/mael/ui/`), draws the main screens with the signed-in account on the phone (inbox, a read conversation, a new message, the Settings list, Settings › Notifications top and bottom, Appearance, Sending & screening) and walks the Compose semantics tree. It fails when anything that can be tapped or toggled is smaller than 44×44dp (laid-out size, not Compose's extended touch slop), has no name (text or content description) or no role, or when a screen has no heading. It uses only the approved `compose-ui-test` (`assertTouchHeightIsAtLeast` does not exist in this version, so the test reads node sizes itself). Run on a Samsung SM-S911U1 on 2026-12-08; it passes. The invitation card has its own test (`InviteCardTest`): 44dp buttons, `selected` state on the chosen answer.
+
+**Findings and fixes** (all fixed; the test is green):
+
+| Screen | Finding | Fix |
+|---|---|---|
+| Composer | To and Subject fields took taps only on their 16dp line of text | The field fills the 44dp row height |
+| Composer | Cc and Bcc buttons 31–37dp wide; every short-labelled `Button` (e.g. "Add") likewise | `Button` has a 44dp minimum width as well as height |
+| Composer | No heading | The title ("New message") is a heading |
+| Settings › Appearance (and every `Seg`) | Segment options 36dp tall | Options are 44dp touch targets; the drawn track and thumb keep their size |
+| Conversation | "Details" was 35×32dp and did not say whether it was open | 44dp target with an Expanded / Collapsed state |
+
+Already in place and confirmed by the test: icon buttons carry their label as content description and tooltip, switches have the `Switch` role and a name, segments are radio buttons in a selectable group, inbox tabs are tabs, message cards expose Expanded / Collapsed, page titles and the conversation subject are headings, toasts are a polite live region.
+
+**Not run: needs a person.** A TalkBack walk-through (reading order, gestures, what each control announces in context) and a pass with Google's Accessibility Scanner app were not done; both need someone holding the phone. Until then the Android audit covers only what the semantics tree shows.

@@ -15,7 +15,10 @@ import app.mael.data.proto.ThreadDetail
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.settings.SyncedSettings
 import app.mael.data.sync.OpQueue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,7 +31,16 @@ class MailRepository(
     private val cache: MailCache,
     private val api: ApiClient,
     private val queue: OpQueue,
+    /** When given, the decoded thread list is shared by every view instead of being read once per view. */
+    scope: CoroutineScope? = null,
 ) {
+    /**
+     * Every cached thread, decoded once and shared: the inbox, its drawer counts and the composer's
+     * address book all start from it, and reading it per subscriber multiplied a cold start's work.
+     */
+    private val allThreads: Flow<List<ThreadSummary>> =
+        if (scope == null) cache.threads() else cache.threads().flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
     val accounts: Flow<List<Account>> = cache.accounts()
     val identities: Flow<List<Identity>> = cache.identities()
     val signatures: Flow<List<Signature>> = cache.signatures()
@@ -51,7 +63,7 @@ class MailRepository(
     }.distinctUntilChanged()
 
     /** Every synced thread (the composer's address book is built from their participants). */
-    val threads: Flow<List<ThreadSummary>> = cache.threads()
+    val threads: Flow<List<ThreadSummary>> = allThreads
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
     val mailboxIndex: Flow<MailboxIndex> = mailboxes.map(::MailboxIndex)
@@ -61,12 +73,12 @@ class MailRepository(
 
     /** Threads of [view], newest first, with pending ops applied. */
     fun view(view: ViewId): Flow<List<ThreadSummary>> =
-        combine(cache.threads(), mailboxIndex, pending) { threads, mb, ops -> viewThreads(threads, ops, mb, view) }
+        combine(allThreads, mailboxIndex, pending) { threads, mb, ops -> viewThreads(threads, ops, mb, view) }
             .flowOn(Dispatchers.Default)
 
     /** One thread with pending ops applied, or null when it is not cached. */
     fun thread(id: String): Flow<ThreadSummary?> =
-        combine(cache.threads(), mailboxIndex, pending) { threads, mb, ops ->
+        combine(allThreads, mailboxIndex, pending) { threads, mb, ops ->
             threads.firstOrNull { it.id == id }?.let { applyPending(it, ops, mb) }
         }.flowOn(Dispatchers.Default)
 
