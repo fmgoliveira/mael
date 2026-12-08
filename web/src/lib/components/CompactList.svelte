@@ -18,6 +18,7 @@
     label,
     animate = true,
     resetKey = '',
+    noGhosts,
     onkeydown,
   }: {
     entries: E[];
@@ -31,6 +32,8 @@
     animate?: boolean;
     /** When this changes (another view, mode or tab) the list is replaced without animation. */
     resetKey?: string;
+    /** True while rows are leaving for a reason other than "done with it" (a group folding): they just vanish. */
+    noGhosts?: () => boolean;
     onkeydown?: (e: KeyboardEvent) => void;
   } = $props();
 
@@ -93,13 +96,14 @@
     }));
     let anchor: string | null = null;
     let ghosts = 0;
+    const quiet = noGhosts?.() ?? false;
     for (let i = 0; i < before.length; i++) {
       const e = before[i]!;
       if (keys.has(e.key)) {
         anchor = e.key;
         continue;
       }
-      if (e.kind !== 'thread' || i < first - 1 || i > last + 1 || ghosts >= 20) continue;
+      if (quiet || e.kind !== 'thread' || i < first - 1 || i > last + 1 || ghosts >= 20) continue;
       const at = anchor === null ? 0 : out.findIndex((s) => s.entry.key === anchor) + 1;
       out.splice(at, 0, { entry: e, leaving: true });
       anchor = e.key;
