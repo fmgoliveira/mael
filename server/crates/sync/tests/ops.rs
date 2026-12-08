@@ -2687,3 +2687,63 @@ async fn bad_label_names_and_duplicates_are_refused() {
         .await;
     assert!(failed(&out).contains("not found"));
 }
+
+const INVITE: &str = "From: Ana <ana@example.com>\r\nTo: me@example.com\r\nSubject: Invitation: Sync\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <inv-1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nYou are invited.\r\n--b1\r\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\r\nContent-Disposition: attachment; filename=\"invite.ics\"\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:abc@google.com\r\nDTSTART:20241205T150000Z\r\nDTEND:20241205T160000Z\r\nSUMMARY:Sync\r\nORGANIZER;CN=Ana:mailto:ana@example.com\r\nATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:me@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\r\n--b1--\r\n";
+
+#[tokio::test]
+async fn an_invitation_is_shown_and_answered_with_an_itip_reply() {
+    use mael_proto::{InviteMethod, RsvpResponse};
+    let e = env().await;
+    e.server.add_message("INBOX", INVITE.as_bytes(), false);
+    e.sync().await;
+    let message_id: String = mael_store::sqlx::query_scalar("SELECT id FROM message")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    e.ops.ensure_body(USER, &message_id).await.unwrap();
+
+    let invite = e.ops.invite_for(USER, &message_id).await.expect("invite");
+    assert_eq!(invite.method, InviteMethod::Request);
+    assert_eq!(invite.title, "Sync");
+    assert!(invite.can_respond);
+    assert_eq!(invite.my_status, None);
+    assert_eq!(invite.start.unwrap().iso, "2024-12-05T15:00:00Z");
+    assert!(e.ops.invite_for("other-user", &message_id).await.is_none());
+
+    e.ops
+        .respond_to_invite(USER, &message_id, RsvpResponse::Accepted)
+        .await
+        .unwrap();
+    let sent = e.server.sent();
+    assert_eq!(sent.len(), 1);
+    let raw = String::from_utf8_lossy(&sent[0]).replace("\r\n ", "");
+    assert!(raw.contains("To: ana@example.com") || raw.contains("<ana@example.com>"));
+    assert!(raw.contains("method=REPLY") || raw.contains("method=\"REPLY\""));
+    assert!(raw.contains("METHOD:REPLY"));
+    assert!(raw.contains("PARTSTAT=ACCEPTED"));
+    assert!(raw.contains("UID:abc@google.com"));
+    // The answer is remembered for every device.
+    let again = e.ops.invite_for(USER, &message_id).await.unwrap();
+    assert_eq!(again.my_status, Some(RsvpResponse::Accepted));
+}
+
+#[tokio::test]
+async fn a_message_without_an_invitation_has_none_and_cannot_be_answered() {
+    use mael_proto::RsvpResponse;
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "plain"), false);
+    e.sync().await;
+    let message_id: String = mael_store::sqlx::query_scalar("SELECT id FROM message")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    e.ops.ensure_body(USER, &message_id).await.unwrap();
+    assert!(e.ops.invite_for(USER, &message_id).await.is_none());
+    assert!(e
+        .ops
+        .respond_to_invite(USER, &message_id, RsvpResponse::Declined)
+        .await
+        .is_err());
+    assert!(e.server.sent().is_empty());
+}

@@ -45,10 +45,8 @@ describe('isNewMail', () => {
     expect(isNewMail(undefined, t({ snoozed_until: 999 }))).toBe(false);
     expect(isNewMail(undefined, t({ wake_reason: 'snooze' as never }))).toBe(false);
   });
-  it('lets invitations through but not newsletters or notifications', () => {
-    expect(isNewMail(undefined, t({ category: 'invitations' }))).toBe(true);
-    expect(isNewMail(undefined, t({ category: 'newsletters' }))).toBe(false);
-    expect(isNewMail(undefined, t({ category: 'notifications' }))).toBe(false);
+  it('leaves the category to the notification policy', () => {
+    expect(isNewMail(undefined, t({ category: 'newsletters' }))).toBe(true);
   });
 });
 

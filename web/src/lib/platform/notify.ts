@@ -9,17 +9,14 @@ export interface ToastRequest {
   detail: string;
 }
 
-/** Categories that interrupt: People and Invitations. Newsletters and notifications stay quiet. */
-const LOUD = new Set(['people', 'invitations']);
-
 /**
  * True when `next` is a thread that just got a new unread message worth a toast: not the first
  * sight of old mail (callers skip the initial sync), not muted, held by the Gatekeeper or snoozed,
- * and not a snooze or reminder waking up.
+ * and not a snooze or reminder waking up. Which categories, accounts and hours may interrupt is the
+ * notification policy's call (`notify/policy.ts`).
  */
 export function isNewMail(prev: ThreadSummary | undefined, next: ThreadSummary): boolean {
   if (!next.unread || next.muted || next.screened) return false;
-  if (!LOUD.has(next.category)) return false;
   if (next.snoozed_until || next.wake_reason) return false;
   return prev ? next.last_date > prev.last_date : true;
 }

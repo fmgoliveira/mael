@@ -67,7 +67,8 @@ const PREFS_KEY = 'mael.server-prefs';
 export const UNDO_SECONDS = 'undo_seconds';
 export const BLOCK_ACTION = 'gatekeeper.block_action';
 export const gatekeeperKey = (accountId: string) => `gatekeeper.${accountId}`;
-const isPrefKey = (k: string) => k === UNDO_SECONDS || k.startsWith('gatekeeper.');
+const isPrefKey = (k: string) =>
+  k === UNDO_SECONDS || k.startsWith('gatekeeper.') || k.startsWith('notify.');
 
 function loadPrefs(): Record<string, unknown> {
   try {

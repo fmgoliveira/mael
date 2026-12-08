@@ -38,6 +38,18 @@
     onkeydown?: (e: KeyboardEvent) => void;
   } = $props();
 
+  /** The first time rows are on screen is the "inbox visible" moment that `bench/windows.mjs` reads. */
+  $effect(() => {
+    if (!shown.length || typeof performance === 'undefined') return;
+    if (performance.getEntriesByName('mael:inbox-visible').length) return;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!performance.getEntriesByName('mael:inbox-visible').length)
+          performance.mark('mael:inbox-visible');
+      }),
+    );
+  });
+
   type Shown = { entry: E; leaving: boolean; vec?: { x: number; y: number } };
   /** Keys of rows that just arrived (new mail): they fade in from 4px above for `dur-base`. */
   let arriving = $state.raw<string[]>([]);

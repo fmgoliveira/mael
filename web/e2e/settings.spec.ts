@@ -55,7 +55,7 @@ test('settings tabs stay on one row at phone width', async ({ page, context }) =
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/settings/appearance');
   const tabs = page.getByRole('navigation', { name: 'Settings' }).getByRole('button');
-  await expect(tabs).toHaveCount(9);
+  await expect(tabs).toHaveCount(10);
   const tops = await tabs.evaluateAll((els) =>
     els.map((e) => Math.round(e.getBoundingClientRect().top)),
   );

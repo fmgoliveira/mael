@@ -72,16 +72,7 @@
 <article class="card" class:open={expanded} class:unread={!message.flags.seen}>
   <!-- Collapsed: the whole line is one button. Expanded: it holds the reply buttons, so only the mouse
        toggles it and a real "Collapse" button is among them. -->
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div
-    class="head"
-    role={expanded ? undefined : 'button'}
-    tabindex={expanded ? undefined : 0}
-    aria-expanded={expanded ? undefined : false}
-    onclick={ontoggle}
-    onkeydown={(e) =>
-      !expanded && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
-  >
+  {#snippet headContent()}
     <Avatar address={from} size={expanded ? 40 : 24} />
     <div class="who">
       <div class="name">
@@ -150,7 +141,24 @@
         </Button>
       </span>
     {/if}
-  </div>
+  {/snippet}
+  {#if expanded}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="head" onclick={ontoggle}>
+      {@render headContent()}
+    </div>
+  {:else}
+    <div
+      class="head"
+      role="button"
+      tabindex="0"
+      aria-expanded="false"
+      onclick={ontoggle}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
+    >
+      {@render headContent()}
+    </div>
+  {/if}
 
   {#if expanded}
     <div class="content">

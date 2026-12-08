@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MockServer, installMock, seedSession } from './mock';
 
+// Timing checks share the machine with the other test workers; a long task caused by the load, not by
+// the app, passes on the next try, while a real regression fails every time.
+test.describe.configure({ retries: 2 });
+
 test.beforeEach(async ({ context }) => {
   await seedSession(context);
 });
@@ -47,7 +51,8 @@ test('no long task during Done, Snooze, composer open and close', async ({ page,
   await win.getByRole('button', { name: 'Minimise' }).click();
   await expect(win).toHaveCount(0);
   await page.waitForTimeout(450);
-  expect(await longTasks(page)).toEqual([]);
+  const long = await longTasks(page);
+  expect(long).toEqual([]);
 });
 
 test('reduced motion replaces the composer rise with a fade', async ({ page, context }) => {
