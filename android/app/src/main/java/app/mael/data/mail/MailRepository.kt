@@ -7,6 +7,8 @@ import app.mael.data.proto.Mailbox
 import app.mael.data.proto.Message
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.Op
+import app.mael.data.proto.RsvpRequest
+import app.mael.data.proto.RsvpResponse
 import app.mael.data.proto.Setting
 import app.mael.data.proto.Signature
 import app.mael.data.proto.ThreadDetail
@@ -82,6 +84,17 @@ class MailRepository(
         val body = api.get("messages/$messageId/body", MessageBody.serializer())
         cache.putBody(body)
         return body
+    }
+
+    /**
+     * Answers the invitation in [messageId] (`POST messages/{id}/rsvp`, 204) and records the answer in
+     * the cached body, so the card shows it next time too. Throws on failure.
+     */
+    suspend fun rsvp(messageId: String, response: RsvpResponse) {
+        api.postIgnoring("messages/$messageId/rsvp", RsvpRequest(response), RsvpRequest.serializer())
+        cache.body(messageId)?.let { b ->
+            b.invite?.let { cache.putBody(b.copy(invite = it.copy(myStatus = response))) }
+        }
     }
 
     /** Applies [op] at once (overlay) and queues it for the server. Returns the queue id (for undo). */
