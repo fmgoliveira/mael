@@ -1,6 +1,8 @@
 package app.mael.data.db
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -33,6 +35,8 @@ abstract class MaelDatabase : RoomDatabase() {
 /** Adds the list-filter columns and fills them from each cached thread, so no re-sync is needed. */
 val Migration1To2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
+        val start = SystemClock.elapsedRealtime()
+        var n = 0
         db.execSQL("ALTER TABLE threads ADD COLUMN screened INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE threads ADD COLUMN snoozed INTEGER NOT NULL DEFAULT 0")
@@ -52,7 +56,9 @@ val Migration1To2 = object : Migration(1, 2) {
                 update.bindString(6, row.labels)
                 update.bindString(7, c.getString(0))
                 update.executeUpdateDelete()
+                n++
             }
         }
+        Log.i("MaelDb", "migration 1->2: $n threads in ${SystemClock.elapsedRealtime() - start} ms")
     }
 }
