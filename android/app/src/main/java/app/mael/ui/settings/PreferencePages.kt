@@ -258,6 +258,8 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
         onBack,
         hint = "Your Mael server sends a push when new mail arrives in an inbox. Nothing of the message goes through Google: the app fetches it from your server.",
     ) {
+        // The rules first: they are what people open this page for; the push checks follow.
+        NotifyPolicySections(container, synced.notify, set)
         SectionLabel("This phone")
         SettingsCard {
             StatusRow(
@@ -322,7 +324,6 @@ internal fun NotificationsPage(container: AppContainer, onBack: () -> Unit) {
         }
         SectionLabel("Buttons")
         NotificationButtons(container)
-        NotifyPolicySections(container, synced.notify, set)
     }
 }
 
