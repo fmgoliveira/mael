@@ -216,8 +216,8 @@ fun SectionRow(s: Entry.Section, modifier: Modifier = Modifier, style: CategoryR
 fun DayRow(d: Entry.Day, modifier: Modifier = Modifier, style: CategoryRowStyle = CategoryRowStyle()) {
     Box(modifier.fillMaxWidth().height(style.dayHeight).padding(start = style.inset, bottom = MaelSpacing.space1), contentAlignment = Alignment.BottomStart) {
         Text(
-            d.title,
-            style = MaelTheme.type.caption,
+            d.title.uppercase(),
+            style = MaelTheme.type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
             color = MaelTheme.colors.inkSubtle,
             modifier = Modifier.semantics { heading() },
         )

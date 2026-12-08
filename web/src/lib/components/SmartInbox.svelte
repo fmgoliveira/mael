@@ -343,8 +343,9 @@
     color: var(--ink-subtle);
     font-size: 12px;
     line-height: 16px;
-    font-weight: 500;
+    font-weight: 700;
     letter-spacing: 0.02em;
+    text-transform: uppercase;
   }
   .gc {
     color: var(--ink-subtle);
