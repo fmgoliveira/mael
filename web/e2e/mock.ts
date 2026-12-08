@@ -203,6 +203,18 @@ export class MockServer {
   /** Drafts, sending and scheduling the way the server keeps them. */
   private applyLibraryOp(op: Op): void {
     switch (op.op) {
+      case 'create_label':
+        if (!this.mailboxes.some((m) => m.id === op.mailbox_id))
+          this.mailboxes.push({
+            id: op.mailbox_id,
+            account_id: op.account_id,
+            name: op.name,
+            role: 'custom',
+            parent_id: null,
+            unread_count: 0,
+            total_count: 0,
+          });
+        break;
       case 'save_draft':
         this.drafts.set(op.draft.id, op.draft);
         break;
@@ -323,7 +335,7 @@ export async function installMock(
           upserts: {
             accounts: [],
             identities: [],
-            mailboxes: [],
+            mailboxes: server.mailboxes,
             threads: all,
             messages: [],
             ...(server.takeLibraryDirty() ? { outbox: server.scheduled, rules: server.rules } : {}),

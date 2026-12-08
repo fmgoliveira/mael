@@ -21,6 +21,7 @@ import {
   draftIdsInQueue,
   inView,
   touchedIds,
+  withPendingLabels,
   type ViewId,
 } from '../store/model';
 import { library } from '../library/library.svelte';
@@ -49,6 +50,8 @@ function describe(op: Op): string {
       return 'move';
     case 'label':
       return 'change labels';
+    case 'create_label':
+      return `create the label ${op.name}`;
     case 'set_category':
       return 'change the category';
     case 'send':
@@ -77,7 +80,7 @@ class MailState {
   online = $state(true);
   accounts = $state.raw<Account[]>([]);
   identities = $state.raw<Identity[]>([]);
-  mailboxes = $state.raw<Mailbox[]>([]);
+  private syncedMailboxes = $state.raw<Mailbox[]>([]);
   drafts = $state.raw<Draft[]>([]);
   private base = $state.raw<ThreadSummary[]>([]);
   private queued = $state.raw<QueuedOp[]>([]);
@@ -103,6 +106,14 @@ class MailState {
 
   /** The user's own addresses, to leave them out of sender text. */
   own = $derived(ownAddresses(this.accounts, this.identities));
+
+  /** Every mailbox, with labels created here that the server has not echoed yet. */
+  mailboxes = $derived(
+    withPendingLabels(
+      this.syncedMailboxes,
+      this.queued.map((q) => q.op),
+    ),
+  );
 
   /** Mailbox lookups for the current mailbox list. */
   mb = $derived(new MailboxIndex(this.mailboxes));
@@ -413,7 +424,7 @@ class MailState {
     if (force || this.dirty.meta) {
       this.accounts = sortedAccounts(this.accountMap);
       this.identities = [...this.identityMap.values()];
-      this.mailboxes = [...this.mailboxMap.values()];
+      this.syncedMailboxes = [...this.mailboxMap.values()];
     }
     if (force || this.dirty.threads) this.base = [...this.threadMap.values()].sort(compareThreads);
     this.dirty = { threads: false, meta: false };

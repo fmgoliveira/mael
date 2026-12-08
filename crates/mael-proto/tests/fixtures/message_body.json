@@ -1,0 +1,19 @@
+{
+  "attachments": [
+    {
+      "content_id": "cid1",
+      "filename": "deck.pdf",
+      "id": "att1",
+      "inline": false,
+      "mime": "application/pdf",
+      "size": 1048576
+    }
+  ],
+  "html": "<p>Hi <img data-mael-src=\"/api/v1/img?u=x&amp;sig=y\"></p>",
+  "message_id": "m1",
+  "text": "Hi",
+  "unsubscribe": {
+    "method": "one_click",
+    "url": null
+  }
+}

@@ -45,7 +45,13 @@ pub struct OpsEngine {
     pub(crate) factory: Arc<dyn AdapterFactory>,
     pub(crate) scheduler: Scheduler,
     pub(crate) poster: Option<Arc<dyn crate::unsubscribe::OneClickPoster>>,
+    pub(crate) notifier: Option<crate::notify::SharedNotifier>,
+    /// Asks an account's sync task to run now (set by the [`crate::supervisor::Supervisor`]); shared by clones.
+    pub(crate) resync: Arc<std::sync::OnceLock<Resync>>,
 }
+
+/// Wakes the sync of one account (by id).
+pub type Resync = Box<dyn Fn(&str) + Send + Sync>;
 
 /// How many of a sender's most recent threads follow a category choice.
 const SENDER_RECENT_THREADS: u32 = 200;
@@ -171,6 +177,21 @@ impl OpsEngine {
             factory,
             scheduler,
             poster: None,
+            notifier: None,
+            resync: Arc::new(std::sync::OnceLock::new()),
+        }
+    }
+
+    /// Lets the engine ask for an account to sync now, for example once a mail is out so its copy in
+    /// Sent shows without waiting for the next pass. Set once; every clone of the engine shares it.
+    pub fn on_resync(&self, f: impl Fn(&str) + Send + Sync + 'static) {
+        let _ = self.resync.set(Box::new(f));
+    }
+
+    /// Asks the account's sync to run now instead of at its next pass (no-op until [`OpsEngine::on_resync`] is set).
+    pub fn request_sync(&self, account_id: &str) {
+        if let Some(f) = self.resync.get() {
+            f(account_id);
         }
     }
 
@@ -380,6 +401,14 @@ impl OpsEngine {
                 add,
                 remove,
             } => self.label(s, user_id, thread_ids, add, remove).await,
+            Op::CreateLabel {
+                mailbox_id,
+                account_id,
+                name,
+            } => {
+                self.create_label(s, user_id, mailbox_id.as_str(), account_id.as_str(), name)
+                    .await
+            }
             Op::SetSetting { key, value } => self.set_setting(user_id, key, value).await,
             Op::Snooze { thread_ids, until } => self.snooze(s, user_id, thread_ids, until.0).await,
             Op::Unsnooze { thread_ids } => self.unsnooze_now(s, user_id, thread_ids).await,

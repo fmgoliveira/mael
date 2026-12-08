@@ -164,6 +164,28 @@ export async function label(
   ]);
 }
 
+/** A fresh id for a label created on this device. */
+export function newLabelId(): string {
+  return `mb-${crypto.randomUUID().replace(/-/g, '')}`;
+}
+
+/**
+ * Creates the label `name` in `accountId` and adds it to the threads of that account, in one batch: the
+ * label op uses the new id, which the server gives the mailbox. Returns the new id.
+ */
+export async function createLabel(
+  ids: string[],
+  accountId: string,
+  name: string,
+  id: string = newLabelId(),
+): Promise<string> {
+  await mail.dispatch({ op: 'create_label', mailbox_id: id, account_id: accountId, name });
+  const ts = threadsOf(ids).filter((t) => t.account_id === accountId);
+  if (ts.length)
+    await mail.dispatch({ op: 'label', thread_ids: ts.map((t) => t.id), add: [id], remove: [] });
+  return id;
+}
+
 /** Move to a Smart Inbox category and teach the sender rule. */
 export async function setCategory(ids: string[] | undefined, category: Category): Promise<void> {
   const ts = resolve(ids).filter((t) => t.category !== category);

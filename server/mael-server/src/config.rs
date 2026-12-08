@@ -44,6 +44,8 @@ pub struct Config {
     pub microsoft: Option<(String, String)>,
     /// Microsoft tenant (`MAEL_MS_TENANT`): `common` (default), `organizations`, `consumers` or a tenant id.
     pub ms_tenant: String,
+    /// Firebase service-account key file for push (`MAEL_FCM_CREDENTIALS`). Push is off when unset.
+    pub fcm_credentials: Option<PathBuf>,
 }
 
 /// A configuration problem, phrased for the operator.
@@ -169,12 +171,15 @@ impl Config {
             public_url,
             cors_origins,
             master_key,
-            log_filter: get("MAEL_LOG").unwrap_or_else(|| "info".into()),
+            log_filter: get("MAEL_LOG").unwrap_or_else(|| "info,html5ever=error".into()),
             log_format,
             trust_proxy,
             google,
             microsoft,
             ms_tenant,
+            fcm_credentials: get("MAEL_FCM_CREDENTIALS")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from),
         })
     }
 }
@@ -196,11 +201,28 @@ mod tests {
     }
 
     #[test]
+    fn fcm_credentials_are_optional() {
+        let c = cfg(&[("MAEL_MASTER_KEY", KEY)]).unwrap();
+        assert!(c.fcm_credentials.is_none());
+        let c = cfg(&[
+            ("MAEL_MASTER_KEY", KEY),
+            ("MAEL_FCM_CREDENTIALS", "/run/secrets/fcm.json"),
+        ])
+        .unwrap();
+        assert_eq!(
+            c.fcm_credentials.unwrap().to_str(),
+            Some("/run/secrets/fcm.json")
+        );
+        let c = cfg(&[("MAEL_MASTER_KEY", KEY), ("MAEL_FCM_CREDENTIALS", " ")]).unwrap();
+        assert!(c.fcm_credentials.is_none());
+    }
+
+    #[test]
     fn defaults_apply() {
         let c = cfg(&[("MAEL_MASTER_KEY", KEY)]).unwrap();
         assert_eq!(c.bind.to_string(), "127.0.0.1:8080");
         assert_eq!(c.data_dir, PathBuf::from("/data"));
-        assert_eq!(c.log_filter, "info");
+        assert_eq!(c.log_filter, "info,html5ever=error");
         assert!(!c.trust_proxy);
         assert_eq!(c.log_format, LogFormat::Pretty);
     }

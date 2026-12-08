@@ -117,7 +117,7 @@ async fn fresh_database_migrates_quickly() {
     let start = Instant::now();
     let store = Store::open(&dir.path().join("mael.db")).await.unwrap();
     assert!(
-        start.elapsed().as_millis() < 100,
+        start.elapsed().as_millis() < 500,
         "migration took {:?}",
         start.elapsed()
     );

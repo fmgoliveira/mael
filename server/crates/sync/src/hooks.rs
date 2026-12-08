@@ -22,9 +22,13 @@ impl OpsEngine {
         if arrivals.is_empty() {
             return;
         }
-        if let Err(e) = self.run_hooks(account, &arrivals).await {
+        // Late arrivals (already seen in another mailbox) went through the hooks then; they only
+        // get their chance to notify now.
+        let first: Vec<Arrival> = arrivals.iter().filter(|a| !a.late).cloned().collect();
+        if let Err(e) = self.run_hooks(account, &first).await {
             tracing::warn!(account = %account.id, reason = %e, "hooks for new mail failed");
         }
+        self.notify_arrivals(account, &arrivals).await;
     }
 
     async fn run_hooks(&self, account: &AccountRecord, arrivals: &[Arrival]) -> Result<(), String> {

@@ -6,9 +6,7 @@
    */
   import { onMount } from 'svelte';
   import { Editor } from '@tiptap/core';
-  import StarterKit from '@tiptap/starter-kit';
-  import { TextStyleKit } from '@tiptap/extension-text-style';
-  import Image from '@tiptap/extension-image';
+  import { editorExtensions, LINK_PATTERN } from '../editor/extensions';
   import Icon from './Icon.svelte';
   import { TEXT_COLORS } from '../mail/lightTokens';
   import { toasts } from '../toast.svelte';
@@ -86,19 +84,7 @@
     const ed = new Editor({
       element: mount!,
       content: html,
-      extensions: [
-        StarterKit.configure({
-          heading: false,
-          horizontalRule: false,
-          link: {
-            openOnClick: false,
-            autolink: true,
-            HTMLAttributes: { rel: 'noopener noreferrer' },
-          },
-        }),
-        Image.configure({ allowBase64: true, inline: true }),
-        TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false }),
-      ],
+      extensions: editorExtensions(),
       editorProps: {
         attributes: {
           class: 'prose',
@@ -189,8 +175,7 @@
   function applyLink() {
     const href = linkText.trim();
     if (!href || href === 'https://') run((c) => c.unsetLink());
-    else if (/^(https?:|mailto:)/i.test(href))
-      run((c) => c.extendMarkRange('link').setLink({ href }));
+    else if (LINK_PATTERN.test(href)) run((c) => c.extendMarkRange('link').setLink({ href }));
     else toasts.show('Links must start with http:, https: or mailto:', { tone: 'error' });
     menu = null;
   }

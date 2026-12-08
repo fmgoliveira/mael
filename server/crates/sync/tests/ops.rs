@@ -1026,6 +1026,35 @@ async fn role_overrides_win_over_the_guess_and_survive_resync() {
 }
 
 #[tokio::test]
+async fn a_throttled_body_backfill_keeps_the_pass_and_resumes_later() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &mail("Ana <ana@friend.example>", "one", ""), false);
+    e.server
+        .add_message("INBOX", &mail("Rui <rui@friend.example>", "two", ""), false);
+    let mut a = e.server.adapter();
+    a.connect().await.unwrap();
+    let policy = SyncPolicy::default();
+    let bodies = BodyPolicy {
+        since: 0,
+        batch: 10,
+    };
+    // The provider throttles the first body: the pass still succeeds with the mail listed.
+    e.server
+        .fail_next_body(ProviderError::Offline("rate limited".into()));
+    let first = sync_account(&mut a, &e.store, &e.blobs, &e.account, &policy, bodies)
+        .await
+        .unwrap();
+    assert_eq!(first.bodies_fetched, 0);
+    assert_eq!(e.thread_ids().await.len(), 2);
+    // The next pass picks the bodies up.
+    let second = sync_account(&mut a, &e.store, &e.blobs, &e.account, &policy, bodies)
+        .await
+        .unwrap();
+    assert_eq!(second.bodies_fetched, 2);
+}
+
+#[tokio::test]
 async fn provider_search_imports_matches_that_were_not_synced() {
     use mael_sync::adapter::RemoteSearch;
     let e = env().await;
@@ -1160,6 +1189,32 @@ async fn undo_within_the_window_prevents_sending_and_returns_the_draft() {
     assert!(pending(&e.run("send2", send_op("d1", None)).await));
     e.pass(11).await;
     assert_eq!(e.server.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn a_sent_mail_asks_its_account_to_sync_now_so_its_copy_shows() {
+    let e = env().await;
+    e.sync().await;
+    let woken = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let w = woken.clone();
+    e.ops
+        .on_resync(move |id| w.lock().unwrap().push(id.to_owned()));
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.pass(5).await;
+    assert!(
+        woken.lock().unwrap().is_empty(),
+        "nothing is out during the undo window"
+    );
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(*woken.lock().unwrap(), vec!["a1".to_owned()]);
 }
 
 #[tokio::test]
@@ -2414,4 +2469,221 @@ async fn unsubscribe_fails_clearly_without_a_usable_option() {
         .await;
     assert!(failed(&out).contains("web page"));
     assert!(e.server.sent().is_empty());
+}
+
+// ---- push notifications ----
+
+#[derive(Default, Clone)]
+struct Pushes(Arc<std::sync::Mutex<Vec<(String, String, String)>>>);
+
+#[async_trait]
+impl mael_sync::notify::NewMailNotifier for Pushes {
+    async fn new_mail(&self, user_id: &str, account_id: &str, thread_id: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((user_id.into(), account_id.into(), thread_id.into()));
+    }
+}
+
+async fn env_with_pushes() -> (Env, Pushes) {
+    let mut e = env().await;
+    let pushes = Pushes::default();
+    e.ops = e.ops.clone().with_notifier(Arc::new(pushes.clone()));
+    e.sync().await;
+    (e, pushes)
+}
+
+#[tokio::test]
+async fn a_person_in_the_inbox_notifies_once_with_ids_only() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "Ana <ana@friend.example>",
+            "lunch",
+            "In-Reply-To: <lunch-Ana <ana@friend.example>>\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    let t = e.thread_named("lunch").await;
+    let got = pushes.0.lock().unwrap().clone();
+    assert_eq!(got, vec![(USER.into(), "a1".into(), t.as_str().to_owned())]);
+}
+
+#[tokio::test]
+async fn newsletters_do_not_notify_by_default_but_can_be_enabled() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@list.example>",
+            "weekly",
+            "List-Unsubscribe: <mailto:u@list.example>\r\nPrecedence: bulk\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_ne!(e.category_of("weekly").await, "people");
+    assert!(pushes.0.lock().unwrap().is_empty());
+
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    mael_store::settings::set_setting(
+        &mut conn,
+        USER,
+        mael_sync::notify::NOTIFY_CATEGORIES,
+        &serde_json::json!(["people", "invitations", "newsletters", "notifications"]),
+        1,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    e.server.add_message(
+        "INBOX",
+        &mail(
+            "News <news@list.example>",
+            "weekly 2",
+            "List-Unsubscribe: <mailto:u@list.example>\r\nPrecedence: bulk\r\n",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(pushes.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn mail_seen_first_under_a_label_notifies_when_it_reaches_the_inbox() {
+    // A provider-side filter labels the message, and the label happens to sync before the inbox:
+    // the first sight is outside the inbox, which must not cost the notification.
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_mailbox("Lists", None);
+    let raw = mail("Ana <ana@friend.example>", "labelled", "");
+    e.server.add_message("Lists", &raw, false);
+    e.sync_live().await;
+    assert!(pushes.0.lock().unwrap().is_empty());
+    e.server.add_message("INBOX", &raw, false);
+    e.sync_live().await;
+    let t = e.thread_named("labelled").await;
+    assert_eq!(
+        pushes.0.lock().unwrap().clone(),
+        vec![(USER.into(), "a1".into(), t.as_str().to_owned())]
+    );
+    // Seen again later (a flag change), it does not notify twice.
+    e.sync_live().await;
+    assert_eq!(pushes.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn mail_from_yourself_does_not_notify() {
+    let (e, pushes) = env_with_pushes().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Me <me@example.com>", "note to self", ""),
+        false,
+    );
+    e.sync_live().await;
+    assert!(pushes.0.lock().unwrap().is_empty());
+}
+
+// ---- creating labels ----
+
+#[tokio::test]
+async fn a_new_label_exists_at_the_provider_and_can_be_used_at_once() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sync().await;
+    let t = e.thread_ids().await.remove(0);
+    let id = mael_proto::MailboxId::new("new-label-1");
+    for op_id in ["c1", "c2"] {
+        let out = e
+            .run(
+                op_id,
+                Op::CreateLabel {
+                    mailbox_id: id.clone(),
+                    account_id: AccountId::new("a1"),
+                    name: "Receipts".into(),
+                },
+            )
+            .await;
+        assert!(applied(&out), "{op_id} (a retry is harmless): {out:?}");
+    }
+    assert_eq!(e.mailbox_id("Receipts").await, "new-label-1");
+
+    let out = e
+        .run(
+            "c3",
+            Op::Label {
+                thread_ids: vec![t.clone()],
+                add: vec![id.clone()],
+                remove: vec![],
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.server.list("Receipts").len(), 1);
+}
+
+#[tokio::test]
+async fn bad_label_names_and_duplicates_are_refused() {
+    let e = env().await;
+    e.sync().await;
+    for (i, name) in ["", " Padded", "a/b", "back\\slash", "tab\tname"]
+        .iter()
+        .enumerate()
+    {
+        let out = e
+            .run(
+                &format!("b{i}"),
+                Op::CreateLabel {
+                    mailbox_id: mael_proto::MailboxId::new(format!("x{i}")),
+                    account_id: AccountId::new("a1"),
+                    name: (*name).into(),
+                },
+            )
+            .await;
+        assert!(!failed(&out).is_empty(), "{name:?} should be refused");
+    }
+    let long = "x".repeat(101);
+    let out = e
+        .run(
+            "long",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xl"),
+                account_id: AccountId::new("a1"),
+                name: long,
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("100"));
+    // A name that exists already (any case) is refused, folders included.
+    let out = e
+        .run(
+            "dup",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xd"),
+                account_id: AccountId::new("a1"),
+                name: "archive".into(),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("already exists"), "{out:?}");
+    // Somebody else's account is not found.
+    let out = e
+        .run(
+            "other",
+            Op::CreateLabel {
+                mailbox_id: mael_proto::MailboxId::new("xo"),
+                account_id: AccountId::new("nope"),
+                name: "Fine".into(),
+            },
+        )
+        .await;
+    assert!(failed(&out).contains("not found"));
 }

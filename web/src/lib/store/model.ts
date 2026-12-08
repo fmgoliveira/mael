@@ -211,6 +211,46 @@ export function applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex): ThreadSumma
 }
 
 /** Overlays pending ops (oldest first) on the server's truth. */
+/** `boxes` plus a mailbox for each pending `create_label` not known yet, so it shows (and ticks) at once. */
+export function withPendingLabels(boxes: Mailbox[], pending: readonly Op[]): Mailbox[] {
+  const known = new Set(boxes.map((m) => m.id));
+  const created: Mailbox[] = [];
+  for (const op of pending) {
+    if (op.op !== 'create_label' || known.has(op.mailbox_id)) continue;
+    known.add(op.mailbox_id);
+    created.push({
+      id: op.mailbox_id,
+      account_id: op.account_id,
+      name: op.name,
+      role: 'custom',
+      parent_id: null,
+      unread_count: 0,
+      total_count: 0,
+    });
+  }
+  return created.length ? [...boxes, ...created] : boxes;
+}
+
+/** Longest label name the server accepts. */
+export const MAX_LABEL_NAME = 100;
+
+/**
+ * Why `name` cannot be a new label in `accountId`, or null when it can. Same rules as the server's
+ * `labels::name_problem`, plus the name must be new in the account (folders count, case ignored).
+ */
+export function labelNameProblem(name: string, accountId: string, boxes: Mailbox[]): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'The label needs a name.';
+  if (trimmed !== name) return "The name can't start or end with a space.";
+  if ([...name].length > MAX_LABEL_NAME) return 'The name is longer than 100 characters.';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f/\\]/.test(name)) return "The name can't contain / or \\.";
+  const lower = name.toLowerCase();
+  if (boxes.some((m) => m.account_id === accountId && m.name.toLowerCase() === lower))
+    return `A label or folder named ${name} already exists.`;
+  return null;
+}
+
 export function applyPending(
   base: ThreadSummary,
   pending: readonly Op[],

@@ -45,7 +45,7 @@ pub struct Tuning {
 impl Default for Tuning {
     fn default() -> Self {
         Self {
-            units_per_second: 80.0,
+            units_per_second: 50.0,
             backoff: Duration::from_secs(1),
             retries: 5,
         }
@@ -69,6 +69,24 @@ pub enum Cost {
 pub(crate) struct Bucket {
     tokens: f64,
     last: Instant,
+    /// Spending rate right now: halved whenever Google throttles, restored after a quiet spell.
+    rate: f64,
+    /// Nobody on this account calls Gmail before this instant (Google said to slow down).
+    blocked_until: Option<Instant>,
+    throttled_at: Option<Instant>,
+}
+
+impl Bucket {
+    /// Back to full speed after ten quiet minutes.
+    fn recover(&mut self, now: Instant, cap: f64) {
+        if self.rate < cap
+            && self
+                .throttled_at
+                .is_none_or(|t| now.duration_since(t) > Duration::from_secs(600))
+        {
+            self.rate = cap;
+        }
+    }
 }
 
 /// The rate budget of one Google account, shared by every client opened for it (sync, send,
@@ -82,6 +100,9 @@ impl Budget {
         Self(Arc::new(Mutex::new(Bucket {
             tokens: tuning.units_per_second,
             last: Instant::now(),
+            rate: tuning.units_per_second,
+            blocked_until: None,
+            throttled_at: None,
         })))
     }
 }
@@ -154,7 +175,8 @@ impl Client {
             let mut b = self.bucket.lock().await;
             let cap = self.tuning.units_per_second;
             let now = Instant::now();
-            b.tokens = (b.tokens + now.duration_since(b.last).as_secs_f64() * cap).min(cap);
+            b.recover(now, cap);
+            b.tokens = (b.tokens + now.duration_since(b.last).as_secs_f64() * b.rate).min(cap);
             b.last = now;
             b.tokens -= need;
             return;
@@ -164,17 +186,23 @@ impl Client {
                 let mut b = self.bucket.lock().await;
                 let now = Instant::now();
                 let cap = self.tuning.units_per_second;
-                b.tokens = (b.tokens + now.duration_since(b.last).as_secs_f64() * cap).min(cap);
-                b.last = now;
-                // A call can cost more than the bucket holds (a send is 100 units, the bucket
-                // 80): it waits for a full bucket and leaves the rest as debt, or it would wait
-                // forever.
-                let ready = need.min(cap);
-                if b.tokens >= ready {
-                    b.tokens -= need;
-                    return;
+                if let Some(until) = b.blocked_until.filter(|u| *u > now) {
+                    until - now
+                } else {
+                    b.recover(now, cap);
+                    b.tokens =
+                        (b.tokens + now.duration_since(b.last).as_secs_f64() * b.rate).min(cap);
+                    b.last = now;
+                    // A call can cost more than the bucket holds (a send is 100 units, the bucket
+                    // 80): it waits for a full bucket and leaves the rest as debt, or it would wait
+                    // forever.
+                    let ready = need.min(cap);
+                    if b.tokens >= ready {
+                        b.tokens -= need;
+                        return;
+                    }
+                    Duration::from_secs_f64((ready - b.tokens) / b.rate)
                 }
-                Duration::from_secs_f64((ready - b.tokens) / cap)
             };
             tokio::time::sleep(wait).await;
         }
@@ -247,9 +275,16 @@ impl Client {
                         reason.as_str(),
                         "rateLimitExceeded" | "userRateLimitExceeded" | "quotaExceeded"
                     ));
+            if throttled {
+                // Google counts per user: everything on this account stops, and slows down.
+                let wait = self.throttled(attempt, retry_after).await;
+                tracing::warn!(%status, attempt, wait_secs = wait.as_secs(), "gmail quota hit, backing off");
+            }
             if (throttled || status.is_server_error()) && attempt < self.tuning.retries {
                 tracing::debug!(%status, attempt, "gmail asked to slow down");
-                self.pause(attempt, retry_after).await;
+                if !throttled {
+                    self.pause(attempt, retry_after).await;
+                }
                 attempt += 1;
                 continue;
             }
@@ -270,6 +305,26 @@ impl Client {
                 s => ProviderError::Rejected(format!("{s}: {message}")),
             });
         }
+    }
+
+    /// Records a quota hit on the shared budget: the account is blocked for a while (the
+    /// server's `Retry-After`, else a growing delay) and spends at half the rate afterwards.
+    async fn throttled(&self, attempt: u32, retry_after: Option<Duration>) -> Duration {
+        let grown = self.tuning.backoff * 30 * 2u32.saturating_pow(attempt.min(4));
+        let wait = retry_after
+            .unwrap_or(grown)
+            .max(grown / 2)
+            .min(Duration::from_secs(300));
+        let mut b = self.bucket.lock().await;
+        let now = Instant::now();
+        let until = now + wait;
+        if b.blocked_until.is_none_or(|u| u < until) {
+            b.blocked_until = Some(until);
+        }
+        b.throttled_at = Some(now);
+        b.rate = (b.rate / 2.0).max(10.0_f64.min(self.tuning.units_per_second));
+        b.tokens = 0.0;
+        wait
     }
 
     async fn pause(&self, attempt: u32, retry_after: Option<Duration>) {

@@ -225,13 +225,19 @@ pub async fn sync_account(
         let Some(rm) = by_local_id.get(p.mailbox_id.as_str()) else {
             continue;
         };
-        match adapter.fetch_body(rm, &p.remote_id).await {
+        match adapter.fetch_body_background(rm, &p.remote_id).await {
             Ok(raw) => {
                 store_body(store, blobs, &account.user_id, &p.message_id, &raw).await?;
                 report.bodies_fetched += 1;
             }
             // Deleted since the listing; the next incremental sync removes it.
             Err(ProviderError::NotFound(_)) => {}
+            // Throttled or offline: the mail itself is synced; the rest of the bodies wait for a
+            // later pass instead of failing this one (and retrying the whole batch in a loop).
+            Err(e) if e.is_transient() => {
+                tracing::info!(account = %account.id, error = %e, "background bodies paused until the next pass");
+                break;
+            }
             Err(e) => return Err(e.into()),
         }
     }

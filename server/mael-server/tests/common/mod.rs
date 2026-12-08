@@ -85,6 +85,7 @@ impl TestApp {
             ops,
             oauth,
             img_allow_private: false,
+            push: None,
             key,
             trust_proxy: true,
             cors_origins,

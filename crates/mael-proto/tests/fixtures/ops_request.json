@@ -1,0 +1,204 @@
+{
+  "ops": [
+    {
+      "id": "o0",
+      "op": "archive",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o1",
+      "op": "undone",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o2",
+      "op": "trash",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o3",
+      "op": "spam",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o4",
+      "mailbox_id": "mb1",
+      "op": "move",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "add": [
+        "a"
+      ],
+      "id": "o5",
+      "op": "label",
+      "remove": [
+        "b"
+      ],
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "account_id": "a1",
+      "id": "o6",
+      "mailbox_id": "mb-new",
+      "name": "Receipts",
+      "op": "create_label"
+    },
+    {
+      "id": "o7",
+      "op": "mark_read",
+      "read": true,
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o8",
+      "op": "star",
+      "starred": false,
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "apply_to_sender": true,
+      "category": "invitations",
+      "id": "o9",
+      "op": "set_category",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o10",
+      "op": "pin",
+      "pinned": true,
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "id": "o11",
+      "op": "snooze",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ],
+      "until": 1800000000000
+    },
+    {
+      "id": "o12",
+      "op": "unsnooze",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "draft": {
+        "attachments": [
+          {
+            "content_id": null,
+            "filename": "notes.pdf",
+            "id": "u1",
+            "mime": "application/pdf",
+            "size": 12345
+          }
+        ],
+        "bcc": [
+          {
+            "email": "me@example.com",
+            "name": null
+          }
+        ],
+        "body_html": "<p>Looks good.</p>",
+        "body_text": "Looks good.",
+        "cc": [],
+        "id": "d1",
+        "identity_id": "i1",
+        "in_reply_to": "m1",
+        "subject": "Re: Q1 planning",
+        "to": [
+          {
+            "email": "ana@example.com",
+            "name": "Ana"
+          }
+        ]
+      },
+      "id": "o13",
+      "op": "save_draft"
+    },
+    {
+      "draft_id": "d1",
+      "id": "o14",
+      "op": "delete_draft"
+    },
+    {
+      "draft_id": "d1",
+      "id": "o15",
+      "op": "send",
+      "remind_after_days": 3,
+      "send_at": 1800000000000
+    },
+    {
+      "after_days": 5,
+      "id": "o16",
+      "op": "remind",
+      "thread_ids": [
+        "t1",
+        "t2"
+      ]
+    },
+    {
+      "draft_id": "d1",
+      "id": "o17",
+      "op": "cancel_send"
+    },
+    {
+      "email": "spam@example.com",
+      "id": "o18",
+      "op": "block_sender"
+    },
+    {
+      "email": "friend@example.com",
+      "id": "o19",
+      "op": "allow_sender"
+    },
+    {
+      "id": "o20",
+      "mark_done": true,
+      "op": "unsubscribe",
+      "thread_id": "t1"
+    },
+    {
+      "id": "o21",
+      "key": "density",
+      "op": "set_setting",
+      "value": {
+        "mode": "compact"
+      }
+    }
+  ]
+}

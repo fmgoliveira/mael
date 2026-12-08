@@ -60,7 +60,11 @@
       .map((t) => t.id);
   }
 
+  /** Folding a category removes its rows from the list; they must not play the swipe-away exit. */
+  let quietUntil = 0;
+
   function toggleCollapsed(group: Group) {
+    quietUntil = Date.now() + 500;
     const c = settings.value.collapsedGroups;
     settings.set(
       'collapsedGroups',
@@ -263,6 +267,7 @@
   {density}
   label="Conversations"
   resetKey="{view}|{mode}|{ui.inboxTab}"
+  noGhosts={() => Date.now() < quietUntil}
   scrollToKey={list.cursorId}
   activeKey={list.cursorId}
   row={entryRow}

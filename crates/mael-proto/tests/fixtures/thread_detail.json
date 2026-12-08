@@ -1,0 +1,82 @@
+{
+  "messages": [
+    {
+      "account_id": "a1",
+      "flags": {
+        "answered": true,
+        "draft": false,
+        "flagged": true,
+        "seen": false
+      },
+      "has_attachments": true,
+      "headers": {
+        "bcc": [],
+        "cc": [
+          {
+            "email": "bo@example.com",
+            "name": "Bo"
+          }
+        ],
+        "date": 1796000000000,
+        "from": [
+          {
+            "email": "ana@example.com",
+            "name": "Ana Ribeiro"
+          }
+        ],
+        "in_reply_to": "prev@example.com",
+        "message_id": "abc@example.com",
+        "references": [
+          "prev@example.com"
+        ],
+        "reply_to": [],
+        "subject": "Q1 planning",
+        "to": [
+          {
+            "email": "me@example.com",
+            "name": null
+          }
+        ]
+      },
+      "id": "m1",
+      "mailbox_ids": [
+        "inbox"
+      ],
+      "size": 48213,
+      "snippet": "Can you review the deck?",
+      "thread_id": "t1"
+    }
+  ],
+  "thread": {
+    "account_id": "a1",
+    "category": "people",
+    "has_attachments": true,
+    "id": "t1",
+    "labels": [
+      "inbox",
+      "mb-work"
+    ],
+    "last_date": 1796000000000,
+    "message_count": 3,
+    "muted": true,
+    "participants": [
+      {
+        "email": "ana@example.com",
+        "name": "Ana Ribeiro"
+      },
+      {
+        "email": "me@example.com",
+        "name": null
+      }
+    ],
+    "pinned": true,
+    "reminder_at": null,
+    "screened": false,
+    "snippet": "Can you review the deck?",
+    "snoozed_until": 1796100000000,
+    "sort_date": 1796000100000,
+    "subject": "Q1 planning",
+    "unread": true,
+    "wake_reason": "snooze"
+  }
+}

@@ -234,3 +234,20 @@ describe('shortcuts act on the row under the pointer', () => {
     expect(list.targets()).toEqual(['a']);
   });
 });
+
+describe('create label', () => {
+  it('queues create_label before the label op that uses the new id', async () => {
+    state.threads.set('x', thread('x', { account_id: 'a2' }));
+    const id = await actions.createLabel(['1', '2', 'x'], 'a1', 'Receipts', 'mb-new');
+    expect(id).toBe('mb-new');
+    expect(ops()).toEqual([
+      { op: 'create_label', mailbox_id: 'mb-new', account_id: 'a1', name: 'Receipts' },
+      { op: 'label', thread_ids: ['1', '2'], add: ['mb-new'], remove: [] },
+    ]);
+  });
+
+  it('makes fresh ids', () => {
+    expect(actions.newLabelId()).toMatch(/^mb-[0-9a-f]{32}$/);
+    expect(actions.newLabelId()).not.toBe(actions.newLabelId());
+  });
+});

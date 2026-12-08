@@ -115,3 +115,27 @@ pub struct EventsAuth {
     /// Current access token.
     pub token: String,
 }
+
+/// Body of `PUT /api/v1/push/token`: the push registration token of this device.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PushTokenRequest {
+    /// FCM registration token issued by Firebase to this app install.
+    pub token: String,
+}
+
+impl std::fmt::Debug for PushTokenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PushTokenRequest").finish_non_exhaustive()
+    }
+}
+
+/// Response of `GET /api/v1/push/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PushStatus {
+    /// The server has Firebase credentials (`MAEL_FCM_CREDENTIALS`).
+    pub enabled: bool,
+    /// This device has registered a push token.
+    pub registered: bool,
+}

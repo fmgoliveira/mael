@@ -5,6 +5,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -144,6 +145,23 @@ object MaelShadowsDark {
     const val shadowSm = "0 1px 2px #00000066"
     const val shadowPop = "0 0 0 1px #FFFFFF14, 0 8px 24px #00000080"
     const val shadowWindow = "0 0 0 1px #FFFFFF1A, 0 24px 64px #000000A6"
+}
+
+/** One layer of a CSS box-shadow: offset, blur and spread in dp. */
+data class MaelShadowLayer(val x: Dp, val y: Dp, val blur: Dp, val spread: Dp, val color: Color)
+
+/** Shadow tokens as layers, light theme (drawn with Modifier.dropShadow, first layer on top). */
+object MaelShadowLayersLight {
+    val shadowSm = listOf(MaelShadowLayer(0.dp, 1.dp, 2.dp, 0.dp, Color(0x0F000000)))
+    val shadowPop = listOf(MaelShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x0D000000)), MaelShadowLayer(0.dp, 8.dp, 24.dp, 0.dp, Color(0x14000000)))
+    val shadowWindow = listOf(MaelShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x0F000000)), MaelShadowLayer(0.dp, 24.dp, 64.dp, 0.dp, Color(0x2E000000)))
+}
+
+/** Shadow tokens as layers, dark theme (drawn with Modifier.dropShadow, first layer on top). */
+object MaelShadowLayersDark {
+    val shadowSm = listOf(MaelShadowLayer(0.dp, 1.dp, 2.dp, 0.dp, Color(0x66000000)))
+    val shadowPop = listOf(MaelShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x14FFFFFF)), MaelShadowLayer(0.dp, 8.dp, 24.dp, 0.dp, Color(0x80000000)))
+    val shadowWindow = listOf(MaelShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, Color(0x1AFFFFFF)), MaelShadowLayer(0.dp, 24.dp, 64.dp, 0.dp, Color(0xA6000000)))
 }
 
 /** Font family stacks (CSS strings); the theme maps them to bundled fonts. */

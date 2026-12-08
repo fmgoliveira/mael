@@ -1,0 +1,37 @@
+{
+  "next_cursor": "c2",
+  "threads": [
+    {
+      "account_id": "a1",
+      "category": "people",
+      "has_attachments": true,
+      "id": "t1",
+      "labels": [
+        "inbox",
+        "mb-work"
+      ],
+      "last_date": 1796000000000,
+      "message_count": 3,
+      "muted": true,
+      "participants": [
+        {
+          "email": "ana@example.com",
+          "name": "Ana Ribeiro"
+        },
+        {
+          "email": "me@example.com",
+          "name": null
+        }
+      ],
+      "pinned": true,
+      "reminder_at": null,
+      "screened": false,
+      "snippet": "Can you review the deck?",
+      "snoozed_until": 1796100000000,
+      "sort_date": 1796000100000,
+      "subject": "Q1 planning",
+      "unread": true,
+      "wake_reason": "snooze"
+    }
+  ]
+}

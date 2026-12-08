@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{Category, Draft, DraftId, MailboxId, OpId, ThreadId, Timestamp};
+use crate::{AccountId, Category, Draft, DraftId, MailboxId, OpId, ThreadId, Timestamp};
 
 /// One mutation requested by a client. Operations are idempotent and applied optimistically by the client first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -43,6 +43,17 @@ pub enum Op {
         add: Vec<MailboxId>,
         /// Labels to remove.
         remove: Vec<MailboxId>,
+    },
+    /// Create a label (a folder on providers without labels) in an account. The client picks the
+    /// new `mailbox_id`, so it can use it in a following `label` op at once; repeating the op
+    /// with the same mailbox id is harmless.
+    CreateLabel {
+        /// Id the new mailbox gets.
+        mailbox_id: MailboxId,
+        /// Account that gets the label.
+        account_id: AccountId,
+        /// Display name, 1 to 100 characters, without `/`, `\\` or control characters.
+        name: String,
     },
     /// Mark threads read or unread.
     MarkRead {

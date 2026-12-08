@@ -71,8 +71,8 @@ const POLL: Duration = Duration::from_secs(30);
 const FETCH_PARALLEL: usize = 8;
 
 /// Messages kept for a short while so a message that sits in several labels is fetched once.
-const CACHE_TTL: Duration = Duration::from_secs(120);
-const CACHE_MAX: usize = 4000;
+const CACHE_TTL: Duration = Duration::from_secs(900);
+const CACHE_MAX: usize = 12000;
 
 #[derive(Deserialize)]
 struct Profile {
@@ -185,6 +185,22 @@ pub struct GmailAdapter {
 }
 
 impl GmailAdapter {
+    /// One message in raw (RFC 822) form, spending `cost` from the account's budget.
+    async fn raw_message(&self, remote_id: &str, cost: Cost) -> ProviderResult<Vec<u8>> {
+        let m: GMessage = self
+            .client
+            .get(
+                &format!("/messages/{remote_id}"),
+                &[("format", "raw".to_owned())],
+                cost,
+            )
+            .await?;
+        decode_raw(
+            m.raw
+                .as_deref()
+                .ok_or_else(|| ProviderError::Protocol("no raw body".into()))?,
+        )
+    }
     /// Wraps an API client.
     pub fn new(client: Client) -> Self {
         Self {
@@ -588,19 +604,17 @@ impl ProviderAdapter for GmailAdapter {
         _mailbox: &RemoteMailbox,
         remote_id: &str,
     ) -> ProviderResult<Vec<u8>> {
-        let m: GMessage = self
-            .client
-            .get(
-                &format!("/messages/{remote_id}"),
-                &[("format", "raw".to_owned())],
-                Cost::Interactive,
-            )
-            .await?;
-        decode_raw(
-            m.raw
-                .as_deref()
-                .ok_or_else(|| ProviderError::Protocol("no raw body".into()))?,
-        )
+        self.raw_message(remote_id, Cost::Interactive).await
+    }
+
+    async fn fetch_body_background(
+        &mut self,
+        _mailbox: &RemoteMailbox,
+        remote_id: &str,
+    ) -> ProviderResult<Vec<u8>> {
+        // Waits for the account's budget and its cooldown after a quota hit, like the rest of
+        // sync: only a message the person opens may jump the queue.
+        self.raw_message(remote_id, Cost::Normal).await
     }
 
     async fn apply(&mut self, op: &ProviderOp) -> ProviderResult<ApplyOutcome> {

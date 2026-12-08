@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data: https:; frame-src 'self'"
+    />
+    <title>Mael editor</title>
+  </head>
+  <body>
+    <div id="editor"></div>
+    <div id="signature" hidden>
+      <div class="sig-head">
+        <span class="sig-label">Signature</span>
+        <button
+          type="button"
+          id="signature-edit"
+          title="Edit the text for this message"
+          aria-pressed="false"
+        >
+          Edit
+        </button>
+      </div>
+      <div id="signature-frame"></div>
+      <!-- The whole signature is a tap target too; the Edit button is the keyboard path. -->
+      <button type="button" id="signature-hit" tabindex="-1" aria-label="Edit signature"></button>
+    </div>
+    <div id="quote" hidden>
+      <button type="button" id="quote-toggle" aria-label="Show quoted text" aria-expanded="false">
+        •••
+      </button>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
