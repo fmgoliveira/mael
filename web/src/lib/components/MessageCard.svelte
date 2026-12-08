@@ -2,7 +2,9 @@
   import type { Message } from '../proto/Message';
   import type { MessageBody } from '../proto/MessageBody';
   import { displayName, formatBytes, fullTime, listTime } from '../format';
-  import { downloadAttachment, loadBody } from '../mail/bodies';
+  import { isDesktop } from '../platform';
+  import { shellMenu } from '../platform/shellmenu.svelte';
+  import { downloadAttachment, loadBody, saveAttachmentAs } from '../mail/bodies';
   import { settings } from '../settings.svelte';
   import { mail } from '../sync/mail.svelte';
   import { ApiException } from '../api';
@@ -197,6 +199,21 @@
                 class="tile"
                 onclick={() => downloadAttachment(message.id, f.id, f.filename ?? 'attachment')}
                 title="Download"
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  const name = f.filename ?? 'attachment';
+                  shellMenu.open(e.clientX, e.clientY, [
+                    {
+                      label: isDesktop() ? 'Save and open' : 'Download',
+                      icon: 'download',
+                      run: () => void downloadAttachment(message.id, f.id, name),
+                    },
+                    {
+                      label: 'Save as…',
+                      run: () => void saveAttachmentAs(message.id, f.id, name),
+                    },
+                  ]);
+                }}
               >
                 <span class="fi"><Icon name="file" size={18} /></span>
                 <span class="fn">{f.filename ?? 'attachment'}</span>
