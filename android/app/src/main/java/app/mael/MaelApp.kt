@@ -92,6 +92,7 @@ class AppContainer(private val app: Application) {
     val actions: Actions by lazy { Actions(mail) }
     val settingsApi: SettingsRepository by lazy { SettingsRepository(api) { engine.syncNow() } }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
+    val recentSearches: app.mael.ui.search.RecentSearches by lazy { app.mael.ui.search.RecentSearches(app) }
 
     /** Senders' pictures (`GET avatars?email=`), cached in memory and in `cache/avatars`. */
     val avatars: AvatarLoader<ImageBitmap> by lazy {

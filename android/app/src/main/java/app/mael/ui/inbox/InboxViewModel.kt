@@ -166,6 +166,16 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         selected.value = emptySet()
     }
 
+    /** Saved views and the number of messages waiting to send, for the drawer (fetched when it opens). */
+    val views = MutableStateFlow<List<app.mael.data.proto.View>>(emptyList())
+    val scheduledCount = MutableStateFlow(0)
+
+    /** Reloads [views] and [scheduledCount]; failures keep what is shown (offline). */
+    fun refreshLibrary() {
+        viewModelScope.launch { runCatching { c.mail.views() }.onSuccess { views.value = it } }
+        viewModelScope.launch { runCatching { c.mail.scheduled() }.onSuccess { scheduledCount.value = it.size } }
+    }
+
     private fun targets(ids: Collection<String>) = ids.mapNotNull { state.value.threads[it] }
 
     /** Runs a list action on [ids] (a swipe or the selection bar). Snooze needs [until]. */

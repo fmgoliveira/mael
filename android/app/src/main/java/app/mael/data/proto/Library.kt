@@ -46,3 +46,10 @@ data class ContactSuggestion(val name: String? = null, val email: String)
 
 @Serializable
 data class ContactSuggestions(val suggestions: List<ContactSuggestion>)
+
+/** `POST /search/remote` body: asks the mail providers for older matches. */
+@Serializable
+data class RemoteSearchRequest(val q: String)
+
+@Serializable
+data class RemoteSearchResponse(val imported: Int, val failed: Int)

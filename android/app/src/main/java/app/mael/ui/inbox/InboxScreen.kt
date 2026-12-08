@@ -98,6 +98,9 @@ fun InboxScreen(
     onOpenThread: (String) -> Unit,
     onCompose: () -> Unit,
     onSettings: () -> Unit,
+    onSearch: () -> Unit = {},
+    onOpenView: (app.mael.data.proto.View) -> Unit = {},
+    onScheduled: () -> Unit = {},
 ) {
     val vm: InboxViewModel = viewModel { InboxViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -116,6 +119,9 @@ fun InboxScreen(
     val mailboxes by produceState(emptyList<Mailbox>()) { container.mail.mailboxes.collect { value = it } }
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var drawer by rememberSaveable { mutableStateOf(false) }
+    val views by vm.views.collectAsStateWithLifecycle()
+    val scheduledCount by vm.scheduledCount.collectAsStateWithLifecycle()
+    LaunchedEffect(drawer) { if (drawer) vm.refreshLibrary() }
 
     LaunchedEffect(vm) {
         merge(
@@ -152,7 +158,7 @@ fun InboxScreen(
                 if (sel) {
                     SelectionBar(count = state.selected.size, onClose = vm::clearSelection) { action -> act(action, state.selected) }
                 } else {
-                    ListBar(state.title, offline, onMenu = { drawer = true })
+                    ListBar(state.title, offline, onMenu = { drawer = true }, onSearch = onSearch)
                 }
             }
             if (state.view == ALL_INBOXES && state.settings.smartInbox == SmartInboxMode.Tabs) {
@@ -222,6 +228,11 @@ fun InboxScreen(
             onView = vm::setView,
             onCompose = onCompose,
             onSettings = onSettings,
+            onSearch = onSearch,
+            views = views,
+            scheduledCount = scheduledCount,
+            onOpenView = onOpenView,
+            onScheduled = onScheduled,
         )
     }
 
@@ -312,7 +323,7 @@ internal fun ThreadList(
 
 /** The list bar (web `.bar`): menu, then the title in the display face (20/28, 650). */
 @Composable
-internal fun ListBar(title: String, offline: Boolean, onMenu: () -> Unit) {
+internal fun ListBar(title: String, offline: Boolean, onMenu: () -> Unit, onSearch: (() -> Unit)? = null) {
     val colors = MaelTheme.colors
     Row(
         Modifier.fillMaxWidth().height(68.dp).padding(start = MaelSpacing.space2, end = MaelSpacing.space4),
@@ -331,6 +342,7 @@ internal fun ListBar(title: String, offline: Boolean, onMenu: () -> Unit) {
             )
             if (offline) Text("Offline. Changes are saved and sent later.", style = MaelTheme.type.caption, color = colors.inkSubtle)
         }
+        if (onSearch != null) IconButton(MaelIcons.Search, "Search", onClick = onSearch)
     }
 }
 

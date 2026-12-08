@@ -29,5 +29,11 @@ object Routes {
         val attachments: List<String> = emptyList(),
     )
 
+    /** Search; [q] starts a query (a saved view opens as a search of its filter). */
+    @Serializable data class Search(val q: String = "", val title: String = "", val sort: String = "")
+
+    /** Mail waiting to go out (web `ScheduledList`). */
+    @Serializable data object Scheduled
+
     @Serializable data object Settings
 }
