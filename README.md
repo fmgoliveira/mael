@@ -19,7 +19,7 @@
 
 Mael is a personal-scale replacement for Spark, inspired by Spark and Notion Mail and built to stay light on RAM and CPU. One small Rust server talks to your mail providers and keeps everything in sync; the web app, the Windows app and the Android app are thin, fast clients of that server.
 
-> **Status:** early releases (`v0.x`). It is used daily by its author, but expect rough edges. Single user per server, no AI features, by design (see [Non-goals](#non-goals)). This is a personal project: there are no support or stability promises, though issues and pull requests are welcome.
+> **Status:** version 1.0. It is used daily by its author. Single user per server, no AI features, by design (see [Non-goals](#non-goals)). This is a personal project: there are no support promises, though issues and pull requests are welcome.
 
 ## Features
 

@@ -4,7 +4,7 @@ Mael handles email and the credentials that reach it, so security reports are ta
 
 ## Supported versions
 
-Only the latest release (`v0.x`) receives security fixes.
+Only the latest release receives security fixes.
 
 ## Reporting a vulnerability
 
