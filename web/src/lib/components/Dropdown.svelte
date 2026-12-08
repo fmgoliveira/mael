@@ -85,7 +85,7 @@
     {id}
     type="button"
     class="btn"
-    aria-label={label}
+    aria-label={`${label}: ${current?.label ?? placeholder}`}
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-controls={open ? `${uid}-list` : undefined}

@@ -70,13 +70,17 @@
 </script>
 
 <article class="card" class:open={expanded} class:unread={!message.flags.seen}>
+  <!-- Collapsed: the whole line is one button. Expanded: it holds the reply buttons, so only the mouse
+       toggles it and a real "Collapse" button is among them. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
     class="head"
-    role="button"
-    tabindex="0"
-    aria-expanded={expanded}
+    role={expanded ? undefined : 'button'}
+    tabindex={expanded ? undefined : 0}
+    aria-expanded={expanded ? undefined : false}
     onclick={ontoggle}
-    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
+    onkeydown={(e) =>
+      !expanded && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), ontoggle())}
   >
     <Avatar address={from} size={expanded ? 40 : 24} />
     <div class="who">
@@ -103,6 +107,17 @@
         onclick={(e) => e.stopPropagation()}
         onkeydown={(e) => e.stopPropagation()}
       >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="Collapse message"
+          aria-expanded="true"
+          title="Collapse"
+          onclick={ontoggle}
+        >
+          <Icon name="chevron-down" size={14} />
+        </Button>
         <Button
           variant="ghost"
           size="sm"

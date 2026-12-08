@@ -9,14 +9,16 @@ test('J/K move the cursor, E marks done, Z undoes', async ({ page, context }) =>
   const server = await installMock(context, new MockServer({ threads: 12 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  await expect(page.locator('[role=option]').first()).toBeVisible();
-  const first = page.locator('[role=option]').first();
+  await expect(page.locator('[role=row][aria-selected]').first()).toBeVisible();
+  const first = page.locator('[role=row][aria-selected]').first();
   const firstText = await first.textContent();
 
   await page.keyboard.press('j');
   await page.keyboard.press('j');
   await page.keyboard.press('k');
-  const cursor = page.locator('[role=option][aria-selected=true], [role=option].cursor').first();
+  const cursor = page
+    .locator('[role=row][aria-selected=true], [role=row][aria-selected].cursor')
+    .first();
   await expect(cursor).toBeVisible();
 
   await page.keyboard.press('e');
@@ -85,7 +87,7 @@ test('Ctrl+Shift+D cycles density', async ({ page, context }) => {
   await page.goto('/mail/all_inboxes');
   const h = () =>
     page
-      .locator('[role=option]')
+      .locator('[role=row][aria-selected]')
       .first()
       .evaluate((e) => e.getBoundingClientRect().height);
   const before = await h();

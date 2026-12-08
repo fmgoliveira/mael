@@ -42,7 +42,7 @@
 
 <div class="settings">
   <nav aria-label="Settings">
-    <button class="item back" type="button" aria-label="Back to mail" onclick={backToMail}>
+    <button class="item back" type="button" onclick={backToMail}>
       <Icon name="chevron-left" size={16} /><span class="lbl">Back to mail</span>
       <kbd class="m-kbd lbl">Esc</kbd>
     </button>

@@ -29,11 +29,11 @@ test('no long task during Done, Snooze, composer open and close', async ({ page,
   await installMock(context, new MockServer({ threads: 200 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  await expect(page.locator('[role=option]').first()).toBeVisible();
+  await expect(page.locator('[role=row][aria-selected]').first()).toBeVisible();
   await plain(page);
   await page.waitForTimeout(500);
   await watchLongTasks(page);
-  const first = page.locator('[role=option]').nth(2);
+  const first = page.locator('[role=row][aria-selected]').nth(2);
   await first.hover();
   await first.getByRole('button', { name: 'Mark as done' }).click();
   await page.waitForTimeout(450);

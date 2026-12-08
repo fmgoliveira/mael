@@ -61,7 +61,7 @@ test('virtualized: 10k conversations keep the DOM small and scroll smoothly', as
   expect(await page.locator('[data-thread-id]').count()).toBeLessThan(60);
   // Measure frame times while scrolling through the list.
   const stats = await page.evaluate(async () => {
-    const el = document.querySelector('[role=listbox]') as HTMLElement;
+    const el = document.querySelector('[role=grid]') as HTMLElement;
     const deltas: number[] = [];
     let last = performance.now();
     let y = 0;
@@ -96,7 +96,7 @@ test('moving a conversation to another category updates the group and teaches th
   const server = await installMock(context, new MockServer({ threads: 20 }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/mail/all_inboxes');
-  const row = page.locator('[role=option]', { hasText: 'Lunch on Thursday?' }).first();
+  const row = page.locator('[role=row][aria-selected]', { hasText: 'Lunch on Thursday?' }).first();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Newsletters' }).click();
   await expect

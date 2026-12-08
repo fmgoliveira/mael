@@ -192,7 +192,8 @@
 <div
   class="scroller"
   class:settled
-  role="listbox"
+  role="grid"
+  aria-rowcount={shown.length}
   tabindex="0"
   aria-label={label}
   aria-activedescendant={activeKey ? `row-${activeKey}` : undefined}
@@ -211,12 +212,15 @@
         style:--lx={s.vec ? `${s.vec.x}px` : undefined}
         style:--ly={s.vec ? `${s.vec.y}px` : undefined}
         id="row-{s.entry.key}"
-        role={s.entry.kind === 'header' || s.entry.kind === 'section' ? 'presentation' : 'option'}
+        role="row"
+        aria-rowindex={idx + 1}
         aria-selected={s.entry.kind === 'thread' ? s.entry.key === activeKey : undefined}
         style:transform="translate3d(0, {geometry.tops[idx]}px, 0)"
         style:height="{heightOf(s.entry)}px"
       >
-        {@render row(s.entry, { leaving: s.leaving })}
+        <div class="cell" role="gridcell">
+          {@render row(s.entry, { leaving: s.leaving })}
+        </div>
       </div>
     {/each}
   </div>
@@ -243,6 +247,9 @@
     position: absolute;
     inset: 0 0 auto 0;
     will-change: transform;
+  }
+  .cell {
+    height: 100%;
   }
   .settled .slot {
     transition:

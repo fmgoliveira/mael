@@ -55,7 +55,7 @@
   });
 </script>
 
-<!-- The wrapper is the option (see CompactList); inner controls are real buttons. -->
+<!-- The wrapper is a grid row (see CompactList); inner controls are real buttons. -->
 <div
   class="row {density}"
   class:unread={thread.unread}
@@ -202,7 +202,7 @@
   .row.selected {
     background: var(--bg-selected);
   }
-  :global([role='listbox']:focus-visible) .row.cursor {
+  :global([role='grid']:focus-visible) .row.cursor {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
