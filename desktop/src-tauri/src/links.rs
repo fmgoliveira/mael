@@ -43,6 +43,43 @@ impl LinkQueue {
     }
 }
 
+/// The schemes a clicked link may hand to the OS. Anything else (`file:`, `javascript:`, custom
+/// protocol handlers) is refused: mail content is untrusted.
+pub fn is_openable(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    !lower.contains(['\r', '\n', '\0', ' '])
+        && (lower.starts_with("https://") || lower.starts_with("http://") || is_mailto(&lower))
+}
+
+/// Opens a link in the default browser (or mail app for `mailto:`). No shell is involved, so the
+/// URL cannot inject commands.
+#[tauri::command]
+pub fn open_external(url: String) -> Result<(), String> {
+    let url = url.trim();
+    if !is_openable(url) {
+        return Err("only http, https and mailto links can be opened".into());
+    }
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Delivers a link to the main window (queued until it is ready) and brings the app forward.
 /// Anything that is not a `mailto:` link is ignored.
 pub fn deliver(app: &AppHandle, url: &str) {
@@ -69,6 +106,18 @@ pub fn take_pending_links(window: WebviewWindow, state: State<'_, AppState>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_and_mailto_links_open() {
+        assert!(is_openable("https://example.com/a?b=1&c=2"));
+        assert!(is_openable("HTTP://example.com"));
+        assert!(is_openable("mailto:a@b.c"));
+        assert!(!is_openable("file:///c:/windows/system32/calc.exe"));
+        assert!(!is_openable("javascript:alert(1)"));
+        assert!(!is_openable("ms-msdt:/id x"));
+        assert!(!is_openable("https://x.io\nfile:///c"));
+        assert!(!is_openable("https://x.io --flag"));
+    }
 
     #[test]
     fn only_mailto_is_accepted() {

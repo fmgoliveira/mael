@@ -4,6 +4,8 @@
  * disk and must be told which server to talk to.
  */
 
+import { invoke } from './tauri';
+
 const SERVER_KEY = 'mael.server';
 
 /** True inside the Tauri shell (the Windows app). */
@@ -68,4 +70,30 @@ export async function checkServer(url: string, doFetch: typeof fetch = fetch): P
   } catch {
     return false;
   }
+}
+
+/**
+ * Opens a link outside the app. In the browser that is a new tab; in the Windows app the webview
+ * has no tabs, so the shell hands the URL to the default browser.
+ */
+export function openExternal(url: string): void {
+  if (isDesktop())
+    void invoke('open_external', { url }).catch((e) =>
+      console.error('open_external failed', url, e),
+    );
+  else window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * Click handler that sends http(s)/mailto links to {@link openExternal} in the Windows app (where
+ * `target="_blank"` and plain navigation do nothing). A no-op in the browser, which already works.
+ */
+export function interceptLinks(e: MouseEvent): void {
+  if (!isDesktop() || e.defaultPrevented || e.button !== 0) return;
+  const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+  if (!a) return;
+  const href = a.getAttribute('href') ?? '';
+  if (!/^(https?:|mailto:)/i.test(href)) return;
+  e.preventDefault();
+  openExternal(a.href);
 }

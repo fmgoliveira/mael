@@ -10,7 +10,7 @@
   } from '../mail/render';
   import { theme } from '../theme.svelte';
   import { settings } from '../settings.svelte';
-  import { serverBase } from '../platform';
+  import { interceptLinks, serverBase } from '../platform';
 
   let {
     body,
@@ -84,6 +84,8 @@
       forceCard = true;
       return;
     }
+    // Clicks inside the frame do not reach the page's own listener.
+    doc.addEventListener('click', interceptLinks);
     measure();
     observer = new ResizeObserver(measure);
     observer.observe(doc.documentElement);

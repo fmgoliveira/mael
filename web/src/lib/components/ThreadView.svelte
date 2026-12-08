@@ -10,7 +10,7 @@
   import type { UnsubscribeInfo } from '../proto/UnsubscribeInfo';
   import { whenText } from '../schedule';
   import Button from './Button.svelte';
-  import { isDesktop } from '../platform';
+  import { isDesktop, openExternal } from '../platform';
   import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import EmptyState from './EmptyState.svelte';
@@ -129,7 +129,7 @@
   let unsubBusy = $state(false);
   async function leaveList(markDone: boolean) {
     if (unsub?.method === 'url' && unsub.url) {
-      window.open(unsub.url, '_blank', 'noopener,noreferrer');
+      openExternal(unsub.url);
       return;
     }
     unsubBusy = true;
