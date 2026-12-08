@@ -29,6 +29,7 @@ import app.mael.data.sync.SyncEngine
 import app.mael.data.sync.SyncWorker
 import app.mael.push.Notifier
 import app.mael.push.PushManager
+import app.mael.ui.search.RecentSearches
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +93,7 @@ class AppContainer(private val app: Application) {
     val actions: Actions by lazy { Actions(mail) }
     val settingsApi: SettingsRepository by lazy { SettingsRepository(api) { engine.syncNow() } }
     val prefs: PrefsRepository by lazy { PrefsRepository(app) }
+    val recentSearches: RecentSearches by lazy { RecentSearches(app) }
 
     /** Senders' pictures (`GET avatars?email=`), cached in memory and in `cache/avatars`. */
     val avatars: AvatarLoader<ImageBitmap> by lazy {

@@ -158,13 +158,34 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         tab.value = t
     }
 
+    /** True only while a pull-to-refresh the person started runs; background syncs must not show the pull handle. */
+    val pulling = MutableStateFlow(false)
+
     fun refresh() {
-        viewModelScope.launch { c.engine.syncNow() }
+        if (pulling.value) return
+        pulling.value = true
+        viewModelScope.launch {
+            try {
+                c.engine.syncNow()
+            } finally {
+                pulling.value = false
+            }
+        }
     }
 
     fun toggleSelect(id: String) = selected.update { if (id in it) it - id else it + id }
     fun clearSelection() {
         selected.value = emptySet()
+    }
+
+    /** Saved views and the number of messages waiting to send, for the drawer (fetched when it opens). */
+    val views = MutableStateFlow<List<app.mael.data.proto.View>>(emptyList())
+    val scheduledCount = MutableStateFlow(0)
+
+    /** Reloads [views] and [scheduledCount]; failures keep what is shown (offline). */
+    fun refreshLibrary() {
+        viewModelScope.launch { runCatching { c.mail.views() }.onSuccess { views.value = it } }
+        viewModelScope.launch { runCatching { c.mail.scheduled() }.onSuccess { scheduledCount.value = it.size } }
     }
 
     private fun targets(ids: Collection<String>) = ids.mapNotNull { state.value.threads[it] }

@@ -2,6 +2,14 @@ package app.mael.data.mail
 
 import app.mael.data.net.ApiClient
 import app.mael.data.proto.Account
+import app.mael.data.proto.ContactSuggestion
+import app.mael.data.proto.ContactSuggestions
+import app.mael.data.proto.RemoteSearchRequest
+import app.mael.data.proto.RemoteSearchResponse
+import app.mael.data.proto.ScheduledSend
+import app.mael.data.proto.ThreadPage
+import app.mael.data.proto.View
+import kotlinx.serialization.builtins.ListSerializer
 import app.mael.data.proto.Identity
 import app.mael.data.proto.Mailbox
 import app.mael.data.proto.Message
@@ -131,6 +139,29 @@ class MailRepository(
         val detail = api.get("threads/$id", ThreadDetail.serializer())
         cache.putThreadDetail(detail.thread, detail.messages)
     }
+
+    /** One page of server-side search (`GET search`); pass [cursor] from the last page for the next. */
+    suspend fun search(q: String, cursor: String? = null, limit: Int = 50): ThreadPage {
+        val path = "search?q=${enc(q)}&limit=$limit" + (cursor?.let { "&cursor=${enc(it)}" } ?: "")
+        return api.get(path, ThreadPage.serializer())
+    }
+
+    /** Asks the providers for older matches (`POST search/remote`). */
+    suspend fun searchProviders(q: String): RemoteSearchResponse =
+        api.post("search/remote", RemoteSearchRequest(q), RemoteSearchRequest.serializer(), RemoteSearchResponse.serializer())
+
+    /** People you write to, matching [q] (`GET contacts/suggest`). */
+    suspend fun suggestContacts(q: String): List<ContactSuggestion> =
+        api.get("contacts/suggest?q=${enc(q)}&limit=6", ContactSuggestions.serializer()).suggestions
+
+    /** The saved views (`GET views`), in the order the person arranged them. */
+    suspend fun views(): List<View> =
+        api.get("views", ListSerializer(View.serializer())).sortedBy { it.position }
+
+    /** Mail waiting to go out: scheduled, inside the undo window, or failed (`GET scheduled`). */
+    suspend fun scheduled(): List<ScheduledSend> = api.get("scheduled", ListSerializer(ScheduledSend.serializer()))
+
+    private fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
 
     /** A message body: from the cache, else fetched and cached for offline reading. */
     suspend fun body(messageId: String): MessageBody {

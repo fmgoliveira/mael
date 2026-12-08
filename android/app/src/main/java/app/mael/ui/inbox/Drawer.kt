@@ -118,6 +118,11 @@ fun MailDrawer(
     onView: (String) -> Unit,
     onCompose: () -> Unit,
     onSettings: () -> Unit,
+    onSearch: () -> Unit = {},
+    views: List<app.mael.data.proto.View> = emptyList(),
+    scheduledCount: Int = 0,
+    onOpenView: (app.mael.data.proto.View) -> Unit = {},
+    onScheduled: () -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val reduced = MaelTheme.reducedMotion
@@ -171,6 +176,7 @@ fun MailDrawer(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(MaelSpacing.space3))
+            DrawerRow("Search", active = false, onClick = { onClose(); onSearch() }) { tint -> Icon(MaelIcons.Search, size = 18.dp, tint = tint) }
             val gatekeeper = state.counts["new_senders"] ?: 0
             Unified.filter { it.view != "new_senders" || gatekeeper > 0 }.forEach { item ->
                 DrawerRow(
@@ -179,6 +185,15 @@ fun MailDrawer(
                     count = state.counts[item.view],
                     onClick = { onView(item.view); onClose() },
                 ) { tint -> Icon(item.icon, size = 18.dp, tint = tint) }
+            }
+            if (scheduledCount > 0) {
+                DrawerRow("Scheduled", active = false, count = scheduledCount, onClick = { onClose(); onScheduled() }) { tint -> Icon(MaelIcons.Clock, size = 18.dp, tint = tint) }
+            }
+            if (views.isNotEmpty()) {
+                SectionLabel("Views", Modifier.padding(start = MaelSpacing.space3, top = MaelSpacing.space5, bottom = MaelSpacing.space1))
+                views.forEach { v ->
+                    DrawerRow(v.name, active = false, onClick = { onClose(); onOpenView(v) }) { tint -> Icon(MaelIcons.Layers, size = 18.dp, tint = tint) }
+                }
             }
             if (state.accounts.isNotEmpty()) {
                 SectionLabel("Accounts", Modifier.padding(start = MaelSpacing.space3, top = MaelSpacing.space5, bottom = MaelSpacing.space1))

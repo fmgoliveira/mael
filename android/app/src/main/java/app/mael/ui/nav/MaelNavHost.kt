@@ -24,6 +24,8 @@ import app.mael.AppContainer
 import app.mael.ui.composer.ComposerScreen
 import app.mael.ui.inbox.InboxScreen
 import app.mael.ui.login.LoginScreen
+import app.mael.ui.search.ScheduledScreen
+import app.mael.ui.search.SearchScreen
 import app.mael.ui.settings.SettingsScreen
 import app.mael.ui.theme.MaelTheme
 import app.mael.ui.thread.ThreadScreen
@@ -78,6 +80,26 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                         onOpenThread = { nav.navigate(Routes.Thread(it)) },
                         onCompose = { nav.navigate(Routes.Composer()) },
                         onSettings = { nav.navigate(Routes.Settings) },
+                        onSearch = { nav.navigate(Routes.Search()) },
+                        onOpenView = { v -> nav.navigate(Routes.Search(v.filter, v.name, v.sort.name)) },
+                        onScheduled = { nav.navigate(Routes.Scheduled) },
+                    )
+                }
+                screen<Routes.Search> { entry ->
+                    SearchScreen(
+                        container = container,
+                        initial = entry.toRoute<Routes.Search>().q,
+                        title = entry.toRoute<Routes.Search>().title,
+                        sort = entry.toRoute<Routes.Search>().sort,
+                        onBack = { nav.popBackStack() },
+                        onOpenThread = { nav.navigate(Routes.Thread(it)) },
+                    )
+                }
+                screen<Routes.Scheduled> {
+                    ScheduledScreen(
+                        container = container,
+                        onBack = { nav.popBackStack() },
+                        onEdit = { draftId -> nav.navigate(Routes.Composer(mode = "draft", draftId = draftId)) },
                     )
                 }
                 screen<Routes.Thread> { entry ->
