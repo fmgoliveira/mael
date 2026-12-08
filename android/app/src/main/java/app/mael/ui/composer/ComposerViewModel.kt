@@ -349,7 +349,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         viewModelScope.launch {
             if (touched && hasContent()) {
                 save()
-                c.pendingToast.value = Toast("Draft saved")
+                c.pendingToast.value = Toast("Draft saved", fromComposer = true)
             } else if (persisted) {
                 c.mail.perform(Op.DeleteDraft(draftId))
             }
@@ -362,7 +362,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         autosave?.cancel()
         viewModelScope.launch {
             if (persisted) c.mail.perform(Op.DeleteDraft(draftId))
-            c.pendingToast.value = Toast("Draft discarded")
+            c.pendingToast.value = Toast("Draft discarded", fromComposer = true)
             then()
         }
     }
@@ -400,7 +400,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
                 } else {
                     null
                 }
-                c.pendingToast.value = Toast(message, undo, long = undo != null)
+                c.pendingToast.value = Toast(message, undo, long = undo != null, fromComposer = true)
                 then()
             } catch (_: Exception) {
                 _state.update { it.copy(sending = false, problem = "Couldn't queue the message. It is saved as a draft.") }

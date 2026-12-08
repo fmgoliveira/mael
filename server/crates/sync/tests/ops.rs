@@ -1163,6 +1163,32 @@ async fn undo_within_the_window_prevents_sending_and_returns_the_draft() {
 }
 
 #[tokio::test]
+async fn a_sent_mail_asks_its_account_to_sync_now_so_its_copy_shows() {
+    let e = env().await;
+    e.sync().await;
+    let woken = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let w = woken.clone();
+    e.ops
+        .on_resync(move |id| w.lock().unwrap().push(id.to_owned()));
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.run("send", send_op("d1", None)).await;
+    e.pass(5).await;
+    assert!(
+        woken.lock().unwrap().is_empty(),
+        "nothing is out during the undo window"
+    );
+    e.pass(11).await;
+    assert_eq!(e.server.sent().len(), 1);
+    assert_eq!(*woken.lock().unwrap(), vec!["a1".to_owned()]);
+}
+
+#[tokio::test]
 async fn too_late_to_undo_once_it_has_gone_out() {
     let e = env().await;
     e.sync().await;

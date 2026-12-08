@@ -131,6 +131,11 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
 
     fun showImages(id: String) = imagesShown.update { it + id }
 
+    /** Takes back what a toast offers to undo (a reply sent from here, within its undo window). */
+    fun undo(u: Undoable) {
+        viewModelScope.launch { c.actions.undo(u) }
+    }
+
     /** Flips one message between its dark version and its original colours. */
     fun toggleDark(m: Message) = darkOverride.update { it + (m.id to !state.value.darkFor(m)) }
 

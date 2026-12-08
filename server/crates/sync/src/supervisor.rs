@@ -108,6 +108,13 @@ impl Supervisor {
     /// Lets the sync passes run the hooks of [`OpsEngine::after_sync`] for new mail.
     #[must_use]
     pub fn with_ops(self, ops: crate::ops::OpsEngine) -> Self {
+        // A sent mail's copy is fetched at once (weak: the engine must not keep the tasks alive).
+        let weak = Arc::downgrade(&self.inner);
+        ops.on_resync(move |id| {
+            if let Some(inner) = weak.upgrade() {
+                Supervisor { inner }.sync_now(id);
+            }
+        });
         let _ = self.inner.ops.set(ops);
         self
     }

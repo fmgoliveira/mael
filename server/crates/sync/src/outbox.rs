@@ -443,6 +443,9 @@ impl OpsEngine {
         }
         self.after_sent(entry, &rec).await;
         self.store.announce().await;
+        // Fetch the copy in Sent now: without this it waits for the next pass (minutes when only the
+        // inbox is watched), and the reply is missing from its conversation and from Sent meanwhile.
+        self.request_sync(&out.account.id);
         Ok(())
     }
 

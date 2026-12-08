@@ -14,6 +14,7 @@ use mael_store::Store;
 use mael_sync::adapter::{ProviderAdapter, ProviderError};
 use mael_sync::conformance::sample_message;
 use mael_sync::fake::FakeServer;
+use mael_sync::ops::OpsEngine;
 use mael_sync::supervisor::{AdapterFactory, Supervisor, SupervisorConfig};
 
 struct Factory(FakeServer);
@@ -34,9 +35,14 @@ struct Env {
     store: Store,
     server: FakeServer,
     sup: Supervisor,
+    ops: OpsEngine,
 }
 
 async fn env() -> Env {
+    env_waiting(Duration::from_millis(50)).await
+}
+
+async fn env_waiting(idle_wait: Duration) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("mael.db")).await.unwrap();
     let blobs = BlobStore::open(dir.path()).await.unwrap();
@@ -44,18 +50,15 @@ async fn env() -> Env {
     let cfg = SupervisorConfig {
         backoff_min: Duration::from_millis(150),
         backoff_max: Duration::from_millis(300),
-        idle_wait: Duration::from_millis(50),
+        idle_wait,
         auth_retry: Duration::from_secs(30),
         body_window_days: 365,
         body_batch: 50,
     };
-    let sup = Supervisor::new(
-        store.clone(),
-        blobs,
-        MasterKey::from_bytes([7; 32]),
-        Arc::new(Factory(server.clone())),
-        cfg,
-    );
+    let factory: Arc<dyn AdapterFactory> = Arc::new(Factory(server.clone()));
+    let key = MasterKey::from_bytes([7; 32]);
+    let ops = OpsEngine::new(store.clone(), blobs.clone(), key.clone(), factory.clone());
+    let sup = Supervisor::new(store.clone(), blobs, key, factory, cfg).with_ops(ops.clone());
     let rec = AccountRecord {
         id: "a1".into(),
         user_id: "u1".into(),
@@ -77,6 +80,7 @@ async fn env() -> Env {
         store,
         server,
         sup,
+        ops,
     }
 }
 
@@ -122,6 +126,35 @@ async fn syncs_and_picks_up_new_mail() {
     e.server
         .add_message("INBOX", &sample_message(2, "two"), false);
     e.sup.sync_now("a1");
+    for _ in 0..100 {
+        if message_count(&e.store).await == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(message_count(&e.store).await, 2);
+    e.sup.shutdown();
+}
+
+#[tokio::test]
+async fn the_engine_can_wake_an_accounts_sync_without_waiting_for_the_next_pass() {
+    // Passes are far apart here: only a wake-up brings the new message in quickly.
+    let e = env_waiting(Duration::from_secs(60)).await;
+    e.server
+        .add_message("INBOX", &sample_message(1, "one"), false);
+    e.sup.start("a1");
+    for _ in 0..100 {
+        if message_count(&e.store).await == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(message_count(&e.store).await, 1);
+
+    // As after a send: the copy lands in Sent, and the engine asks for a sync.
+    e.server
+        .add_message("Sent", &sample_message(2, "two"), true);
+    e.ops.request_sync("a1");
     for _ in 0..100 {
         if message_count(&e.store).await == 2 {
             break;

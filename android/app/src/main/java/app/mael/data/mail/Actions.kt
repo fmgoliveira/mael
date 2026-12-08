@@ -12,8 +12,12 @@ fun newLabelId(): String = "mb-" + java.util.UUID.randomUUID().toString().replac
 /** A done action the user can take back from the toast. */
 data class Undoable(val message: String, val queueId: String, val inverse: List<Op>)
 
-/** A message for the next screen to show: plain, or with Undo ([long] for a send's undo window). */
-data class Toast(val message: String, val undo: Undoable? = null, val long: Boolean = false)
+/**
+ * A message for the next screen to show: plain, or with Undo ([long] for a send's undo window).
+ * [fromComposer]: the composer closed with it, so the conversation it returns to shows it too (a reply's
+ * "Message sent" must not wait until the person is back in the list).
+ */
+data class Toast(val message: String, val undo: Undoable? = null, val long: Boolean = false, val fromComposer: Boolean = false)
 
 /**
  * Thread actions with their undo. Port of web/src/lib/actions/index.ts: undo withdraws the op if

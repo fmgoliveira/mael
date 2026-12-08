@@ -1,5 +1,11 @@
 package app.mael.ui.thread
 
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
+import app.mael.ui.components.ToastHost
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import app.mael.data.proto.Op
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -123,6 +129,19 @@ fun ThreadScreen(
     // The dock steps aside while reading down and comes back on the way up (or at the end).
     // Read only inside [Isolated], so showing or hiding the dock does not recompose the conversation.
     val dockShown = rememberSaveable { mutableStateOf(true) }
+    // Back from the composer (a reply, a draft kept or dropped): say so here, with its Undo.
+    val toasts = remember { SnackbarHostState() }
+    LaunchedEffect(vm) {
+        container.pendingToast.filter { it?.fromComposer == true }.filterNotNull().collect { t ->
+            container.pendingToast.value = null
+            val r = toasts.showSnackbar(
+                t.message,
+                actionLabel = t.undo?.let { "Undo" },
+                duration = if (t.long) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (r == SnackbarResult.ActionPerformed) t.undo?.let(vm::undo)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -182,6 +201,7 @@ fun ThreadScreen(
                 onMore = { more = true },
             )
         }
+        ToastHost(toasts, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
     }
 
     Sheet(more, onDismiss = { more = false }) {
