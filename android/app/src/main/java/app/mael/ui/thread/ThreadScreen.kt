@@ -452,22 +452,7 @@ private fun ReadyBody(
     val files = body.attachments.filter { !it.inline }
     if (files.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
-            files.forEach { a ->
-                Row(
-                    Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(colors.hoverFill, RoundedCornerShape(MaelRadius.radiusMd))
-                        .padding(horizontal = MaelSpacing.space3),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2),
-                ) {
-                    Icon(MaelIcons.File, size = 18.dp, tint = colors.inkSubtle)
-                    Text(a.filename ?: "attachment", style = MaelTheme.type.label, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(formatBytes(a.size), style = MaelTheme.type.caption, color = colors.inkSubtle)
-                }
-            }
+            files.forEach { a -> AttachmentRow(message.id, a, server, apiHttp) }
         }
     }
 }
