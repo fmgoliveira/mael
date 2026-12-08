@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mael film</title>
+<style>
+@font-face{font-family:"Bricolage Grotesque";src:url("../../../design/brand/src/BricolageGrotesque.ttf");font-weight:200 800}
+@font-face{font-family:"Instrument Serif";font-style:italic;src:url("fonts/InstrumentSerif-Italic.ttf")}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:720px;overflow:hidden;background:#eceef3}
+body{font-family:Inter,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#stage{position:relative;width:1280px;height:720px;overflow:hidden;background:#eceef3}
+.blob{position:absolute;border-radius:50%;filter:blur(70px)}
+.grain{position:absolute;inset:0;opacity:.35;mix-blend-mode:multiply;pointer-events:none}
+.scene{position:absolute;inset:0;opacity:0;will-change:opacity}
+.hl{position:absolute;left:0;right:0;top:34px;text-align:center;font-size:27px;font-weight:650;letter-spacing:-.02em;color:#1f1f1d}
+.hl i,.big i{font-family:"Instrument Serif",serif;font-weight:400;font-size:1.18em;letter-spacing:0}
+.sub{position:absolute;left:0;right:0;top:76px;text-align:center;font-size:13px;color:#6b6a66}
+.big{position:absolute;left:0;right:0;text-align:center;font-size:44px;font-weight:650;letter-spacing:-.025em;color:#1f1f1d}
+.center{position:absolute;left:0;right:0;text-align:center}
+
+/* tokens: light + dark */
+.light{--bg:#fff;--sb:#f7f7f5;--panel:#ffffffd9;--raised:#fff;--hover:#f1f1ef;--sel:#edeff8;--inset:#f3f3f1;--line:#ecece9;--ls:#d6d6d3;--ink:#1f1f1d;--mut:#6b6a66;--sub:#72716d;--acc:#5163c4;--onacc:#fff;--accsoft:#edeff9;--accink:#3e4fa8;--snz:#9a5b00;--snzsoft:#fdf1dc;--done:#1c7048;--donesoft:#e3f4ea;--a1:#2a8da0;--a2:#d9622b;--a3:#1f9d6b;--a4:#9b4dca;--shwin:0 0 0 1px #0000000f,0 24px 64px #0000002e;--shpop:0 0 0 1px #0000000d,0 8px 24px #00000024;--lbl-bg:#e2ebfb;--lbl-ink:#2350b8;--lg-bg:#e1f1e6;--lg-ink:#2c6b45;--lo-bg:#fbe7d9;--lo-ink:#a44b12;--lp-bg:#eee6f8;--lp-ink:#6b3fa8;--canvas:#f2f3f8}
+.dark{--bg:#191919;--sb:#202020;--panel:#1919199e;--raised:#252525;--hover:#2a2a2a;--sel:#252c45;--inset:#1e1e1e;--line:#2c2c2c;--ls:#3b3b3b;--ink:#ededeb;--mut:#a5a4a0;--sub:#8c8b87;--acc:#7c95ff;--onacc:#0e1430;--accsoft:#232b47;--accink:#9baeff;--snz:#f0b354;--snzsoft:#3a2e17;--done:#5bc98f;--donesoft:#16301f;--a1:#5cc3d6;--a2:#f4a672;--a3:#5bc98f;--a4:#c3a4f0;--shwin:0 0 0 1px #ffffff1a,0 24px 64px #000000a6;--shpop:0 0 0 1px #ffffff14,0 8px 24px #00000080;--lbl-bg:#1e2b47;--lbl-ink:#93b4f5;--lg-bg:#1d3527;--lg-ink:#86d4a3;--lo-bg:#43281a;--lo-ink:#f4a672;--lp-bg:#30243f;--lp-ink:#c3a4f0;--canvas:#131315}
+
+.win{position:absolute;display:flex;overflow:hidden;border-radius:12px;background:var(--canvas);color:var(--ink);box-shadow:var(--shwin);font-size:13px}
+.win .glow{position:absolute;inset:0;background:radial-gradient(500px 300px at 0 0,#5163c438,transparent 70%),radial-gradient(500px 300px at 100% 100%,#9b4dca2b,transparent 70%)}
+.dark.win .glow{background:radial-gradient(500px 300px at 0 0,#7c95ff52,transparent 70%),radial-gradient(500px 300px at 100% 100%,#c3a4f040,transparent 70%)}
+.sidebar{position:relative;width:196px;flex:none;padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.sidebar .logo{height:22px;margin:2px 6px 12px;display:block}
+.nav{display:flex;align-items:center;gap:9px;height:30px;padding:0 8px;border-radius:6px;color:var(--mut);font-weight:500;font-size:12.5px;white-space:nowrap}
+.nav.on{background:var(--sel);color:var(--ink)}
+.nav .ic{width:15px;height:15px;flex:none;opacity:.85}
+.nav .n{margin-left:auto;font-size:11px;color:var(--sub)}
+.nav .dot{width:9px;height:9px;border-radius:50%;margin:0 3px;flex:none}
+.sbh{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);margin:12px 8px 4px}
+.panel{position:relative;flex:1;margin:8px 8px 8px 0;border-radius:10px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--line)}
+.dark .panel{background:#191919}
+.top{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line)}
+.search{flex:1;max-width:300px;height:28px;border-radius:6px;background:var(--inset);display:flex;align-items:center;padding:0 10px;color:var(--sub);font-size:12px;gap:7px}
+.tabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line);height:38px;flex:none}
+.tab{position:relative;padding:6px 11px;font-size:12.5px;font-weight:550;color:var(--mut);border-radius:6px 6px 0 0;white-space:nowrap}
+.tab .c{margin-left:5px;font-size:11px;color:var(--sub);font-weight:500}
+.tab.on{color:var(--ink)}
+.tab .bar{position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--acc);opacity:0}
+.tab.on .bar{opacity:1}
+.list{flex:1;overflow:hidden;position:relative}
+.row{position:relative;display:flex;align-items:center;gap:10px;height:44px;padding:0 14px 0 12px;border-bottom:1px solid var(--line);overflow:hidden;white-space:nowrap}
+.row .stripe{width:3px;height:22px;border-radius:2px;flex:none}
+.row .av{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11px;font-weight:650;color:#fff}
+.row .from{width:130px;flex:none;font-weight:500;color:var(--mut);overflow:hidden;text-overflow:ellipsis}
+.row.unread .from{font-weight:650;color:var(--ink)}
+.row .body{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--sub)}
+.row .body b{font-weight:550;color:var(--ink)}
+.row.unread .body b{font-weight:650}
+.row .time{font-size:11.5px;color:var(--sub);flex:none;width:44px;text-align:right}
+.row.sel{background:var(--sel)}
+.row .chip{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:4px;flex:none}
+.cur{position:absolute;width:20px;height:20px;z-index:50;filter:drop-shadow(0 1px 2px #0005);pointer-events:none}
+.kcap{position:absolute;display:grid;place-items:center;min-width:40px;height:40px;padding:0 12px;border-radius:9px;background:#fff;color:#1f1f1d;font-weight:600;font-size:15px;box-shadow:0 0 0 1px #0000001a,0 3px 0 #0000001f,0 10px 24px #00000026;font-family:Inter,sans-serif}
+.toast{position:absolute;display:flex;align-items:center;gap:12px;padding:0 8px 0 14px;height:40px;border-radius:10px;background:var(--raised);box-shadow:var(--shpop);color:var(--ink);font-size:12.5px;font-weight:550}
+.toast u{text-decoration:none;color:var(--accink);font-weight:650;padding:4px 8px;border-radius:5px;background:var(--accsoft)}
+.pop{position:absolute;border-radius:10px;background:var(--raised);box-shadow:var(--shpop);color:var(--ink);padding:5px;font-size:12.5px}
+.pop .it{display:flex;align-items:center;gap:9px;height:32px;padding:0 10px;border-radius:6px;color:var(--ink);font-weight:500}
+.pop .it span{margin-left:auto;color:var(--sub);font-size:11.5px;padding-left:18px}
+.pop .it.on{background:var(--sel)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 13px;border-radius:6px;font-weight:600;font-size:12.5px;background:var(--acc);color:var(--onacc)}
+.btn.ghost{background:var(--hover);color:var(--ink)}
+.kbd{font-size:10.5px;font-weight:600;padding:1px 5px;border-radius:4px;background:var(--hover);color:var(--mut);box-shadow:0 0 0 1px var(--line)}
+svg.i{stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.term{position:absolute;border-radius:12px;background:#15161b;box-shadow:0 0 0 1px #ffffff14,0 24px 64px #0000004d;color:#d8dbe6;font-family:"JetBrains Mono",Consolas,"DejaVu Sans Mono",monospace;font-size:18px;padding:0 0 18px}
+.term .bar{height:34px;display:flex;align-items:center;gap:7px;padding:0 14px;border-bottom:1px solid #ffffff12}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#ffffff2e}
+.term pre{padding:16px 20px;line-height:1.7;white-space:pre-wrap}
+.stat{position:absolute;text-align:center}
+.stat .v{font-size:84px;font-weight:650;letter-spacing:-.04em;color:#1f1f1d;line-height:1}
+.stat .v small{font-size:.42em;font-weight:600;letter-spacing:0}
+.stat .l{margin-top:10px;font-size:12.5px;color:#6b6a66}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="blob" id="b1" style="width:620px;height:360px;left:-80px;top:560px;background:#9fb4f5"></div>
+  <div class="blob" id="b2" style="width:560px;height:340px;left:420px;top:600px;background:#f7c9a8"></div>
+  <div class="blob" id="b3" style="width:620px;height:380px;left:760px;top:540px;background:#c9a9f0"></div>
+  <svg class="grain" width="1280" height="720"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0"/></filter><rect width="1280" height="720" filter="url(#n)"/></svg>
+  <div id="scenes"></div>
+</div>
+<script>
+/* ---------- helpers ---------- */
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const E={out:x=>1-Math.pow(1-x,3),inout:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,lin:x=>x,back:x=>{const c=1.5;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)}};
+const P=(t,a,d,e=E.out)=>e(clamp((t-a)/d));
+const lerp=(a,b,k)=>a+(b-a)*k;
+function h(tag,cls,html,style){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;if(style)e.style.cssText=style;return e}
+const SCENES=[];
+function scene(start,end,build){const el=h('div','scene light');document.getElementById('scenes').appendChild(el);const upd=build(el);SCENES.push({start,end,el,upd});}
+function fadeY(el,k,dy=14){el.style.opacity=k;el.style.transform=`translateY(${(1-k)*dy}px)`}
+function blurIn(el,k){el.style.opacity=k;el.style.filter=`blur(${(1-k)*10}px)`;el.style.transform=`translateY(${(1-k)*8}px)`}
+const ICON={
+ inbox:'<svg class="i ic" viewBox="0 0 24 24"><path d="M4 13l2-7h12l2 7v5H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg>',
+ done:'<svg class="i ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>',
+ pin:'<svg class="i ic" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>',
+ clock:'<svg class="i ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+ send:'<svg class="i ic" viewBox="0 0 24 24"><path d="M4 12l16-7-6 15-3-6z"/></svg>',
+ draft:'<svg class="i ic" viewBox="0 0 24 24"><path d="M5 19l1-4L16 5l3 3L9 18z"/></svg>',
+ star:'<svg class="i ic" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.6.6-4.2 3.8 1.2 5.5-5-2.9-5 2.9 1.2-5.5L4 9.6 9.6 9z"/></svg>',
+ search:'<svg class="i" width="14" height="14" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>',
+ pen:'<svg class="i" width="14" height="14" viewBox="0 0 24 24"><path d="M5 19l1-4L16 5l3 3L9 18z"/></svg>'
+};
+const CURSOR='<svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 2l12 7.5-5.2 1.3 3 5.3-2.2 1.2-3-5.3L3.5 15z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+function cursor(){return h('div','cur',CURSOR)}
+function moveCursor(el,t,keys){ // keys: [[t,x,y,click?]]
+  let a=keys[0],b=keys[keys.length-1];
+  for(let i=0;i<keys.length-1;i++){if(t>=keys[i][0]&&t<keys[i+1][0]){a=keys[i];b=keys[i+1];break}}
+  if(t<keys[0][0]){a=b=keys[0]} else if(t>=keys[keys.length-1][0]){a=b=keys[keys.length-1]}
+  const k=a===b?1:E.inout(clamp((t-a[0])/(b[0]-a[0])));
+  el.style.left=lerp(a[1],b[1],k)+'px';el.style.top=lerp(a[2],b[2],k)+'px';
+  let s=1;for(const kk of keys){if(kk[3]){const d=t-kk[0];if(d>0&&d<.22)s=.82+.18*Math.abs(d-.11)/.11}}
+  el.style.transform=`scale(${s})`;
+}
+function headline(el,html,sub){const a=h('div','hl',html);const b=h('div','sub',sub||'');el.append(a,b);return(t,t0=.15)=>{blurIn(a,P(t,t0,.7));b.style.opacity=P(t,t0+.35,.7)*.95}}
+
+/* ---------- demo data (invented) ---------- */
+const ACC={1:{n:'Personal',k:'Gmail',c:'var(--a1)'},2:{n:'Work',k:'Microsoft 365',c:'var(--a2)'},3:{n:'Studio',k:'IMAP',c:'var(--a3)'}};
+const ROWS=[
+ {s:'Lena Fischer',subj:'Q3 roadmap review',snip:'Attached the draft, can you look before Thursday?',t:'9:41',a:2,cat:'people',u:1,pin:1},
+ {s:'Design sync',subj:'Invitation: Thu 14:00',snip:'Maya Okafor invited you to a meeting',t:'9:20',a:2,cat:'inv',u:1},
+ {s:'Tomás Rivera',subj:'Lunch Thursday?',snip:'There is a new place near the station',t:'8:57',a:1,cat:'people',u:1},
+ {s:'Harbor Bank',subj:'Your statement is ready',snip:'View your November statement',t:'8:30',a:1,cat:'notif'},
+ {s:'The Weekly Fold',subj:'Issue 128: Small software',snip:'This week: tools that stay out of the way',t:'8:02',a:3,cat:'news',u:1},
+ {s:'Hana Sato',subj:'Re: Contract draft',snip:'Looks good to me, signing tonight',t:'Mon',a:2,cat:'people'},
+ {s:'Build bot',subj:'Deploy succeeded · main',snip:'All 214 checks passed in 3m 12s',t:'Mon',a:3,cat:'notif'},
+ {s:'Studio Pine',subj:'Invoice 0042',snip:'Thanks for the quick turnaround',t:'Sun',a:3,cat:'people'},
+ {s:'Orbit Café',subj:'Your receipt',snip:'Thank you for your order',t:'Sun',a:1,cat:'notif'},
+ {s:'Fieldnotes',subj:'The slow web, revisited',snip:'A short reading list for the weekend',t:'Sat',a:1,cat:'news'}
+];
+const AVC=['#5163c4','#d9622b','#2a8da0','#9b4dca','#1f9d6b','#c9407a'];
+function rowEl(r,i){
+  const e=h('div','row'+(r.u?' unread':''));
+  e.innerHTML=`<span class="stripe" style="background:${ACC[r.a].c}"></span><span class="av" style="background:${AVC[i%6]}">${r.s[0]}</span><span class="from">${r.s}</span><span class="body"><b>${r.subj}</b> &nbsp;${r.snip}</span>${r.pin?'<span style="color:var(--acc);display:flex">'+ICON.pin.replace('ic"','ic" style="width:13px;height:13px"')+'</span>':''}<span class="time">${r.t}</span>`;
+  return e;
+}
+function sidebar(theme,opts={}){
+  const sb=h('div','sidebar');
+  sb.innerHTML=`<img class="logo" src="../../../design/brand/svg/logo-${theme}.svg" style="width:auto">`+
+  `<div class="nav on" data-n="all">${ICON.inbox}Inbox<span class="n">24</span></div>`+
+  `<div class="nav">${ICON.pin}Pinned</div><div class="nav">${ICON.clock}Snoozed</div><div class="nav">${ICON.send}Scheduled</div><div class="nav">${ICON.draft}Drafts</div><div class="nav">${ICON.done}Done</div>`+
+  `<div class="sbh">Accounts</div>`+
+  [1,2,3].map(i=>`<div class="nav acc" data-a="${i}"><span class="dot" style="background:${ACC[i].c}"></span>${ACC[i].n}<span class="n">${ACC[i].k}</span></div>`).join('');
+  return sb;
+}
+function appWin(theme,x,y,w,hh){
+  const win=h('div','win '+theme,'',`left:${x}px;top:${y}px;width:${w}px;height:${hh}px`);
+  const glow=h('div','glow');win.appendChild(glow);
+  const sb=sidebar(theme);win.appendChild(sb);
+  const panel=h('div','panel');win.appendChild(panel);
+  const top=h('div','top',`<div class="search">${ICON.search}Search mail  <span class="kbd" style="margin-left:auto">/</span></div><div style="margin-left:auto" class="btn">${ICON.pen}Compose</div>`);
+  panel.appendChild(top);
+  return{win,sb,panel};
+}
+
+/* ======================= SCENES ======================= */
+// 0 hook
+scene(0,3.8,el=>{
+  const a=h('div','big','Mail lives <i>everywhere.</i>','top:262px');
+  const s=h('div','sub','Gmail, Microsoft 365, and that one old IMAP account.','top:338px;font-size:14px');
+  el.append(a,s);
+  return t=>{blurIn(a,P(t,.2,.8));s.style.opacity=P(t,.8,.8)};
+});
+scene(3.8,7.6,el=>{
+  const a=h('div','big','What if it all lived <i>in one calm place?</i>','top:285px');
+  el.append(a);return t=>blurIn(a,P(t,.2,.9));
+});
+// logo
+scene(7.6,13,el=>{
+  const mark=h('img','',null,'position:absolute;left:576px;top:226px;width:128px;height:128px;border-radius:30px;box-shadow:0 18px 50px #5163c44d');mark.src='../../../design/brand/svg/mark.svg';
+  const name=h('div','center','Mael','top:372px;font-family:"Bricolage Grotesque";font-weight:700;font-size:58px;letter-spacing:-.02em;color:#1f1f1d');
+  const sub=h('div','center','A self-hosted inbox <i style="font-family:\'Instrument Serif\';font-size:1.18em">for everything.</i>','top:446px;font-size:15px;color:#6b6a66');
+  el.append(mark,name,sub);
+  return t=>{const k=P(t,.1,.9,E.back);mark.style.opacity=P(t,.1,.5);mark.style.transform=`scale(${.7+.3*k}) rotate(${(1-k)*-8}deg)`;blurIn(name,P(t,.6,.8));sub.style.opacity=P(t,1.2,.8)};
+});
+
+// 1 unified inbox
+scene(13,26.5,el=>{
+  const hl=headline(el,'Every account. <i>One inbox.</i>','Gmail, Microsoft 365 and any IMAP mailbox, side by side.');
+  const {win,sb,panel}=appWin('light',140,118,1000,560);el.appendChild(win);
+  const list=h('div','list');panel.appendChild(list);
+  const rows=ROWS.map((r,i)=>{const e=rowEl(r,i);e.style.transformOrigin='top';list.appendChild(e);return e});
+  const accEls=[...sb.querySelectorAll('.acc')];
+  const appear={1:2.0,2:4.4,3:6.8};
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);
+    ROWS.forEach((r,i)=>{const k=P(t,appear[r.a]+(i%3)*.12,.6);const e=rows[i];e.style.height=(44*k)+'px';e.style.opacity=k;e.style.borderBottomWidth=k>0?'1px':'0'});
+    accEls.forEach((e,i)=>{const k=P(t,appear[i+1]-.4,.5);e.style.opacity=.25+.75*k;e.style.background=(t>appear[i+1]&&t<appear[i+1]+1.2)?'var(--sel)':'transparent'});
+    win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px) scale(${1+0.02*P(t,0,13)})`;
+  };
+});
+
+// 2 categories
+scene(26.5,38.5,el=>{
+  const hl=headline(el,'Sorted <i>before you look.</i>','People, invitations, notifications and newsletters, automatically.');
+  const {win,sb,panel}=appWin('light',140,118,1000,560);el.appendChild(win);
+  const cats=[['all','All',10],['people','People',4],['inv','Invitations',1],['notif','Notifications',3],['news','Newsletters',2]];
+  const tabs=h('div','tabs',cats.map(c=>`<div class="tab" data-c="${c[0]}">${c[1]}<span class="c">${c[2]}</span><span class="bar"></span></div>`).join(''));
+  panel.appendChild(tabs);
+  const list=h('div','list');panel.appendChild(list);
+  const rows=ROWS.map((r,i)=>{const e=rowEl(r,i);list.appendChild(e);return e});
+  const cur=cursor();el.appendChild(cur);
+  const tabEls=[...tabs.children];
+  // tab centers approx (relative to window): computed after layout
+  const seq=[[3,'people'],[6,'notif'],[8.6,'news'],[10.4,'all']];
+  const tabX={all:0,people:0,inv:0,notif:0,news:0};
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);
+    let active='all';for(const s of seq)if(t>=s[0]+.35)active=s[1];
+    tabEls.forEach(e=>e.classList.toggle('on',e.dataset.c===active));
+    // smooth filter: each row height by active category, eased in time since last change
+    let last=0;for(const s of seq)if(t>=s[0]+.35)last=s[0]+.35;
+    const k=P(t,last,.45);
+    ROWS.forEach((r,i)=>{
+      const was=prevActive(t,last);const wasOn=was==='all'||r.cat===was;const isOn=active==='all'||r.cat===active;
+      const v=lerp(wasOn?1:0,isOn?1:0,k);rows[i].style.height=(44*v)+'px';rows[i].style.opacity=v;
+    });
+    // cursor
+    if(!tabX.measured){tabEls.forEach(e=>{});}
+    const pos={all:[...[0]],};
+    const bx=el.getBoundingClientRect();
+    const cx=c=>{const e=tabs.querySelector(`[data-c=${c}]`).getBoundingClientRect();return e.left-bx.left+e.width/2-4};
+    const cy=tabs.getBoundingClientRect().top-bx.top+16;
+    moveCursor(cur,t,[[0,900,520],[2.4,cx('people'),cy,1],[3,cx('people'),cy,1],[5.5,cx('notif'),cy,1],[6,cx('notif'),cy,1],[8.1,cx('news'),cy,1],[8.6,cx('news'),cy,1],[10,cx('all'),cy,1],[10.4,cx('all'),cy,1]]);
+    cur.style.opacity=P(t,.8,.4);
+    win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px)`;
+  };
+  function prevActive(t,last){let p='all',cur='all';for(const s of seq){if(t>=s[0]+.35){p=cur;cur=s[1]}}return p}
+});
+
+// 3 keyboard
+scene(38.5,50.5,el=>{
+  const hl=headline(el,'Done is <i>one key.</i>','Spark-style Done and Not done, with the keyboard shortcuts you already know.');
+  const {win,sb,panel}=appWin('light',140,118,1000,560);el.appendChild(win);
+  const list=h('div','list');panel.appendChild(list);
+  const data=ROWS.slice(0,8);
+  const rows=data.map((r,i)=>{const e=rowEl(r,i);list.appendChild(e);return e});
+  const key=h('div','kcap','J','left:620px;top:640px');el.appendChild(key);
+  const toast=h('div','toast','Marked done <u>Undo &nbsp;<span class="kbd">Z</span></u>','left:470px;top:610px;opacity:0');el.appendChild(toast);
+  // events: [time, key, action]
+  const ev=[[2.0,'J','sel1'],[3.4,'E','done'],[5.2,'E','done'],[7.2,'Z','undo'],[9.2,'S','snooze']];
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);
+    win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px)`;
+    // selection index
+    let sel=0,gone=[];let undone=false;
+    if(t>=2.0)sel=1;
+    const doneT=[3.4,5.2];
+    const undoT=7.2;
+    rows.forEach((e,i)=>{
+      let v=1;
+      if(i===1&&t>=3.4)v=1-P(t,3.4,.35,E.inout);
+      if(i===2&&t>=5.2)v=1-P(t,5.2,.35,E.inout);
+      if(i===2&&t>=undoT)v=P(t,undoT,.4);
+      if(i===2&&t<undoT&&t>=5.2)v=1-P(t,5.2,.35,E.inout);
+      e.style.height=(44*v)+'px';e.style.opacity=v;e.style.transform=`translateX(${(1-v)*80}px)`;
+    });
+    // selection highlight follows
+    let s=0;if(t>=2.0)s=1;if(t>=3.4+.2)s=2;if(t>=undoT)s=2; if(t>=9.2)s=2;
+    rows.forEach((e,i)=>e.classList.toggle('sel',i===s&&t>=1.2));
+    // key cap
+    let kk=null;for(const e of ev){if(t>=e[0]&&t<e[0]+1.0)kk=e}
+    if(kk){key.textContent=kk[1];const d=t-kk[0];key.style.opacity=P(d,0,.15)*(1-P(d,.75,.25));key.style.transform=`translateY(${d<.12?3:0}px)`}else key.style.opacity=0;
+    // toast
+    const tIn=(a,b)=>P(t,a,.3)*(1-P(t,b,.3));
+    toast.style.opacity=Math.max(tIn(3.6,6.9),tIn(7.4,9),0);
+    toast.firstChild.textContent=(t>=7.2)?'Restored':'Marked done ';
+    if(t>=7.2)toast.querySelector('u').style.display='none';else toast.querySelector('u').style.display='';
+    toast.style.transform=`translateY(${(1-toast.style.opacity)*10}px)`;
+    // snooze popover
+    if(!el._pop){const pop=h('div','pop',`<div style="padding:7px 10px 5px;font-weight:650;font-size:12px;color:var(--mut)">Snooze until</div><div class="it">Later today<span>14:00</span></div><div class="it">This evening<span>18:00</span></div><div class="it" data-on>Tomorrow morning<span>Wed 8:00</span></div><div class="it">This weekend<span>Sat 9:00</span></div><div class="it">Next week<span>Mon 8:00</span></div>`,'left:520px;top:270px;width:250px;opacity:0;z-index:30');el.appendChild(pop);el._pop=pop;pop.querySelectorAll('.it')[2].classList.add('on')}
+    const pk=P(t,9.4,.3)*(1-P(t,11.3,.3));el._pop.style.opacity=pk;el._pop.style.transform=`translateY(${(1-pk)*8}px) scale(${.97+.03*pk})`;
+  };
+});
+
+// 4 schedule send (composer)
+scene(50.5,64,el=>{
+  const hl=headline(el,'Write now. <i>Send when it suits.</i>','Scheduled send and snooze, handled by your own server, so they fire even when your devices are off.');
+  const {win,sb,panel}=appWin('light',140,118,1000,560);el.appendChild(win);
+  panel.querySelector('.top').style.opacity=.5;
+  const list=h('div','list');panel.appendChild(list);
+  ROWS.slice(0,8).forEach((r,i)=>list.appendChild(rowEl(r,i)));
+  const comp=h('div','pop','',`left:430px;top:190px;width:590px;height:380px;padding:0;border-radius:14px;overflow:hidden;opacity:0;z-index:20`);
+  comp.className='pop light';
+  comp.innerHTML=`<div style="height:42px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 16px;font-weight:650">New message<span class="kbd" style="margin-left:auto">Esc</span></div>
+  <div style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;color:var(--mut)"><span style="width:50px">To</span><span style="color:var(--ink)">Hana Sato</span></div>
+  <div style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;color:var(--mut)"><span style="width:50px">From</span><span style="color:var(--ink)"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--a2);margin-right:6px"></span>Work</span></div>
+  <div style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px"><span style="width:50px;color:var(--mut)">Subject</span><span style="font-weight:600">Re: Contract draft</span></div>
+  <div id="cbody" style="padding:16px;line-height:1.65;height:150px;font-size:13.5px"></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:62px;border-top:1px solid var(--line);display:flex;align-items:center;padding:0 14px;gap:8px"><span class="btn" id="sendbtn" style="border-radius:6px 0 0 6px">Send</span><span class="btn" id="sendarrow" style="margin-left:-8px;border-radius:0 6px 6px 0;padding:0 9px;box-shadow:-1px 0 0 #ffffff55 inset">▾</span></div>`;
+  el.appendChild(comp);
+  const menu=h('div','pop light','<div style="padding:7px 10px 5px;font-weight:650;font-size:12px;color:var(--mut)">Send later</div><div class="it">This evening<span>18:00</span></div><div class="it on">Tomorrow morning<span>Wed 8:00</span></div><div class="it">Next week<span>Mon 8:00</span></div><div class="it">Pick date and time…</div>','left:430px;top:332px;width:250px;opacity:0;z-index:40');el.appendChild(menu);
+  const toast=h('div','toast','Scheduled for tomorrow, 8:00 <u>Undo</u>','left:500px;top:620px;opacity:0;z-index:40');toast.className='toast light';el.appendChild(toast);
+  const text='Thanks Hana, the changes look right. Sending the signed copy first thing tomorrow.';
+  const cur=cursor();el.appendChild(cur);
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px)`;
+    const ck=P(t,1,.5)*(1-P(t,10.2,.4));comp.style.opacity=ck;comp.style.transform=`translateY(${(1-ck)*20}px)`;
+    const n=Math.floor(clamp((t-2.0)/3.6)*text.length);comp.querySelector('#cbody').textContent=text.slice(0,n)+(t>2&&t<6.4&&Math.floor(t*2)%2?'│':'');
+    moveCursor(cur,t,[[0,900,600],[6.0,900,430],[6.8,672,545,1],[7.0,672,545],[8.0,540,411,1],[9.0,540,411]]);
+    cur.style.opacity=P(t,5.6,.3)*(1-P(t,9.8,.3));cur.style.zIndex=60;
+    const mk=P(t,6.9,.25)*(1-P(t,8.3,.25));menu.style.opacity=mk;menu.style.transform=`translateY(${(1-mk)*-8}px)`;
+    const tk=P(t,9.0,.3)*(1-P(t,12.4,.3));toast.style.opacity=tk;toast.style.transform=`translateY(${(1-tk)*10}px)`;
+  };
+});
+
+// 5 invites
+scene(64,74,el=>{
+  const hl=headline(el,'Invitations <i>answer themselves.</i>','See the time, check your calendar, reply with one click.');
+  const {win,sb,panel}=appWin('light',140,118,1000,440);el.appendChild(win);
+  panel.querySelector('.top').style.display='none';
+  const body=h('div','',`<div style="padding:26px 40px 0"><div style="font-family:'Bricolage Grotesque';font-size:24px;font-weight:650;letter-spacing:-.01em;margin-bottom:6px">Design sync</div><div style="color:var(--mut);margin-bottom:20px"><b style="color:var(--ink)">Maya Okafor</b> invited you &nbsp;·&nbsp; Work</div>
+  <div id="inv" style="border-radius:10px;box-shadow:0 0 0 1px var(--line);padding:20px 22px;display:flex;gap:22px;align-items:center;background:var(--bg)">
+    <div style="width:66px;height:72px;border-radius:9px;background:var(--accsoft);display:grid;place-items:center;text-align:center;color:var(--accink)"><div><div style="font-size:11px;font-weight:700;letter-spacing:.08em">THU</div><div style="font-size:28px;font-weight:700;line-height:1">12</div></div></div>
+    <div style="flex:1"><div style="font-weight:650;font-size:16px">Design sync</div><div style="color:var(--mut);margin-top:3px">14:00 – 14:45 &nbsp;·&nbsp; Room 2 &nbsp;·&nbsp; 6 guests</div><div id="conf" style="margin-top:8px;font-size:12.5px;color:var(--snz);font-weight:600">Overlaps with “Focus time” at 14:30</div></div>
+    <div id="rsvp" style="display:flex;gap:8px"><span class="btn" id="yes" style="background:var(--done);color:#fff">Yes</span><span class="btn ghost">Maybe</span><span class="btn ghost">No</span></div>
+  </div>
+  <div id="ok" style="margin-top:16px;display:flex;align-items:center;gap:10px;color:var(--done);font-weight:650;opacity:0">✓ You replied Yes · added to your calendar</div></div>`,'');
+  panel.appendChild(body);
+  const cur=cursor();el.appendChild(cur);
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px)`;
+    moveCursor(cur,t,[[0,980,600],[3.6,909,300],[4.0,909,300,1],[5,909,300]]);cur.style.opacity=P(t,2.4,.3);
+    const k=P(t,4.1,.4);body.querySelector('#ok').style.opacity=k;
+    body.querySelector('#yes').style.boxShadow=t>4.0?'0 0 0 3px #1c704833':'none';
+    body.querySelector('#rsvp').style.opacity=1-.55*k;
+  };
+});
+
+// 6 dark mail
+scene(74,84.5,el=>{
+  const hl=headline(el,'Newsletters that <i>respect your dark mode.</i>','Mail is recoloured to match, never forced, and never with scripts.');
+  const {win,sb,panel}=appWin('dark',140,118,1000,560);el.appendChild(win);
+  win.classList.add('dark');
+  panel.querySelector('.top').style.display='none';
+  // light newsletter card, which is transformed into dark
+  const card=h('div','',`<div style="margin:22px auto;width:560px;border-radius:12px;overflow:hidden;font-family:Georgia,serif">
+   <div id="nlhead" style="padding:30px 36px;color:#fff;background:linear-gradient(135deg,#ff9d7a,#e0568a)"><div style="font-family:Inter;font-size:11px;font-weight:700;letter-spacing:.12em;opacity:.9">THE WEEKLY FOLD</div><div style="font-size:30px;margin-top:6px;font-weight:700;line-height:1.1">Small software,<br>big calm</div></div>
+   <div id="nlbody" style="padding:26px 36px 30px;background:#fff;color:#2a2a2a;line-height:1.7;font-size:15px"><p style="margin-bottom:12px">This week we look at tools that stay out of the way: programs that start fast, use little memory and never ask for attention.</p><p style="margin-bottom:16px">Three reading picks, one tiny experiment, and a link worth bookmarking.</p><span style="display:inline-block;background:#2a2a2a;color:#fff;font-family:Inter;font-weight:600;font-size:13px;padding:9px 16px;border-radius:7px">Read the issue</span></div></div>`);
+  panel.appendChild(card);
+  const pill=h('div','toast dark','<span style="width:8px;height:8px;border-radius:50%;background:var(--acc)"></span>Smart dark mail <span class="kbd">on</span>','left:540px;top:610px;opacity:0;z-index:30');el.appendChild(pill);
+  const nlb=card.querySelector('#nlbody'),nlh=card.querySelector('#nlhead');
+  const mix=(a,b,k)=>a.map((v,i)=>Math.round(lerp(v,b[i],k)));
+  const rgb=c=>`rgb(${c.join(',')})`;
+  return t=>{
+    hl(t);fadeY(win,P(t,.3,.9),24);win.style.transform=`translateY(${(1-P(t,.3,.9))*24}px)`;
+    const k=P(t,3.4,1.6,E.inout);
+    nlb.style.background=rgb(mix([255,255,255],[27,27,29],k));
+    nlb.style.color=rgb(mix([42,42,42],[225,224,220],k));
+    nlh.style.filter=`brightness(${1-.12*k}) saturate(${1-.1*k})`;
+    const pk=P(t,3.2,.4)*(1-P(t,8.4,.4));pill.style.opacity=pk;pill.style.transform=`translateY(${(1-pk)*-8}px)`;
+  };
+});
+
+// 7 devices
+scene(84.5,96.5,el=>{
+  const hl=headline(el,'Web. Windows. <i>Android.</i>','One account system, one synced state. Read on your phone, it is read on your desktop.');
+  // browser
+  const br=h('div','win light','','left:80px;top:150px;width:560px;height:380px');
+  br.innerHTML='<div style="position:absolute;inset:0;display:flex;flex-direction:column"><div style="height:34px;background:#e9eaef;display:flex;align-items:center;padding:0 12px;gap:7px"><i style="width:9px;height:9px;border-radius:50%;background:#0002"></i><i style="width:9px;height:9px;border-radius:50%;background:#0002"></i><i style="width:9px;height:9px;border-radius:50%;background:#0002"></i><div style="margin-left:14px;flex:1;max-width:300px;height:20px;border-radius:10px;background:#fff;font-size:11px;color:#6b6a66;display:grid;place-items:center">mail.example.com</div></div><div id="brw" style="flex:1;position:relative"></div></div>';
+  el.appendChild(br);
+  const bi=appWin('light',0,0,620,376);bi.win.style.cssText='position:absolute;left:0;top:0;width:560px;height:346px;border-radius:0;box-shadow:none;transform-origin:top left';
+  bi.sb.style.width='150px';bi.panel.appendChild(h('div','list'));const bl=bi.panel.lastChild;ROWS.slice(0,7).forEach((r,i)=>{const e=rowEl(r,i);e.querySelector('.body').style.display='none';bl.appendChild(e)});
+  br.querySelector('#brw').appendChild(bi.win);
+  // windows app
+  const wn=h('div','','','position:absolute;left:400px;top:330px;width:470px;height:300px');
+  const wi=appWin('dark',0,0,470,300);wi.win.style.cssText='position:absolute;left:0;top:0;width:470px;height:300px;box-shadow:var(--shwin)';
+  wi.sb.style.width='120px';wi.sb.querySelector('.logo').style.height='16px';
+  const wl=h('div','list');wi.panel.appendChild(wl);ROWS.slice(0,6).forEach((r,i)=>{const e=rowEl(r,i);e.querySelector('.body').style.display='none';e.querySelector('.from').style.width='100px';wl.appendChild(e)});
+  wn.appendChild(wi.win);el.appendChild(wn);
+  // phone
+  const ph=h('div','','','position:absolute;left:930px;top:170px;width:230px;height:470px;border-radius:34px;background:#111;padding:8px;box-shadow:0 24px 60px #0000004d,0 0 0 1.5px #ffffff22 inset');
+  const scr=h('div','light','','width:100%;height:100%;border-radius:27px;background:#fff;overflow:hidden;position:relative;color:var(--ink)');
+  scr.innerHTML=`<div style="padding:30px 16px 8px;display:flex;align-items:center;gap:8px"><img src="../../../design/brand/svg/logo-light.svg" style="height:20px"><div style="margin-left:auto;width:26px;height:26px;border-radius:50%;background:var(--accsoft)"></div></div><div style="display:flex;gap:6px;padding:4px 14px 8px;font-size:11px;font-weight:600"><span style="padding:4px 9px;border-radius:99px;background:var(--accsoft);color:var(--accink)">All</span><span style="padding:4px 9px;border-radius:99px;background:var(--inset);color:var(--mut)">People</span><span style="padding:4px 9px;border-radius:99px;background:var(--inset);color:var(--mut)">News</span></div><div id="pl"></div>`;
+  const pl=scr.querySelector('#pl');ROWS.slice(0,6).forEach((r,i)=>{const e=h('div','row'+(r.u?' unread':''),`<span class="av" style="background:${AVC[i%6]}">${r.s[0]}</span><div style="flex:1;overflow:hidden;line-height:1.35"><div style="font-weight:${r.u?650:500};font-size:12px">${r.s}</div><div style="font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis">${r.subj}</div></div><span class="time" style="width:auto;font-size:10px">${r.t}</span>`);e.style.height='54px';e.style.padding='0 12px';e.style.gap='8px';pl.appendChild(e)});
+  const swipe=h('div','','<span style="font-weight:700;font-size:12px">✓ Done</span>','position:absolute;left:0;top:0;height:54px;width:0;background:var(--done);color:#fff;display:flex;align-items:center;padding-left:14px;overflow:hidden;white-space:nowrap');
+  pl.firstChild.style.position='relative';
+  ph.appendChild(scr);el.appendChild(ph);
+  const rows0=[...pl.children];
+  return t=>{
+    hl(t);
+    const k1=P(t,.5,.9),k2=P(t,1.3,.9),k3=P(t,2.1,.9);
+    fadeY(br,k1,26);fadeY(wn,k2,26);fadeY(ph,k3,26);
+    // swipe on phone row 3
+    const sw=P(t,5.5,.8,E.inout);const r=rows0[2];
+    r.style.paddingLeft=(12+sw*80)+'px';
+    r.style.background=sw>0?`linear-gradient(90deg,var(--done) ${sw*80}px,var(--bg) ${sw*80}px)`:'';
+    const v=1-P(t,6.8,.4,E.inout);r.style.height=(54*v)+'px';r.style.opacity=v;
+  };
+});
+
+// 8 self-hosted
+scene(96.5,106.5,el=>{
+  const hl=headline(el,'Your server. <i>Your mail.</i>','One Docker image, plain HTTP behind the reverse proxy you already run.');
+  const tm=h('div','term','','left:300px;top:170px;width:680px;height:340px');
+  tm.innerHTML='<div class="bar"><i></i><i></i><i></i></div><pre id="tp"></pre>';el.appendChild(tm);
+  const lines=[['$ docker compose up -d',.8],['[+] Running 2/2',3.4],['✔ Container mael-server  Started',3.9],['',4],['$ open https://mail.example.com',5.2],['<span style="color:#7c95ff">→</span> Gmail, Microsoft 365 and IMAP: connected',6.8]];
+  return t=>{
+    hl(t);fadeY(tm,P(t,.4,.8),24);
+    let out='';lines.forEach(l=>{if(t>=l[1]){let s=l[0];if(l[0].startsWith('$')){const n=Math.floor(clamp((t-l[1])/1.3)*s.length);s=s.slice(0,n)}out+=s+'\n'}});
+    tm.querySelector('#tp').innerHTML=out+(Math.floor(t*2)%2?'<span style="background:#d8dbe6;color:#d8dbe6">_</span>':'');
+  };
+});
+
+// 9 stats
+scene(106.5,113.5,el=>{
+  const a=h('div','center','Light on <i>every machine.</i>','top:150px;font-size:30px;font-weight:650;letter-spacing:-.02em;color:#1f1f1d');
+  a.querySelector('i').style.cssText='font-family:"Instrument Serif";font-weight:400;font-size:1.18em';
+  el.appendChild(a);
+  const mk=(x,v,u,l)=>{const s=h('div','stat',`<div class="v">${v}<small>${u}</small></div><div class="l">${l}</div>`,`left:${x}px;top:290px;width:300px`);el.appendChild(s);return s};
+  const s1=mk(170,'&lt;90','KB','web app JavaScript, gzipped');
+  const s2=mk(490,'≈23','MB','server memory, idle');
+  const s3=mk(810,'6','ms','median sync propagation');
+  return t=>{blurIn(a,P(t,.1,.8));[s1,s2,s3].forEach((s,i)=>fadeY(s,P(t,.7+i*.25,.8),16))};
+});
+
+// 10 end
+scene(113.5,120,el=>{
+  const mark=h('img','',null,'position:absolute;left:608px;top:228px;width:64px;height:64px;border-radius:15px;box-shadow:0 10px 30px #5163c44d');mark.src='../../../design/brand/svg/mark.svg';
+  const name=h('div','center','Mael','top:304px;font-family:"Bricolage Grotesque";font-weight:700;font-size:46px;letter-spacing:-.02em;color:#1f1f1d');
+  const sub=h('div','center','A self-hosted unified inbox <i style="font-family:\'Instrument Serif\';font-size:1.18em">for Windows, Android and the web.</i>','top:372px;font-size:14px;color:#6b6a66');
+  const pill=h('div','center','<span style="display:inline-block;padding:5px 14px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px #0000000d;font-size:11.5px;color:#1f1f1d;font-weight:550">Free and open source · AGPL-3.0</span>','top:420px');
+  const url=h('div','center','github.com/fmgoliveira/mael','top:462px;font-size:12px;color:#6b6a66');
+  el.append(mark,name,sub,pill,url);
+  return t=>{fadeY(mark,P(t,.1,.7));blurIn(name,P(t,.3,.7));sub.style.opacity=P(t,.7,.7);pill.style.opacity=P(t,1.1,.7);url.style.opacity=P(t,1.4,.7)};
+});
+
+/* ---------- master seek ---------- */
+const FADE=.45;
+window.DURATION=120;
+window.seek=function(t){
+  for(const s of SCENES){
+    const lt=t-s.start;let o=0;
+    if(t>=s.start-.001&&t<s.end+FADE){o=Math.min(P(t,s.start,FADE,E.lin),1-P(t,s.end,FADE,E.lin));if(t<s.start+FADE&&s.start===0)o=1}
+    s.el.style.opacity=o;s.el.style.visibility=o>0?'visible':'hidden';
+    if(o>0)s.upd(Math.max(0,lt));
+  }
+  // drifting background blobs
+  document.getElementById('b1').style.transform=`translate(${Math.sin(t/7)*60}px,${Math.cos(t/9)*20}px)`;
+  document.getElementById('b2').style.transform=`translate(${Math.cos(t/8)*70}px,${Math.sin(t/6)*24}px)`;
+  document.getElementById('b3').style.transform=`translate(${Math.sin(t/9+2)*60}px,${Math.cos(t/7)*20}px)`;
+};
+document.fonts.ready.then(()=>{window.seek(0);window.READY=true});
+</script>
+</body>
+</html>
