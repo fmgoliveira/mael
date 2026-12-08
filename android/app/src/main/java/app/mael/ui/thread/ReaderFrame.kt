@@ -5,15 +5,20 @@ import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
@@ -64,6 +69,9 @@ fun ReaderFrame(
     }
     val policy = remember(server, allowImages) { ReaderPolicy(server, allowImages) }
     val pool = LocalReaderPool.current
+    // The message's height in px, from its frame: Compose sizes the reader by it (see [ReaderTouchFrame.onFull]).
+    var full by remember(body.messageId) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     Box(
         modifier
             .fillMaxWidth()
@@ -76,12 +84,14 @@ fun ReaderFrame(
             factory = { ctx ->
                 val make = { c: android.content.Context ->
                     ReaderTouchFrame(c).apply {
-                        addView(readerWebView(c), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        addView(readerWebView(c), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                     }
                 }
                 pool?.obtain(body.messageId, ctx, make) ?: make(ctx)
             },
             update = { frame: ReaderTouchFrame ->
+                frame.onFull = { full = it }
+                if (frame.full > 0) full = frame.full
                 val view = frame.getChildAt(0) as WebView
                 if (view.tag != doc) {
                     view.tag = doc
@@ -91,7 +101,10 @@ fun ReaderFrame(
             },
             // A pooled reader outlives its card (see [ReaderPool]); any other is done with.
             onRelease = { frame -> if (pool?.owns(frame) != true) (frame.getChildAt(0) as? WebView)?.destroy() },
-            modifier = Modifier.fillMaxWidth().testTag("reader"),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (full > 0) Modifier.height(with(density) { full.toDp() }) else Modifier)
+                .testTag("reader"),
         )
     }
 }

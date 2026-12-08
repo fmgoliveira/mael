@@ -27,7 +27,18 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
     private val spot = IntArray(2)
 
     /** Height of the whole message, measured from the page. */
-    private var full = 0
+    var full = 0
+        private set
+
+    /**
+     * Told the message's height whenever it changes. Compose sizes the card from it: a page that grows after
+     * the first layout (late styles, images keeping their space) does not reliably reach Compose otherwise,
+     * and a card stuck at its first height leaves the conversation nothing to scroll.
+     */
+    var onFull: ((Int) -> Unit)? = null
+
+    /** The page height (CSS px) the last measure saw; a change means the message must be measured again. */
+    private var measuredContent = -1
 
     /** Height the WebView is laid out at: the message's, at most the window's. */
     private var window = 0
@@ -52,7 +63,11 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         // Unbounded, the WebView measures to its page's height.
         child.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        full = child.measuredHeight
+        measuredContent = child.contentHeight
+        if (child.measuredHeight != full) {
+            full = child.measuredHeight
+            onFull?.invoke(full)
+        }
         val screen = rootView?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         window = minOf(full, screen)
         setMeasuredDimension(width, resolveSize(full, heightMeasureSpec))
@@ -67,6 +82,7 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
     /** Puts the WebView over the visible part of the message and scrolls the page to match. */
     private fun place() {
         val child = web ?: return
+        if (child.contentHeight != measuredContent) requestLayout()
         if (window <= 0 || child.height != window) return
         getLocationInWindow(spot)
         val top = (-spot[1]).coerceIn(0, (full - window).coerceAtLeast(0))
