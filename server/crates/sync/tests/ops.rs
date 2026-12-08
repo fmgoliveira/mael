@@ -1026,6 +1026,35 @@ async fn role_overrides_win_over_the_guess_and_survive_resync() {
 }
 
 #[tokio::test]
+async fn a_throttled_body_backfill_keeps_the_pass_and_resumes_later() {
+    let e = env().await;
+    e.server
+        .add_message("INBOX", &mail("Ana <ana@friend.example>", "one", ""), false);
+    e.server
+        .add_message("INBOX", &mail("Rui <rui@friend.example>", "two", ""), false);
+    let mut a = e.server.adapter();
+    a.connect().await.unwrap();
+    let policy = SyncPolicy::default();
+    let bodies = BodyPolicy {
+        since: 0,
+        batch: 10,
+    };
+    // The provider throttles the first body: the pass still succeeds with the mail listed.
+    e.server
+        .fail_next_body(ProviderError::Offline("rate limited".into()));
+    let first = sync_account(&mut a, &e.store, &e.blobs, &e.account, &policy, bodies)
+        .await
+        .unwrap();
+    assert_eq!(first.bodies_fetched, 0);
+    assert_eq!(e.thread_ids().await.len(), 2);
+    // The next pass picks the bodies up.
+    let second = sync_account(&mut a, &e.store, &e.blobs, &e.account, &policy, bodies)
+        .await
+        .unwrap();
+    assert_eq!(second.bodies_fetched, 2);
+}
+
+#[tokio::test]
 async fn provider_search_imports_matches_that_were_not_synced() {
     use mael_sync::adapter::RemoteSearch;
     let e = env().await;

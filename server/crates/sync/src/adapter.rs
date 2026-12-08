@@ -380,6 +380,17 @@ pub trait ProviderAdapter: Send {
         remote_id: &str,
     ) -> ProviderResult<Vec<u8>>;
 
+    /// Fetches the complete raw message for the background backfill: unlike [`Self::fetch_body`]
+    /// (a message the person opened), it may wait for the provider's rate budget. The default is
+    /// `fetch_body`.
+    async fn fetch_body_background(
+        &mut self,
+        mailbox: &RemoteMailbox,
+        remote_id: &str,
+    ) -> ProviderResult<Vec<u8>> {
+        self.fetch_body(mailbox, remote_id).await
+    }
+
     /// Applies a change at the provider.
     async fn apply(&mut self, op: &ProviderOp) -> ProviderResult<ApplyOutcome>;
 

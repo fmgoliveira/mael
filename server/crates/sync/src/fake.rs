@@ -35,6 +35,7 @@ struct State {
     /// The next provider call fails with this error.
     fail_next: Option<ProviderError>,
     fail_send: Option<ProviderError>,
+    fail_body: Option<ProviderError>,
     connects: u32,
 }
 
@@ -137,6 +138,11 @@ impl FakeServer {
     /// Makes the next `send` (not the connect before it) fail with `error`.
     pub fn fail_next_send(&self, error: ProviderError) {
         self.lock().fail_send = Some(error);
+    }
+
+    /// Makes the next `fetch_body` (not the calls before it) fail with `error`.
+    pub fn fail_next_body(&self, error: ProviderError) {
+        self.lock().fail_body = Some(error);
     }
 
     /// Messages handed to `send`, oldest first.
@@ -315,7 +321,10 @@ impl ProviderAdapter for FakeAdapter {
         mailbox: &RemoteMailbox,
         remote_id: &str,
     ) -> ProviderResult<Vec<u8>> {
-        let st = self.check()?;
+        let mut st = self.check()?;
+        if let Some(e) = st.fail_body.take() {
+            return Err(e);
+        }
         st.mailboxes
             .get(&mailbox.remote_id)
             .and_then(|mb| mb.messages.get(&remote_id.parse().unwrap_or(0)))
