@@ -7,6 +7,7 @@ const body = (html: string) => ({
   text: null,
   attachments: [],
   unsubscribe: null,
+  invite: null,
 });
 
 test.beforeEach(async ({ context }) => {

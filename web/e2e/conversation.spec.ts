@@ -12,6 +12,7 @@ const body = (html: string) => ({
   text: null,
   attachments: [],
   unsubscribe: null,
+  invite: null,
 });
 
 test('Ctrl+F: search page from the list, find bar in a conversation; Ctrl+Shift+F searches', async ({

@@ -9,6 +9,7 @@
   import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import InviteCard from './InviteCard.svelte';
   import MessageFrame from './MessageFrame.svelte';
   import SenderPopover from './SenderPopover.svelte';
 
@@ -178,6 +179,8 @@
             </Button>{/if}
         </div>
       {/if}
+
+      {#if body?.invite}<InviteCard invite={body.invite} messageId={message.id} />{/if}
 
       {#if body}
         <MessageFrame {body} allowImages={showImages || trusted} onblocked={(n) => (blocked = n)} />
