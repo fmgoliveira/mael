@@ -27,55 +27,70 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonElement
+import java.util.concurrent.ConcurrentHashMap
 
 /** What screens read and do: cached mail with pending ops overlaid, and actions that go through the queue. */
 class MailRepository(
     private val cache: MailCache,
     private val api: ApiClient,
     private val queue: OpQueue,
-    /** When given, the decoded thread list is shared by every view instead of being read once per view. */
-    scope: CoroutineScope? = null,
+    /**
+     * When given, each flow below is read and decoded once and shared by every screen that collects
+     * it, instead of once per collector (a cold start had nine copies of the mailbox list decoding).
+     * Once nobody collects a flow for 5 s it stops and forgets its value, so a later read is fresh.
+     */
+    private val scope: CoroutineScope? = null,
 ) {
-    /** Every cached thread, decoded once and shared; only the composer's address book needs all of them. */
-    private val allThreads: Flow<List<ThreadSummary>> =
-        if (scope == null) cache.threads() else cache.threads().flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private fun <T> Flow<T>.shared(): Flow<T> =
+        if (scope == null) this else flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
 
-    val accounts: Flow<List<Account>> = cache.accounts()
-    val identities: Flow<List<Identity>> = cache.identities()
+    private val ops: Flow<List<QueuedOp>> = cache.ops().shared()
+
+    /** Every cached thread; only the composer's address book needs all of them. */
+    private val allThreads: Flow<List<ThreadSummary>> = cache.threads().shared()
+
+    val accounts: Flow<List<Account>> = cache.accounts().shared()
+    val identities: Flow<List<Identity>> = cache.identities().shared()
     val signatures: Flow<List<Signature>> = cache.signatures()
 
     /** Settings synced across devices. */
-    val settings: Flow<SyncedSettings> = combine(cache.settings(), cache.ops()) { rows, ops ->
+    val settings: Flow<SyncedSettings> = combine(cache.settings(), ops) { rows, ops ->
         // Overlay settings changed here that the server has not echoed yet.
         val local = ops.mapNotNull { it.op as? Op.SetSetting }.associate { it.key to it.value }
         SyncedSettings.from(rows.filter { it.key !in local } + local.map { (k, v) -> Setting(k, v) })
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().shared()
 
     /** Lower-cased addresses of the user (accounts and send-as identities). */
-    val ownAddresses: Flow<Set<String>> = combine(cache.accounts(), cache.identities()) { a, i ->
+    val ownAddresses: Flow<Set<String>> = combine(accounts, identities) { a, i ->
         (a.map { it.email } + i.map { it.email }).mapTo(HashSet()) { it.lowercase() }
     }
 
     /** Every mailbox of every account, with labels created here that the server has not echoed yet. */
-    val mailboxes: Flow<List<Mailbox>> = combine(cache.mailboxes(), cache.ops()) { boxes, ops ->
+    val mailboxes: Flow<List<Mailbox>> = combine(cache.mailboxes(), ops) { boxes, ops ->
         withPendingLabels(boxes, ops.map { it.op })
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().shared()
 
     /** Every synced thread (the composer's address book is built from their participants). */
     val threads: Flow<List<ThreadSummary>> = allThreads
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
-    val mailboxIndex: Flow<MailboxIndex> = mailboxes.map(::MailboxIndex)
+    val mailboxIndex: Flow<MailboxIndex> = mailboxes.map(::MailboxIndex).shared()
 
     /** Pending ops, oldest first. */
-    val pending: Flow<List<Op>> = cache.ops().map { list -> list.map { it.op } }.distinctUntilChanged()
+    val pending: Flow<List<Op>> = ops.map { list -> list.map { it.op } }.distinctUntilChanged().shared()
+
+    /** Views already being read, shared (the inbox list and its drawer count read the same one). */
+    private val views = ConcurrentHashMap<ViewId, Flow<List<ThreadSummary>>>()
 
     /**
      * Threads of [view], newest first, with pending ops applied. The cache reads only the threads the
      * view can hold (plus those a pending op touches), so a big mailbox is never decoded for the inbox.
      */
+    fun view(view: ViewId): Flow<List<ThreadSummary>> =
+        if (scope == null) readView(view) else views.getOrPut(view) { readView(view).shared() }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun view(view: ViewId): Flow<List<ThreadSummary>> {
+    private fun readView(view: ViewId): Flow<List<ThreadSummary>> {
         val filter = mailboxIndex.map { filterFor(view, it) }.distinctUntilChanged()
         val candidates = filter.flatMapLatest { f -> if (f == null) cache.threads() else cache.threads(f) }
         return combine(candidates, mailboxIndex, pending) { threads, mb, ops ->
