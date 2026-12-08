@@ -29,6 +29,7 @@ import app.mael.data.sync.SyncEngine
 import app.mael.data.sync.SyncWorker
 import app.mael.push.Notifier
 import app.mael.push.PushManager
+import app.mael.ui.search.RecentSearches
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
