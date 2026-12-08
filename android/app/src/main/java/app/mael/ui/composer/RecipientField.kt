@@ -1,10 +1,10 @@
 package app.mael.ui.composer
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mael.ui.components.Icon
 import app.mael.ui.components.MaelIcons
+import app.mael.ui.components.TouchTarget
 import app.mael.ui.theme.MaelRadius
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
@@ -58,7 +59,6 @@ fun isRecipient(token: String): Boolean = parseAddresses(token).let { (good, bad
  * A recipient field (web `RecipientField`): finished addresses are chips you can tap to remove, and the
  * address being typed sits after them. [state] keeps the whole text, so the composer still reads it as before.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecipientField(label: String, state: TextFieldState, modifier: Modifier, onFocus: (Boolean) -> Unit = {}) {
     val colors = MaelTheme.colors
@@ -80,11 +80,13 @@ internal fun RecipientField(label: String, state: TextFieldState, modifier: Modi
     }
     val (done, rest) = splitRecipients(state.text.toString())
     val style = MaelTheme.type.body.copy(color = colors.ink)
-    FlowRow(
-        modifier.padding(vertical = MaelSpacing.space2),
+    // One line that scrolls sideways: chips never push the rest of the composer down.
+    val scroll = rememberScrollState()
+    LaunchedEffect(done.size) { scroll.animateScrollTo(scroll.maxValue) }
+    Row(
+        modifier.horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
-        verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         done.forEachIndexed { i, token ->
             val ok = isRecipient(token)
@@ -112,11 +114,9 @@ internal fun RecipientField(label: String, state: TextFieldState, modifier: Modi
             cursorBrush = SolidColor(colors.accent),
             lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
-            // Fills what is left of the last line, so it joins the chips instead of starting a line of its own.
             modifier = Modifier
-                .weight(1f, fill = true)
-                .widthIn(min = 96.dp)
-                .defaultMinSize(minHeight = 32.dp)
+                .widthIn(min = 120.dp)
+                .defaultMinSize(minHeight = TouchTarget)
                 .onFocusChanged { f ->
                     onFocus(f.isFocused)
                     // Leaving the field finishes a complete address.
@@ -126,7 +126,7 @@ internal fun RecipientField(label: String, state: TextFieldState, modifier: Modi
                     }
                 }
                 .semantics { contentDescription = label },
-            decorator = { inner -> Row(Modifier.defaultMinSize(minHeight = 32.dp), verticalAlignment = Alignment.CenterVertically) { inner() } },
+            decorator = { inner -> Row(Modifier.defaultMinSize(minHeight = TouchTarget), verticalAlignment = Alignment.CenterVertically) { inner() } },
         )
     }
 }
