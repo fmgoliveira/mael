@@ -47,6 +47,15 @@ interface MailCache {
     fun identities(): Flow<List<Identity>>
     fun mailboxes(): Flow<List<Mailbox>>
     fun threads(): Flow<List<ThreadSummary>>
+
+    /** The threads that pass [filter], decoded; unlike [threads] it never reads the rest. */
+    fun threads(filter: ThreadFilter): Flow<List<ThreadSummary>>
+
+    /** One thread, re-emitted when it changes. */
+    fun threadFlow(id: String): Flow<ThreadSummary?>
+
+    /** The cached threads among [ids]. */
+    suspend fun threadsById(ids: Collection<String>): List<ThreadSummary>
     fun signatures(): Flow<List<Signature>>
     fun settings(): Flow<List<Setting>>
     fun messages(threadId: String): Flow<List<Message>>
