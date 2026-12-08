@@ -59,6 +59,8 @@ data class CategoryRowStyle(
     val stackMax: Dp = 56.dp,
     /** The "Inbox" label, gap above included (web `SECTION_HEIGHT` 44). */
     val sectionHeight: Dp = 44.dp,
+    /** A date label such as "Yesterday" (web `DAY_HEIGHT` 32). */
+    val dayHeight: Dp = 32.dp,
     val gap: Dp = MaelSpacing.space3,
     val inset: Dp = MaelSpacing.space4,
 ) {
