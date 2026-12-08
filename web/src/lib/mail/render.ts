@@ -40,7 +40,7 @@ export interface Rendered {
 }
 
 import { LIGHT } from './lightTokens';
-import { classifyMail, darkenDocument, type MailKind } from './darkmode';
+import { classifyMail, darkenDocument, fillDarkGaps, type MailKind } from './darkmode';
 
 const INLINE_PREFIX = '/api/v1/messages/';
 
@@ -221,6 +221,7 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
   if (transformed) darkenDocument(doc);
+  if (ownDark) fillDarkGaps(doc);
   const hasQuote = foldQuote(doc);
   return {
     srcdoc: wrap(

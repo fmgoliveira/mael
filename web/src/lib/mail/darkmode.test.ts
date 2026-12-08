@@ -108,6 +108,7 @@ describe('classifyMail on the fixture set', () => {
       'already-dark.html',
       'gradient-banner.html',
       'newsletter-designed.html',
+      'own-dark-fixed-width.html',
       'receipt-simple-table.html',
       'simple-reply.html',
     ]);
@@ -162,5 +163,34 @@ describe('renderHtml in the dark theme', () => {
       origin: 'https://m.test',
     });
     expect(r.transformed).toBe(false);
+  });
+});
+
+describe('fillDarkGaps (mail with its own dark theme)', () => {
+  const doc = () => parse(fixture('own-dark-fixed-width.html'));
+
+  it('lightens dark text and drops paper-white wrappers the dark theme forgot', async () => {
+    const { fillDarkGaps } = await import('./darkmode');
+    const d = doc();
+    fillDarkGaps(d);
+    const title = d.querySelector<HTMLElement>('a.title')!;
+    expect(luminanceOf(parseColor(title.style.color)!.rgb)).toBeGreaterThan(0.3);
+    expect(d.querySelector('table.outer')!.hasAttribute('bgcolor')).toBe(false);
+    expect(d.querySelector<HTMLElement>('table.outer')!.style.backgroundColor).toBe('transparent');
+    // A light fill that is not paper becomes a dark one, and its dark text becomes light.
+    const cell = d.querySelector<HTMLElement>('table[width="240"] td')!;
+    expect(luminanceOf(parseColor(cell.style.color)!.rgb)).toBeGreaterThan(0.3);
+  });
+
+  it('is applied by renderHtml only when the mail has its own dark theme', () => {
+    const dark = { ...LIGHT_READER, dark: true };
+    const own = renderHtml(fixture('own-dark-fixed-width.html'), {
+      allowImages: false,
+      origin: 'https://m.test',
+      theme: dark,
+    });
+    expect(own.native).toBe(true);
+    expect(own.srcdoc).not.toContain('color: rgb(37, 42, 53)');
+    expect(own.srcdoc).not.toContain('#252a35');
   });
 });

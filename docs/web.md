@@ -64,7 +64,7 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 
 ### Mail that has its own dark theme
 
-The server keeps the `@media (prefers-color-scheme: dark)` rules of a message's style sheets (selectors limited to a plain character set, declarations cleaned like inline styles, 20 KB at most) in a trailing `<style data-mael-dark>`. In a dark app theme the reader applies them and draws the message on the app background; in a light theme they are dropped. Mail without such rules keeps the white card (or the app colours when it has no styling at all). Bodies stored before this change get the rules the next time they are fetched.
+The server keeps the `@media (prefers-color-scheme: dark)` rules of a message's style sheets (selectors limited to a plain character set, declarations cleaned like inline styles, 20 KB at most) in a trailing `<style data-mael-dark>`. In a dark app theme the reader applies them and draws the message on the app background; in a light theme they are dropped. Mail without such rules keeps the white card (or the app colours when it has no styling at all). Bodies stored before this change get the rules the next time they are fetched. A dark theme rarely covers everything, so `fillDarkGaps` (web `darkmode.ts`, Android `DarkFill.kt`) also lightens inline dark text and darkens light backgrounds the message set itself. Fixed-width mail wider than the screen is shrunk with CSS `zoom` (web: `MessageFrame`; Android: `ReaderTouchFrame` measures the page and reloads it shrunk). Fixture: `own-dark-fixed-width.html`.
 
 ## M7 additions
 

@@ -120,6 +120,9 @@ class PinnedWebView(context: Context) : WebView(context) {
             if (scrollY != value) scrollTo(scrollX, value)
         }
 
+    /** Width of the laid-out page in px (wider than the view for fixed-width mail). */
+    fun pageWidth(): Int = computeHorizontalScrollRange()
+
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         if (t != pinnedY) scrollTo(l, pinnedY)

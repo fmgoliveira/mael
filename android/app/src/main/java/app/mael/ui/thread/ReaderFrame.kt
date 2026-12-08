@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,9 +69,11 @@ fun ReaderFrame(
     val colors = MaelTheme.colors
     val uri = LocalUriHandler.current
     val openLink = rememberUpdatedState<(String) -> Unit> { runCatching { uri.openUri(it) } }
-    val doc = remember(body, allowImages, server, colors, dark, original, signature) {
+    // Fixed-width mail wider than the screen is shrunk to fit: the reader measures the page and asks for a zoom.
+    var fit by remember(body, allowImages, server, colors, dark, original, signature) { mutableFloatStateOf(1f) }
+    val doc = remember(body, allowImages, server, colors, dark, original, signature, fit) {
         if (signature) signatureDocument(body.html.orEmpty(), server, colors.reader())
-        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original)
+        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original, fit = fit)
     }
     val policy = remember(server, allowImages, signature, body) {
         ReaderPolicy(server, allowImages, own = if (signature) httpsImageSources(body.html.orEmpty()) else emptySet())
@@ -98,10 +101,13 @@ fun ReaderFrame(
             },
             update = { frame: ReaderTouchFrame ->
                 frame.onFull = { full = it }
+                frame.onTooWide = { if (!signature && fit == 1f) fit = it }
                 if (frame.full > 0) full = frame.full
                 val view = frame.getChildAt(0) as WebView
                 if (view.tag != doc) {
                     view.tag = doc
+                    // A reload at the fitted zoom is measured too, but never zoomed again.
+                    if (fit == 1f) frame.rearmFit()
                     view.webViewClient = ReaderClient(policy, plainHttp, authHttp, onLink = { openLink.value(it) })
                     view.loadDataWithBaseURL(server.newBuilder().encodedPath("/").build().toString(), doc.html, "text/html", "utf-8", null)
                 }

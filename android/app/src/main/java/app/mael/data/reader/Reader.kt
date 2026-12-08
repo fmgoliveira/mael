@@ -58,7 +58,8 @@ private val COLOUR_WORD = Regex("color|background|gradient", RegexOption.IGNORE_
  * Builds the reader document for [body] (web `renderHtml` / `renderText`). [app] is the app's theme, [light] the
  * light one. In a dark app, mail with a dark theme of its own uses it; plain mail takes the app's colours; other
  * styled mail keeps its own colours on a white card, or is colour-inverted when [invert] is on. [card] forces
- * the white card (the mail's own colours) for one message.
+ * the white card (the mail's own colours) for one message. [fit] below 1 shrinks the whole message so wide,
+ * fixed-width mail fits the screen (see [fitFor]).
  */
 fun readerDocument(
     body: MessageBody,
@@ -68,6 +69,7 @@ fun readerDocument(
     light: ReaderColors,
     invert: Boolean = false,
     card: Boolean = false,
+    fit: Float = 1f,
 ): ReaderDocument {
     val html = body.html
     if (html == null) {
@@ -85,13 +87,25 @@ fun readerDocument(
     val inverted = !native && invert && app.dark
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     if (plain) cleaned = cleaned.replace(STYLE_ATTR, "")
+    // A dark theme rarely covers everything: dark titles and white wrappers it forgot are fixed up.
+    if (ownDark) cleaned = fillDarkGaps(cleaned)
     val extra = buildString {
         if (ownDark) append(darkCss)
+        if (fit < 1f) append("html { zoom: $fit; }")
         if (inverted) append(invertCss(app))
     }
     val colors = if (native) app else light
     val bare = native || !app.dark || inverted
     return ReaderDocument(wrap(cleaned, origin, allowImages, colors, native, bare, extra), blocked, native, inverted)
+}
+
+/**
+ * The zoom that makes a page [pageWidth] px wide fit a view [viewWidth] px wide, or 1 when it fits already. Fixed-width
+ * mail (a 600 px table on a 360 px phone) would need sideways panning otherwise. Never shrinks below 40 %.
+ */
+fun fitFor(pageWidth: Int, viewWidth: Int): Float {
+    if (viewWidth <= 0 || pageWidth <= viewWidth + 2) return 1f
+    return (viewWidth.toFloat() / pageWidth * 0.995f).coerceAtLeast(0.4f)
 }
 
 /**

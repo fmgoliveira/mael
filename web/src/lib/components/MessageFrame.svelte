@@ -93,7 +93,16 @@
     observer?.disconnect();
     const doc = frame?.contentDocument;
     if (!doc?.documentElement) return;
-    const measure = () => (height = Math.max(24, Math.ceil(doc.documentElement.scrollHeight)));
+    const root = doc.documentElement;
+    const measure = () => {
+      // Fixed-width mail wider than the frame (a 600 px table on a phone) is shrunk to fit instead of panning.
+      const view = frame?.clientWidth ?? 0;
+      // Once per document: changing the zoom resizes the page and would otherwise re-trigger this.
+      if (!root.style.zoom && view > 0 && root.scrollWidth > view + 2) {
+        root.style.zoom = String(Math.max(0.4, (view / root.scrollWidth) * 0.995));
+      }
+      height = Math.max(24, Math.ceil(root.scrollHeight));
+    };
     // Plain or self-themed mail is drawn in the app colours; if its own text colours say otherwise, fall back to the card.
     if (rendered?.native && !forceCard && hasUnreadableText(doc, readerTheme().dark)) {
       forceCard = true;

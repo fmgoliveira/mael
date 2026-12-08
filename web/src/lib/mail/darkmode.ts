@@ -301,3 +301,54 @@ export function darkenDocument(doc: Document): void {
     }
   }
 }
+
+/** Dark text below this luminance, light backgrounds above it: what a message's own dark theme left behind. */
+const DARK_TEXT_BELOW = 0.3;
+const LIGHT_BG_ABOVE = 0.55;
+const PAPER_ABOVE = 0.9;
+
+/**
+ * For mail that ships its own dark theme: that theme rarely covers everything (a title keeps its inline
+ * dark grey, a wrapper its white `bgcolor`). Dark text is lightened and light backgrounds darkened, keeping
+ * hue; paper-white is dropped so the message sits on the app's panel. The message's own dark rules are
+ * `!important` and still win where they exist. Mirrors Android `fillDarkGaps`.
+ */
+export function fillDarkGaps(doc: Document): void {
+  const text = (v: string): string | null => {
+    const c = parseColor(v);
+    return c && c.alpha > 0.5 && luminanceOf(c.rgb) < DARK_TEXT_BELOW
+      ? remapColor(v, 'text')
+      : null;
+  };
+  const bg = (v: string): string | null => {
+    const c = parseColor(v);
+    if (!c || c.alpha <= 0.5) return null;
+    const l = luminanceOf(c.rgb);
+    return l > PAPER_ABOVE
+      ? 'transparent'
+      : l > LIGHT_BG_ABOVE
+        ? remapColor(v, 'background')
+        : null;
+  };
+  for (const el of doc.querySelectorAll<HTMLElement>('[style]')) {
+    const st = el.style;
+    const c = st.getPropertyValue('color');
+    const nc = c ? text(c) : null;
+    if (nc) st.setProperty('color', nc, st.getPropertyPriority('color'));
+    for (const prop of ['background-color', 'background']) {
+      const v = st.getPropertyValue(prop);
+      if (!v || /url\(|gradient\(/i.test(v)) continue;
+      const nb = bg(v);
+      if (nb) st.setProperty(prop, nb, st.getPropertyPriority(prop));
+    }
+  }
+  for (const el of doc.querySelectorAll('[bgcolor]')) {
+    const nb = bg(el.getAttribute('bgcolor')!);
+    if (nb === 'transparent') el.removeAttribute('bgcolor');
+    else if (nb) el.setAttribute('bgcolor', nb);
+  }
+  for (const el of doc.querySelectorAll('font[color]')) {
+    const nc = text(el.getAttribute('color')!);
+    if (nc) el.setAttribute('color', nc);
+  }
+}

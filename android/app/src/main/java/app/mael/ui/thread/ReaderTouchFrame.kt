@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import app.mael.data.reader.fitFor
 import kotlin.math.abs
 
 /**
@@ -36,6 +37,18 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
      * and a card stuck at its first height leaves the conversation nothing to scroll.
      */
     var onFull: ((Int) -> Unit)? = null
+
+    /**
+     * Told the zoom that would fit the page to the screen when it is wider than the view (fixed-width mail), at
+     * most once per loaded document: the reader then reloads the message shrunk. Re-armed by [rearmFit].
+     */
+    var onTooWide: ((Float) -> Unit)? = null
+    private var fitAsked = false
+
+    /** A new document was loaded: look at its width again. */
+    fun rearmFit() {
+        fitAsked = false
+    }
 
     /** The page height (CSS px) the last measure saw; a change means the message must be measured again. */
     private var measuredContent = -1
@@ -84,6 +97,13 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
         val child = web ?: return
         if (child.contentHeight != measuredContent) requestLayout()
         if (window <= 0 || child.height != window) return
+        if (!fitAsked) {
+            val zoom = fitFor(child.pageWidth(), child.width)
+            if (zoom < 1f) {
+                fitAsked = true
+                onTooWide?.invoke(zoom)
+            }
+        }
         getLocationInWindow(spot)
         val top = (-spot[1]).coerceIn(0, (full - window).coerceAtLeast(0))
         if (child.top != top) child.offsetTopAndBottom(top - child.top)

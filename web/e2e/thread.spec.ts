@@ -96,7 +96,7 @@ test('a long newsletter renders at full height without an inner scrollbar', asyn
   await page.screenshot({ path: 'test-results/thread-long.png' });
 });
 
-test('mail with its own dark rules but black text falls back to the white card in the dark theme', async ({
+test('mail with its own dark rules but black text gets readable text in the dark theme', async ({
   page,
   context,
 }) => {
@@ -108,15 +108,16 @@ test('mail with its own dark rules but black text falls back to the white card i
   await page.goto('/mail/all_inboxes/t00000');
   const frame = page.frameLocator('iframe[title="Message content"]');
   await expect(frame.getByText('Olá, black text')).toBeVisible();
+  // Its own dark background is used and the forgotten black text is lightened (no white-card fallback needed).
   await expect
     .poll(async () =>
-      page
-        .locator('iframe[title="Message content"]')
-        .evaluate(
-          (el: HTMLIFrameElement) => getComputedStyle(el.contentDocument!.body).backgroundColor,
-        ),
+      page.locator('iframe[title="Message content"]').evaluate((el: HTMLIFrameElement) => {
+        const d = el.contentDocument!;
+        const m = getComputedStyle(d.querySelector('p')!).color.match(/\d+/g)!.map(Number);
+        return [getComputedStyle(d.body).backgroundColor, (m[0]! + m[1]! + m[2]!) / 3 > 140];
+      }),
     )
-    .toBe('rgb(255, 255, 255)');
+    .toEqual(['rgb(17, 17, 17)', true]);
 });
 
 test('opening an unread conversation marks it read after one second', async ({ page, context }) => {

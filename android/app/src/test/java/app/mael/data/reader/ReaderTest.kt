@@ -215,4 +215,15 @@ class ReaderTest {
             httpsImageSources("""<IMG alt='x' SRC='https://a.example/x.png'><img src="http://b.example/y.png"><img src="data:image/png;base64,AA"><img data-src="https://c.example/z.png">"""),
         )
     }
+
+    @Test
+    fun ownDarkMailGetsItsForgottenColoursFixedAndFitZoomIsApplied() {
+        val h = """<table bgcolor="#ffffff"><tr><td style="color:#252a35">Title</td></tr></table><style data-mael-dark>td { background: #111 !important; }</style>"""
+        val d = inDark(h)
+        assertTrue(d.native)
+        assertFalse(d.html.contains("#252a35"))
+        assertFalse(d.html.contains("""bgcolor="#ffffff""""))
+        assertFalse(d.html.contains("zoom"))
+        assertTrue(readerDocument(MessageBody("m1", html = h, attachments = emptyList()), false, server, dark, colors, fit = 0.6f).html.contains("html { zoom: 0.6; }"))
+    }
 }
