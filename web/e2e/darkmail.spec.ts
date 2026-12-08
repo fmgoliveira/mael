@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { MockServer, installMock, seedSession } from './mock';
 
-declare module 'node:fs' {
-  export function readFileSync(path: string, encoding: 'utf8'): string;
-}
+// Node's fs, loaded by a computed name so the web tsconfig does not need @types/node.
+const { readFileSync } = (await import('node:' + 'fs')) as {
+  readFileSync(path: string, encoding: 'utf8'): string;
+};
 
 const fixtures: [string, 'simple' | 'designed' | 'dark'][] = [
   ['simple-reply', 'simple'],

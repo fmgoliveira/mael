@@ -147,6 +147,7 @@
       <li>
         <button
           class="item"
+          data-view={item.view}
           class:active={activeView === item.view}
           onclick={() => go(item.view)}
           use:tipFor={rail ? { text: item.label } : null}
@@ -156,7 +157,7 @@
           <Icon name={item.icon} />
           {#if !rail}
             <span class="label">{item.label}</span>
-            {#if item.count}<span class="count">{item.count}</span>{/if}
+            {#if item.count}{#key item.count}<span class="count">{item.count}</span>{/key}{/if}
           {:else if item.count}
             <span class="dot-count" aria-hidden="true"></span>
           {/if}
@@ -442,7 +443,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The count ticks with the spring curve when it changes (a snoozed row arriving). */
   .count {
+    animation: m-pop var(--dur-base) var(--ease-spring);
     color: var(--ink-subtle);
     font-size: 12px;
     font-weight: 500;
