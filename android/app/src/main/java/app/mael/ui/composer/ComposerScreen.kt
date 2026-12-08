@@ -245,19 +245,19 @@ private fun Fields(state: ComposerState, vm: ComposerViewModel) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
         }
         FieldRow("To") {
-            InlineField("To", vm.to, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.to, it) })
+            RecipientField("To", vm.to, Modifier.weight(1f), onFocus = { focus(vm.to, it) })
             if (!state.showCc) Button("Cc", onClick = vm::toggleCc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
             if (!state.showBcc) Button("Bcc", onClick = vm::toggleBcc, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
         }
         Suggestions(vm.to, contacts, focused == vm.to)
         if (state.showCc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Cc") { InlineField("Cc", vm.cc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.cc, it) }) }
+            FieldRow("Cc") { RecipientField("Cc", vm.cc, Modifier.weight(1f), onFocus = { focus(vm.cc, it) }) }
             Suggestions(vm.cc, contacts, focused == vm.cc)
         }
         if (state.showBcc) {
             Hairline(Modifier.fillMaxWidth().height(1.dp))
-            FieldRow("Bcc") { InlineField("Bcc", vm.bcc, KeyboardOptions(keyboardType = KeyboardType.Email), Modifier.weight(1f), onFocus = { focus(vm.bcc, it) }) }
+            FieldRow("Bcc") { RecipientField("Bcc", vm.bcc, Modifier.weight(1f), onFocus = { focus(vm.bcc, it) }) }
             Suggestions(vm.bcc, contacts, focused == vm.bcc)
         }
         Hairline(Modifier.fillMaxWidth().height(1.dp))
