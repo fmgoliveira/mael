@@ -68,6 +68,10 @@ class InMemoryMailCache : MailCache {
     override fun identities(): Flow<List<Identity>> = data.map { it.identities.values.toList() }
     override fun mailboxes(): Flow<List<Mailbox>> = data.map { it.mailboxes.values.toList() }
     override fun threads(): Flow<List<ThreadSummary>> = data.map { it.threads.values.sortedWith(ThreadOrder) }
+    override fun threads(filter: ThreadFilter): Flow<List<ThreadSummary>> =
+        data.map { it.threads.values.filter(filter::accepts).sortedWith(ThreadOrder) }
+    override fun threadFlow(id: String): Flow<ThreadSummary?> = data.map { it.threads[id] }
+    override suspend fun threadsById(ids: Collection<String>) = ids.mapNotNull { data.value.threads[it] }
     override fun signatures(): Flow<List<Signature>> = data.map { it.signatures.values.toList() }
     override fun settings(): Flow<List<Setting>> = data.map { it.settings.values.toList() }
     override fun messages(threadId: String): Flow<List<Message>> =

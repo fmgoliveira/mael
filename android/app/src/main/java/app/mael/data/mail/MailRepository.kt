@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonElement
@@ -34,10 +35,7 @@ class MailRepository(
     /** When given, the decoded thread list is shared by every view instead of being read once per view. */
     scope: CoroutineScope? = null,
 ) {
-    /**
-     * Every cached thread, decoded once and shared: the inbox, its drawer counts and the composer's
-     * address book all start from it, and reading it per subscriber multiplied a cold start's work.
-     */
+    /** Every cached thread, decoded once and shared; only the composer's address book needs all of them. */
     private val allThreads: Flow<List<ThreadSummary>> =
         if (scope == null) cache.threads() else cache.threads().flowOn(Dispatchers.Default).shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
@@ -71,16 +69,27 @@ class MailRepository(
     /** Pending ops, oldest first. */
     val pending: Flow<List<Op>> = cache.ops().map { list -> list.map { it.op } }.distinctUntilChanged()
 
-    /** Threads of [view], newest first, with pending ops applied. */
-    fun view(view: ViewId): Flow<List<ThreadSummary>> =
-        combine(allThreads, mailboxIndex, pending) { threads, mb, ops -> viewThreads(threads, ops, mb, view) }
-            .flowOn(Dispatchers.Default)
+    /**
+     * Threads of [view], newest first, with pending ops applied. The cache reads only the threads the
+     * view can hold (plus those a pending op touches), so a big mailbox is never decoded for the inbox.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun view(view: ViewId): Flow<List<ThreadSummary>> {
+        val filter = mailboxIndex.map { filterFor(view, it) }.distinctUntilChanged()
+        val candidates = filter.flatMapLatest { f -> if (f == null) cache.threads() else cache.threads(f) }
+        return combine(candidates, mailboxIndex, pending) { threads, mb, ops ->
+            val touched = ops.flatMapTo(HashSet()) { it.threadIds }
+            val have = threads.mapTo(HashSet()) { it.id }
+            // A pending op can move a thread into the view from outside the cache's answer.
+            val extra = if (touched.isEmpty()) emptyList() else cache.threadsById(touched.filter { it !in have })
+            viewThreads(if (extra.isEmpty()) threads else threads + extra, ops, mb, view)
+        }.flowOn(Dispatchers.Default)
+    }
 
     /** One thread with pending ops applied, or null when it is not cached. */
     fun thread(id: String): Flow<ThreadSummary?> =
-        combine(allThreads, mailboxIndex, pending) { threads, mb, ops ->
-            threads.firstOrNull { it.id == id }?.let { applyPending(it, ops, mb) }
-        }.flowOn(Dispatchers.Default)
+        combine(cache.threadFlow(id), mailboxIndex, pending) { t, mb, ops -> t?.let { applyPending(it, ops, mb) } }
+            .flowOn(Dispatchers.Default)
 
     fun messages(threadId: String): Flow<List<Message>> = cache.messages(threadId)
 

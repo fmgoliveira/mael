@@ -23,6 +23,8 @@ class MailboxIndex(mailboxes: Iterable<Mailbox>) {
         .associate { "${it.accountId}:${it.role}" to it.id }
 
     operator fun get(id: String): Mailbox? = byId[id]
+    /** Ids of every mailbox with [role]. */
+    fun idsOf(role: MailboxRole): Set<String> = byId.values.filterTo(HashSet()) { it.role == role }.mapTo(HashSet()) { it.id }
     fun roleOf(id: String): MailboxRole? = byId[id]?.role
 
     /** Mailbox id of [role] in [accountId], when the account has one. */
@@ -150,4 +152,47 @@ fun viewThreads(all: List<ThreadSummary>, pending: List<Op>, mb: MailboxIndex, v
         .filter { inView(it, view, mb) }
         .sortedWith(ThreadOrder)
         .toList()
+}
+
+/**
+ * The part of a view a database can answer without decoding threads: the cache returns every thread
+ * that passes (never fewer than the view holds; the view re-checks exactly with [inView]).
+ */
+data class ThreadFilter(
+    val screened: Boolean? = null,
+    /** In any of these mailboxes (labels). */
+    val inAny: Set<String>? = null,
+    /** With [inAny]: or brought back by a reminder. */
+    val orReminder: Boolean = false,
+    /** Lower-cased category name. */
+    val category: String? = null,
+    val pinned: Boolean? = null,
+    val snoozed: Boolean? = null,
+) {
+    fun accepts(t: ThreadSummary): Boolean =
+        (screened == null || t.screened == screened) &&
+            (pinned == null || t.pinned == pinned) &&
+            (snoozed == null || (t.snoozedUntil != null) == snoozed) &&
+            (category == null || t.category.name.lowercase() == category) &&
+            (inAny == null || t.labels.any { it in inAny } || (orReminder && t.wakeReason == WakeReason.Reminder))
+}
+
+/** What the cache must read to build [view], or null when only the whole cache can tell (e.g. Done). */
+fun filterFor(view: ViewId, mb: MailboxIndex): ThreadFilter? {
+    val head = view.substringBefore(':')
+    val arg = view.substringAfter(':', "")
+    fun role(r: MailboxRole) = mb.idsOf(r)
+    return when (head) {
+        "all_inboxes" -> ThreadFilter(screened = false, inAny = role(MailboxRole.Inbox), orReminder = true)
+        "category" -> ThreadFilter(screened = false, inAny = role(MailboxRole.Inbox), orReminder = true, category = arg.lowercase())
+        "snoozed" -> ThreadFilter(snoozed = true)
+        "new_senders" -> ThreadFilter(screened = true, inAny = role(MailboxRole.Inbox))
+        "mailbox" -> ThreadFilter(inAny = setOf(arg))
+        "pinned" -> ThreadFilter(pinned = true)
+        "drafts" -> ThreadFilter(inAny = role(MailboxRole.Drafts))
+        "sent" -> ThreadFilter(inAny = role(MailboxRole.Sent))
+        "spam" -> ThreadFilter(inAny = role(MailboxRole.Spam))
+        "trash" -> ThreadFilter(inAny = role(MailboxRole.Trash))
+        else -> null
+    }
 }

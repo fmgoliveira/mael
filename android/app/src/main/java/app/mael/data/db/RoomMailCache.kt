@@ -1,9 +1,10 @@
 package app.mael.data.db
 
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
+import app.mael.data.mail.ThreadFilter
 import app.mael.data.mail.MailCache
 import app.mael.data.mail.QueuedOp
-import app.mael.data.mail.sortKey
 import app.mael.data.net.MaelJson
 import app.mael.data.proto.Account
 import app.mael.data.proto.ChangesResponse
@@ -76,6 +77,30 @@ class RoomMailCache(private val db: MaelDatabase, private val maxBodies: Int = 5
     override fun threads(): Flow<List<ThreadSummary>> =
         dao.threads().map { rows -> rows.map { MaelJson.decodeFromString(ThreadSummary.serializer(), it.json) } }
 
+    override fun threads(filter: ThreadFilter): Flow<List<ThreadSummary>> {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<Any>()
+        filter.screened?.let { where += "screened = ?"; args += if (it) 1 else 0 }
+        filter.pinned?.let { where += "pinned = ?"; args += if (it) 1 else 0 }
+        filter.snoozed?.let { where += "snoozed = ?"; args += if (it) 1 else 0 }
+        filter.category?.let { where += "category = ?"; args += it }
+        filter.inAny?.let { ids ->
+            val any = ids.map { "labels LIKE ? ESCAPE '\\'" } + if (filter.orReminder) listOf("reminder_wake = 1") else emptyList()
+            ids.forEach { args += "%|" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "|%" }
+            where += if (any.isEmpty()) "0" else any.joinToString(" OR ", "(", ")")
+        }
+        val sql = "SELECT * FROM threads" + (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) +
+            " ORDER BY sort_key DESC, id DESC"
+        return dao.threads(SimpleSQLiteQuery(sql, args.toTypedArray())).map { rows -> rows.map(::decode) }
+    }
+
+    override fun threadFlow(id: String): Flow<ThreadSummary?> = dao.threadFlow(id).map { it?.let(::decode) }
+
+    override suspend fun threadsById(ids: Collection<String>): List<ThreadSummary> =
+        ids.toList().chunked(500).flatMap { dao.threadsById(it).map(::decode) }
+
+    private fun decode(r: ThreadRow) = MaelJson.decodeFromString(ThreadSummary.serializer(), r.json)
+
     override fun messages(threadId: String): Flow<List<Message>> =
         dao.messages(threadId).map { rows -> rows.map { MaelJson.decodeFromString(Message.serializer(), it.json) } }
 
@@ -105,9 +130,6 @@ class RoomMailCache(private val db: MaelDatabase, private val maxBodies: Int = 5
     }
 
     private fun queued(r: OpRow) = QueuedOp(r.id, MaelJson.decodeFromString(Op.serializer(), r.json), r.createdAt, r.attempts, r.sent)
-
-    private fun threadRow(t: ThreadSummary) =
-        ThreadRow(t.id, t.accountId, t.sortKey, MaelJson.encodeToString(ThreadSummary.serializer(), t))
 
     private fun messageRow(m: Message) =
         MessageRow(m.id, m.threadId, m.headers.date, MaelJson.encodeToString(Message.serializer(), m))

@@ -4,12 +4,24 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MailDao {
     @Query("SELECT * FROM threads ORDER BY sort_key DESC, id DESC")
     fun threads(): Flow<List<ThreadRow>>
+
+    /** A view's threads, newest first; the SQL is built by [RoomMailCache] from a ThreadFilter. */
+    @RawQuery(observedEntities = [ThreadRow::class])
+    fun threads(query: SupportSQLiteQuery): Flow<List<ThreadRow>>
+
+    @Query("SELECT * FROM threads WHERE id = :id")
+    fun threadFlow(id: String): Flow<ThreadRow?>
+
+    @Query("SELECT * FROM threads WHERE id IN (:ids)")
+    suspend fun threadsById(ids: List<String>): List<ThreadRow>
 
     @Query("SELECT * FROM threads WHERE id = :id")
     suspend fun thread(id: String): ThreadRow?
