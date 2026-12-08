@@ -12,16 +12,16 @@
 
 https://github.com/user-attachments/assets/60bb6368-9e42-42f2-93b7-920e586c89ca
 
+Mael is a personal-scale replacement for Spark, inspired by Spark and Notion Mail and built to stay light on RAM and CPU. One small Rust server talks to your mail providers and keeps everything in sync; the web app, the Windows app and the Android app are thin, fast clients of that server.
+
+> **Status:** version 1.0. It is used daily by its author. Single user per server, no AI features, by design (see [Non-goals](#non-goals)). This is a personal project: there are no support promises, though issues and pull requests are welcome.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-dark.png">
     <img src="docs/images/inbox-light.png" alt="Mael's unified inbox with smart categories" width="900">
   </picture>
 </p>
-
-Mael is a personal-scale replacement for Spark, inspired by Spark and Notion Mail and built to stay light on RAM and CPU. One small Rust server talks to your mail providers and keeps everything in sync; the web app, the Windows app and the Android app are thin, fast clients of that server.
-
-> **Status:** version 1.0. It is used daily by its author. Single user per server, no AI features, by design (see [Non-goals](#non-goals)). This is a personal project: there are no support promises, though issues and pull requests are welcome.
 
 ## Features
 
