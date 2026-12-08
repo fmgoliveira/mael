@@ -140,7 +140,8 @@ jobs:
           fi
           export MAEL_KEYSTORE="$RUNNER_TEMP/mael-release.jks"
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$MAEL_KEYSTORE"
-          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          # The Google services plugin reads app/google-services.json; it exists only on this runner.
+          echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
           version="${TAG#v}"
           ./gradlew --no-daemon assembleRelease -PmaelVersion="$version"
           apk="$RUNNER_TEMP/mael-$version.apk"

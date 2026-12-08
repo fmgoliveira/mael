@@ -81,13 +81,13 @@ Pushing a `v*` tag (for example `v0.2.0`) runs `.github/workflows/release.yml`. 
    | `ANDROID_KEYSTORE_PASSWORD` | The keystore password |
    | `ANDROID_KEY_ALIAS` | `mael` (the `-alias` above) |
    | `ANDROID_KEY_PASSWORD` | The key password (the same as the keystore password if you pressed Enter when asked) |
-   | `GOOGLE_SERVICES_JSON` | The whole content of `android/app/google-services.json` (Part 4), so the released app has push |
+   | `GOOGLE_SERVICES_JSON` | `android/app/google-services.json` (Part 4) as base64, the same way as the keystore, so the released app has push |
 
 The job stops with an error naming these secrets if any is missing. R8's `mapping.txt` for each release is kept as a workflow artifact (90 days), to read crash stack traces.
 
 ### Installing a release on a phone
 
-Download the APK from the release page on the phone and open it (allow installing from your browser when asked). A phone that has the debug build from Android Studio must uninstall it first: the two are signed with different keys, so one cannot update the other.
+Download the APK from the release page on the phone and open it (allow installing from your browser when asked). A phone that has the debug build from Android Studio must uninstall it first: the two are signed with different keys, so one cannot update the other. Uninstalling removes only the phone's local copy and the sign-in; your mail, settings and drafts stay on the server, so signing in again brings everything back.
 
 ## Troubleshooting
 
