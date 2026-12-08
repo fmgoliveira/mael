@@ -24,10 +24,12 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.ConcurrentHashMap
 
@@ -65,7 +67,7 @@ class MailRepository(
     /** Lower-cased addresses of the user (accounts and send-as identities). */
     val ownAddresses: Flow<Set<String>> = combine(accounts, identities) { a, i ->
         (a.map { it.email } + i.map { it.email }).mapTo(HashSet()) { it.lowercase() }
-    }
+    }.distinctUntilChanged()
 
     /** Every mailbox of every account, with labels created here that the server has not echoed yet. */
     val mailboxes: Flow<List<Mailbox>> = combine(cache.mailboxes(), ops) { boxes, ops ->
@@ -112,7 +114,9 @@ class MailRepository(
             // A pending op can move a thread into the view from outside the cache's answer.
             val extra = if (touched.isEmpty()) emptyList() else cache.threadsById(touched.filter { it !in have })
             viewThreads(if (extra.isEmpty()) threads else threads + extra, ops, mb, view)
-        }.flowOn(Dispatchers.Default)
+        }.scan(emptyList<ThreadSummary>()) { prev, next -> keepSame(prev, next) }.drop(1)
+            .distinctUntilChanged { a, b -> a === b }
+            .flowOn(Dispatchers.Default)
     }
 
     /** One thread with pending ops applied, or null when it is not cached. */

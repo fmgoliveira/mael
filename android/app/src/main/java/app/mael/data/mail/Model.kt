@@ -196,3 +196,19 @@ fun filterFor(view: ViewId, mb: MailboxIndex): ThreadFilter? {
         else -> null
     }
 }
+
+/**
+ * [next], but with [prev]'s instance for every thread that did not change, and [prev] itself when
+ * nothing did: a list row compares its thread by identity, so an unrelated cache write (a sync
+ * touching other rows) no longer recomposes every row on screen.
+ */
+fun keepSame(prev: List<ThreadSummary>, next: List<ThreadSummary>): List<ThreadSummary> {
+    if (prev.isEmpty()) return next
+    val old = prev.associateBy { it.id }
+    var same = prev.size == next.size
+    val out = next.mapIndexed { i, t ->
+        val o = old[t.id]
+        if (o != null && o == t) { if (prev.getOrNull(i) !== o) same = false; o } else { same = false; t }
+    }
+    return if (same) prev else out
+}
