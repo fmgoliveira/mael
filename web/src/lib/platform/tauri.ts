@@ -4,7 +4,11 @@
  */
 
 interface Internals {
-  invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
+  invoke(
+    cmd: string,
+    args?: Record<string, unknown> | ArrayBuffer | Uint8Array,
+    options?: { headers?: Record<string, string> },
+  ): Promise<unknown>;
   transformCallback(cb: (e: unknown) => void, once?: boolean): number;
 }
 
@@ -28,4 +32,13 @@ export async function listen<T>(event: string, handler: (payload: T) => void): P
     handler: i.transformCallback((e) => handler((e as { payload: T }).payload)),
   })) as number;
   return () => void i.invoke('plugin:event|unlisten', { event, eventId: id });
+}
+
+/** Calls a Rust command with a raw binary body (no JSON round trip for files) and string headers. */
+export function invokeRaw<T = void>(
+  cmd: string,
+  body: ArrayBuffer,
+  headers: Record<string, string>,
+): Promise<T> {
+  return internals().invoke(cmd, body, { headers }) as Promise<T>;
 }

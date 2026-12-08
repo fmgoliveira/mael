@@ -11,6 +11,7 @@
   import { theme } from '../theme.svelte';
   import { settings } from '../settings.svelte';
   import { interceptLinks, serverBase } from '../platform';
+  import { shellMenu } from '../platform/shellmenu.svelte';
 
   let {
     body,
@@ -100,6 +101,10 @@
     }
     // Clicks inside the frame do not reach the page's own listener.
     doc.addEventListener('click', interceptLinks);
+    doc.addEventListener(
+      'contextmenu',
+      (e) => frame && shellMenu.handle(e, frame.getBoundingClientRect()),
+    );
     measure();
     observer = new ResizeObserver(measure);
     observer.observe(doc.documentElement);
