@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import app.mael.data.settings.NotifyPolicy
 import app.mael.data.settings.localOffsetMin
 import app.mael.data.settings.quietOffsetRefresh
+import app.mael.ui.inbox.ALL_INBOXES
 import app.mael.ui.nav.MaelNavHost
 import app.mael.ui.nav.routeFor
 import app.mael.ui.theme.MaelTheme
@@ -42,6 +43,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as MaelApp).container
         if (savedInstanceState == null) links.value = routeFor(intent, packageName)
+        // The inbox and its drawer counts, read while the window and first frame are set up.
+        container.mail.prewarm(ALL_INBOXES, "new_senders", "drafts")
         setContent {
             val prefs by container.prefs.prefs.collectAsStateWithLifecycle(initialValue = null)
             val mode = prefs?.theme ?: ThemeMode.System

@@ -18,12 +18,14 @@ import app.mael.data.settings.SyncedSettings
 import app.mael.data.sync.OpQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonElement
@@ -88,6 +90,17 @@ class MailRepository(
      */
     fun view(view: ViewId): Flow<List<ThreadSummary>> =
         if (scope == null) readView(view) else views.getOrPut(view) { readView(view).shared() }
+
+    /**
+     * Starts reading [views] (and the accounts, addresses and settings every screen shows) now, so a
+     * screen that opens within a few seconds finds them decoded; the activity calls it on a cold
+     * start, while the window and first frame are being set up.
+     */
+    fun prewarm(vararg views: ViewId) {
+        val scope = scope ?: return
+        for (v in views) scope.launch { view(v).first() }
+        for (f in listOf(accounts, identities, settings)) scope.launch { f.first() }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun readView(view: ViewId): Flow<List<ThreadSummary>> {
