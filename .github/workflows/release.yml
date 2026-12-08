@@ -122,6 +122,7 @@ jobs:
       - name: Install the compile SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
       - name: Build, sign and attach the APK
+        id: apk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -134,8 +135,14 @@ jobs:
           MAEL_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] && [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            # Not set up yet (issue #82): the server and Windows releases are unaffected.
+            echo "::notice::No Android signing secrets are set, so no APK was built (docs/android-setup.md, \"5. Releasing\")."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$MAEL_KEY_ALIAS" ] || [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            echo "::error::Set the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and GOOGLE_SERVICES_JSON secrets first (docs/android-setup.md)."
+            echo "::error::Some of the Android secrets are missing: set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD and GOOGLE_SERVICES_JSON (docs/android-setup.md)."
             exit 1
           fi
           export MAEL_KEYSTORE="$RUNNER_TEMP/mael-release.jks"
@@ -152,6 +159,7 @@ jobs:
           rm -f "$MAEL_KEYSTORE" app/google-services.json
       # R8's map from obfuscated to real names, to read crash stack traces from this build.
       - uses: actions/upload-artifact@v4
+        if: steps.apk.outputs.skipped != 'true'
         with:
           name: android-mapping-${{ github.ref_name }}
           path: android/app/build/outputs/mapping/release/mapping.txt
