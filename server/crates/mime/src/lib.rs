@@ -6,6 +6,7 @@
 //! are neutralized so nothing loads until the client allows it.
 
 mod build;
+pub mod ical;
 mod parse;
 mod sanitize;
 mod snippet;
