@@ -29,6 +29,10 @@ class ApiClient(
     suspend fun <B, T> post(path: String, body: B, bodySerializer: KSerializer<B>, serializer: KSerializer<T>): T =
         call(Request.Builder().url(url(path)).post(json(body, bodySerializer)), serializer)
 
+    /** `POST` without a body that answers with one. */
+    suspend fun <T> postEmpty(path: String, serializer: KSerializer<T>): T =
+        call(Request.Builder().url(url(path)).post(ByteArray(0).toRequestBody(null)), serializer)
+
     suspend fun <B> put(path: String, body: B, bodySerializer: KSerializer<B>) {
         call<Unit>(Request.Builder().url(url(path)).put(json(body, bodySerializer)), null)
     }

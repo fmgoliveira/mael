@@ -7,7 +7,7 @@ inside the socket), `/img` (signed URL) and `/health`.
 
 | Route | What |
 |---|---|
-| `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET/DELETE /auth/devices` | Owner session (password + TOTP), one session per device. |
+| `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET/DELETE /auth/devices`, `POST /auth/devices/prune` | Owner session (password + TOTP), one session per device. |
 | `GET/POST /accounts`, `GET/PATCH/DELETE /accounts/:id` | Connect IMAP/SMTP accounts. Passwords are sealed with the master key and never returned. |
 | `GET /changes?since=&limit=` | Everything changed after a state, paged (default 500). `410 resync_required` when the state is older than the pruning floor (30 days of tombstones). |
 | `WS /events` | First message `{"token": …}`, then `{"t":"state","state":N}` (at most 4/s) and `account_status`. Revoked devices are closed with code 4401. |

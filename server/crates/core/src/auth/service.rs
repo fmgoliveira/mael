@@ -17,6 +17,11 @@ pub const ACCESS_TTL_SECS: u32 = 15 * 60;
 /// Refresh tokens live 90 days and rotate on every use.
 pub const REFRESH_TTL_SECS: i64 = 90 * 24 * 3600;
 
+/// How long after a rotation the previous refresh token is still honoured. A client whose
+/// refresh response was lost (dropped connection, app killed before saving) retries with the
+/// token it still holds; within this window that is a retry, not a replay.
+pub const REFRESH_GRACE_MS: i64 = 10 * 60 * 1000;
+
 /// Source of "now" in unix milliseconds; replaced in tests.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -225,15 +230,48 @@ impl AuthService {
         }
         self.limiter.record_success(ip);
 
-        let device_id = new_id();
-        sqlx::query("INSERT INTO device (id, user_id, name, platform, created_at, last_seen_at) VALUES (?1,?2,?3,?4,?5,?5)")
-            .bind(&device_id)
+        let name: String = req.device_name.chars().take(80).collect();
+        let platform = platform_str(req.platform);
+        // Apps sign back in on the same hardware after a lost session: reuse that device record
+        // instead of listing it again. Browsers share generic names, so they always get a new one.
+        let existing: Option<String> = if req.platform == Platform::Web {
+            None
+        } else {
+            sqlx::query_scalar(
+                "SELECT id FROM device WHERE user_id = ?1 AND name = ?2 AND platform = ?3
+                 AND revoked_at IS NULL ORDER BY last_seen_at DESC, created_at DESC LIMIT 1",
+            )
             .bind(&user_id)
-            .bind(req.device_name.chars().take(80).collect::<String>())
-            .bind(platform_str(req.platform))
-            .bind(now)
-            .execute(self.store.pool())
-            .await?;
+            .bind(&name)
+            .bind(platform)
+            .fetch_optional(self.store.pool())
+            .await?
+        };
+        let device_id = if let Some(id) = existing {
+            let mut tx = self.store.begin().await?;
+            sqlx::query("UPDATE device SET last_seen_at = ?1 WHERE id = ?2")
+                .bind(now)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM session WHERE device_id = ?1")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            id
+        } else {
+            let id = new_id();
+            sqlx::query("INSERT INTO device (id, user_id, name, platform, created_at, last_seen_at) VALUES (?1,?2,?3,?4,?5,?5)")
+                .bind(&id)
+                .bind(&user_id)
+                .bind(&name)
+                .bind(platform)
+                .bind(now)
+                .execute(self.store.pool())
+                .await?;
+            id
+        };
         let pair = self.new_session(&user_id, &device_id, now).await?;
         self.audit(Some(&user_id), "login", Some(&device_id), Some(ip))
             .await;
@@ -249,8 +287,8 @@ impl AuthService {
         let access = random_token(32);
         let refresh = random_token(32);
         sqlx::query(
-            "INSERT INTO session (id, user_id, device_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            "INSERT INTO session (id, user_id, device_id, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at, rotated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",
         )
         .bind(new_id())
         .bind(user_id)
@@ -270,7 +308,7 @@ impl AuthService {
         })
     }
 
-    /// Exchanges a refresh token for a new pair. Presenting an already-rotated token revokes the device.
+    /// Exchanges a refresh token for a new pair. Presenting an already-rotated token after the grace window revokes the device.
     pub async fn refresh(
         &self,
         refresh_token: &str,
@@ -282,7 +320,7 @@ impl AuthService {
         let refresh = random_token(32);
         let rotated = sqlx::query(
             "UPDATE session SET access_hash = ?1, access_expires_at = ?2, refresh_hash = ?3,
-                                prev_refresh_hash = ?4, refresh_expires_at = ?5
+                                prev_refresh_hash = ?4, refresh_expires_at = ?5, rotated_at = ?6
              WHERE refresh_hash = ?4 AND refresh_expires_at > ?6 AND deleted = 0
                AND device_id IN (SELECT id FROM device WHERE revoked_at IS NULL)
              RETURNING user_id, device_id",
@@ -311,7 +349,42 @@ impl AuthService {
                 device_id,
             });
         }
-        // Not current: was it a previous token? Then someone is replaying a stolen copy.
+        // Not current. Just superseded (a lost response, or two callers racing)? Rotate again from
+        // it; the token it superseded stays valid for the grace window too, so neither caller is
+        // locked out.
+        let retried = sqlx::query(
+            "UPDATE session SET access_hash = ?1, access_expires_at = ?2, refresh_hash = ?3,
+                                prev_refresh_hash = refresh_hash, refresh_expires_at = ?5, rotated_at = ?6
+             WHERE prev_refresh_hash = ?4 AND rotated_at > ?7 AND refresh_expires_at > ?6 AND deleted = 0
+               AND device_id IN (SELECT id FROM device WHERE revoked_at IS NULL)
+             RETURNING user_id, device_id",
+        )
+        .bind(hash_token(&access))
+        .bind(now + i64::from(ACCESS_TTL_SECS) * 1000)
+        .bind(hash_token(&refresh))
+        .bind(&old)
+        .bind(now + REFRESH_TTL_SECS * 1000)
+        .bind(now)
+        .bind(now - REFRESH_GRACE_MS)
+        .fetch_optional(self.store.pool())
+        .await?;
+        if let Some(r) = retried {
+            let device_id: String = r.get("device_id");
+            self.audit(
+                Some(&r.get::<String, _>("user_id")),
+                "refresh_retry",
+                Some(&device_id),
+                ip,
+            )
+            .await;
+            return Ok(TokenPair {
+                access_token: access,
+                access_expires_in: ACCESS_TTL_SECS,
+                refresh_token: refresh,
+                device_id,
+            });
+        }
+        // Older than the grace window: someone is replaying a stolen copy.
         let reused = sqlx::query(
             "SELECT user_id, device_id FROM session WHERE prev_refresh_hash = ?1 AND deleted = 0",
         )
@@ -409,6 +482,37 @@ impl AuthService {
         self.audit(Some(&ctx.user_id), "device_revoked", Some(device_id), None)
             .await;
         Ok(())
+    }
+
+    /// Revokes older duplicates of app devices (same name and platform, not a browser), keeping
+    /// the newest of each group and always the caller's own device. Returns the devices left.
+    pub async fn prune_devices(&self, ctx: &AuthContext) -> Result<Vec<Device>, AuthError> {
+        let devices = self.list_devices(ctx).await?;
+        let mut keep: std::collections::HashMap<(String, &'static str), &Device> =
+            std::collections::HashMap::new();
+        for d in devices.iter().filter(|d| d.platform != Platform::Web) {
+            let key = (d.name.clone(), platform_str(d.platform));
+            let newer = |a: &Device, b: &Device| {
+                (a.current, a.last_seen_at.map(|t| t.0), a.created_at.0)
+                    > (b.current, b.last_seen_at.map(|t| t.0), b.created_at.0)
+            };
+            match keep.get(&key) {
+                Some(k) if !newer(d, k) => {}
+                _ => {
+                    keep.insert(key, d);
+                }
+            }
+        }
+        let keep_ids: std::collections::HashSet<&str> =
+            keep.values().map(|d| d.id.as_str()).collect();
+        for d in devices.iter().filter(|d| d.platform != Platform::Web) {
+            if !keep_ids.contains(d.id.as_str()) {
+                self.revoke_internal(&d.id).await?;
+                self.audit(Some(&ctx.user_id), "device_pruned", Some(&d.id), None)
+                    .await;
+            }
+        }
+        self.list_devices(ctx).await
     }
 
     async fn revoke_internal(&self, device_id: &str) -> Result<(), AuthError> {
