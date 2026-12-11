@@ -3,6 +3,8 @@ package app.mael.data.mail
 import app.mael.data.net.ApiClient
 import app.mael.data.proto.Account
 import app.mael.data.proto.ContactSuggestion
+import app.mael.data.proto.Draft
+import app.mael.data.proto.DraftList
 import app.mael.data.proto.ContactSuggestions
 import app.mael.data.proto.RemoteSearchRequest
 import app.mael.data.proto.RemoteSearchResponse
@@ -87,6 +89,16 @@ class MailRepository(
 
     /** Mailbox lookup, rebuilt when mailboxes change. */
     val mailboxIndex: Flow<MailboxIndex> = mailboxes.map(::MailboxIndex).shared()
+
+    private val serverDrafts = kotlinx.coroutines.flow.MutableStateFlow<List<Draft>>(emptyList())
+
+    /** Drafts written in Mael (the server's list, refreshed after every sync) with pending saves and deletes laid over. */
+    val drafts: Flow<List<Draft>> = combine(serverDrafts, ops.map { l -> l.map { it.op } }) { server, ops -> overlayDrafts(server, ops) }
+
+    /** Pulls the server's draft list; offline, the last list stays. */
+    suspend fun refreshDrafts() {
+        runCatching { api.get("drafts", DraftList.serializer()).drafts }.onSuccess { serverDrafts.value = it }
+    }
 
     /** Pending ops, oldest first. */
     val pending: Flow<List<Op>> = ops.map { list -> list.map { it.op } }.distinctUntilChanged().shared()

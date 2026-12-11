@@ -69,6 +69,8 @@ import app.mael.data.proto.Category
 import app.mael.ui.components.Button
 import app.mael.ui.components.ButtonVariant
 import app.mael.ui.components.EmptyState
+import app.mael.ui.thread.DraftCard
+import app.mael.data.proto.Draft
 import app.mael.ui.components.Icon
 import app.mael.ui.components.IconButton
 import app.mael.ui.components.MaelIcons
@@ -97,6 +99,7 @@ fun InboxScreen(
     container: AppContainer,
     onOpenThread: (String) -> Unit,
     onCompose: () -> Unit,
+    onEditDraft: (String) -> Unit = {},
     onSettings: () -> Unit,
     onSearch: () -> Unit = {},
     onOpenView: (app.mael.data.proto.View) -> Unit = {},
@@ -189,7 +192,7 @@ fun InboxScreen(
                     )
                 },
             ) {
-                if (state.loaded && state.entries.isEmpty()) {
+                if (state.loaded && state.entries.isEmpty() && state.drafts.isEmpty()) {
                     EmptyState(emptyText(state.view))
                 } else {
                     ThreadList(
@@ -199,6 +202,8 @@ fun InboxScreen(
                         onSwipe = { action, id -> act(action, listOf(id)) },
                         onToggleGroup = vm::toggleGroup,
                         onDoneAll = vm::doneAll,
+                        onEditDraft = onEditDraft,
+                        onDiscardDraft = vm::deleteDraft,
                     )
                 }
             }
@@ -283,6 +288,8 @@ internal fun ThreadList(
     onSwipe: (SwipeAction, String) -> Unit,
     onToggleGroup: (Group) -> Unit,
     onDoneAll: (Group) -> Unit,
+    onEditDraft: (String) -> Unit = {},
+    onDiscardDraft: (Draft) -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val listState = rememberLazyListState()
@@ -293,6 +300,11 @@ internal fun ThreadList(
         // Room under the last row for the Compose button.
         contentPadding = PaddingValues(start = MaelSpacing.space2, end = MaelSpacing.space2, bottom = 96.dp),
     ) {
+        items(state.drafts, key = { "draft:" + it.id }) { d ->
+            Box(Modifier.padding(vertical = MaelSpacing.space1)) {
+                DraftCard(d, onEdit = { onEditDraft(d.id) }, onDiscard = { onDiscardDraft(d) })
+            }
+        }
         items(state.entries, key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
                 is Entry.Header -> GroupHeader(entry, onToggleGroup, onDoneAll, Modifier.animateItem())

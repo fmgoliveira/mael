@@ -7,6 +7,7 @@ import app.mael.data.mail.Undoable
 import app.mael.data.mail.newLabelId
 import app.mael.data.proto.Account
 import app.mael.data.proto.Category
+import app.mael.data.proto.Draft
 import app.mael.data.proto.Mailbox
 import app.mael.data.proto.MailboxRole
 import app.mael.data.proto.ThreadSummary
@@ -42,6 +43,8 @@ data class InboxState(
     val mailboxes: List<Mailbox> = emptyList(),
     /** Unread (or, for drafts, total) counts shown in the drawer, by view id. */
     val counts: Map<String, Int> = emptyMap(),
+    /** Drafts written in Mael, shown above the mail in the Drafts view. */
+    val drafts: List<Draft> = emptyList(),
 ) {
     /** Custom label names of a thread, for its chips. */
     fun labelsOf(t: ThreadSummary): List<String> {
@@ -109,16 +112,16 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     /** Drawer counts: unread in the inbox and per account, new senders, drafts. */
-    private val counts = combine(c.mail.view(ALL_INBOXES), c.mail.view("new_senders"), c.mail.view("drafts")) { inbox, screened, drafts ->
+    private val counts = combine(c.mail.view(ALL_INBOXES), c.mail.view("new_senders"), c.mail.view("drafts"), c.mail.drafts) { inbox, screened, providerDrafts, own ->
         buildMap {
             put(ALL_INBOXES, inbox.count { it.unread })
             inbox.filter { it.unread }.groupingBy { it.accountId }.eachCount().forEach { (id, n) -> put("account:$id", n) }
             put("new_senders", screened.size)
-            put("drafts", drafts.size)
+            put("drafts", providerDrafts.size + own.size)
         }
     }
 
-    private val folders = combine(c.mail.mailboxes, counts) { mailboxes, counts -> mailboxes to counts }
+    private val folders = combine(c.mail.mailboxes, counts, c.mail.drafts) { mailboxes, counts, drafts -> Triple(mailboxes, counts, drafts) }
 
     val state: StateFlow<InboxState> = combine(
         combine(view, threads, tab, selected, ::Quad),
@@ -126,7 +129,7 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         c.prefs.prefs,
         c.mail.settings,
         folders,
-    ) { q, (accounts, own), prefs, settings, (mailboxes, counts) ->
+    ) { q, (accounts, own), prefs, settings, (mailboxes, counts, drafts) ->
         val (v, list, t, sel) = q
         // Grouping only makes sense for the unified inbox; every other view is chronological (as on the web).
         val mode = if (v == ALL_INBOXES) settings.smartInbox else SmartInboxMode.Off
@@ -144,6 +147,7 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
             selected = sel.filterTo(HashSet()) { id -> list.any { it.id == id } },
             mailboxes = mailboxes,
             counts = counts,
+            drafts = if (v == "drafts") drafts else emptyList(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
@@ -152,6 +156,11 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
     fun setView(v: String) {
         view.value = v
         selected.value = emptySet()
+    }
+
+    /** Deletes a draft written in Mael. */
+    fun deleteDraft(d: Draft) {
+        viewModelScope.launch { c.mail.perform(app.mael.data.proto.Op.DeleteDraft(d.id)) }
     }
 
     fun setTab(t: Category) {
