@@ -59,7 +59,8 @@ private val COLOUR_WORD = Regex("color|background|gradient", RegexOption.IGNORE_
  * light one. In a dark app, mail with a dark theme of its own uses it; plain mail takes the app's colours; other
  * styled mail keeps its own colours on a white card, or is colour-inverted when [invert] is on. [card] forces
  * the white card (the mail's own colours) for one message. [fit] below 1 shrinks the whole message so wide,
- * fixed-width mail fits the screen (see [fitFor]).
+ * fixed-width mail fits the screen (see [fitFor]). [pinch] above 1 is the person's pinch zoom: the page is scaled as a picture
+ * (not CSS zoom, which would re-lay it out narrower and jump between media-query layouts) and pans sideways.
  */
 fun readerDocument(
     body: MessageBody,
@@ -70,6 +71,7 @@ fun readerDocument(
     invert: Boolean = false,
     card: Boolean = false,
     fit: Float = 1f,
+    pinch: Float = 1f,
 ): ReaderDocument {
     val html = body.html
     if (html == null) {
@@ -92,6 +94,7 @@ fun readerDocument(
     val extra = buildString {
         if (ownDark) append(darkCss)
         if (fit < 1f) append("html { zoom: $fit; }")
+        if (pinch > 1f) append("html { transform: scale($pinch); transform-origin: 0 0; }")
         if (inverted) append(invertCss(app))
     }
     val colors = if (native) app else light
@@ -207,7 +210,7 @@ private fun wrap(
         """
         :root { color-scheme: ${if (native && t.dark) "dark" else "light"}; }
         html, body { margin: 0; padding: 0; background: ${if (bare) "transparent" else t.bg}; }
-        body { font: 15px/1.55 Inter, Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: ${if (bare) "0" else "12px"}; }
+        body { font: 13px/1.5 Arial, Helvetica, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: ${if (bare) "0" else "12px"}; }
         body > * { max-width: 100%; }
         img { max-width: 100%; height: auto; }
         table { max-width: 100%; }

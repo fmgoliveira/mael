@@ -141,7 +141,7 @@ function baseCss(t: ReaderTheme, native: boolean, bare: boolean): string {
   :root { color-scheme: ${native && t.dark ? 'dark' : 'light'}; }
   html, body { margin: 0; padding: 0; background: ${bare ? 'transparent' : t.bg}; }
   html { overflow-y: hidden; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body { font: 15px/1.55 Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; }
+  body { font: 13px/1.5 Arial, Helvetica, sans-serif; /* Gmail's default message text */ color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; }
   body > * { max-width: 100%; }
   img { max-width: 100%; height: auto; }
   table { max-width: 100%; }

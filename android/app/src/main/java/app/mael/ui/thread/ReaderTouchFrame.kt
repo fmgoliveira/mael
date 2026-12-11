@@ -3,6 +3,7 @@ package app.mael.ui.thread
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
@@ -49,6 +50,46 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
     fun rearmFit() {
         fitAsked = false
     }
+
+    /**
+     * Pinch zoom: the zoom the person has applied on top of the fit (1 = none), kept in range by the reader.
+     * While the fingers are down the page is scaled as a picture around the pinch point; on release
+     * [onPinch] gets the new total and the reader reloads the message at that zoom (JavaScript stays off, so
+     * the page cannot zoom itself).
+     */
+    var pinch = 1f
+
+    /** Off for the person's own signature preview, which is not zoomed. */
+    var zoomable = true
+    var onPinch: ((Float) -> Unit)? = null
+    private var live = 1f
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            live = 1f
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val child = web ?: return false
+            live = (live * detector.scaleFactor).coerceIn(MIN_PINCH / pinch, MAX_PINCH / pinch)
+            child.pivotX = detector.focusX - child.left
+            child.pivotY = detector.focusY - child.top
+            child.scaleX = live
+            child.scaleY = live
+            return true
+        }
+
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            val child = web
+            child?.scaleX = 1f
+            child?.scaleY = 1f
+            val total = (pinch * live).coerceIn(MIN_PINCH, MAX_PINCH)
+            live = 1f
+            // Snap back to the fit when the fingers end close to it.
+            if (abs(total - pinch) > 0.02f) onPinch?.invoke(if (total < 1.08f) 1f else total)
+        }
+    }).apply { isQuickScaleEnabled = false }
 
     /** The page height (CSS px) the last measure saw; a change means the message must be measured again. */
     private var measuredContent = -1
@@ -124,6 +165,10 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (zoomable) {
+            scaler.onTouchEvent(ev)
+            if (ev.pointerCount > 1) parent?.requestDisallowInterceptTouchEvent(true)
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
@@ -143,3 +188,7 @@ class ReaderTouchFrame(context: Context) : FrameLayout(context) {
         return super.dispatchTouchEvent(ev)
     }
 }
+
+/** Pinch zoom range, relative to the fit-to-width zoom. */
+const val MIN_PINCH = 1f
+const val MAX_PINCH = 4f
