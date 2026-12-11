@@ -114,7 +114,8 @@
       return;
     }
     if (rendered?.native && !forceCard && hasUnreadableText(doc, readerTheme().dark)) {
-      forceCard = true;
+      if (settings.value.darkMail && !forceInvert && readerTheme().dark) forceInvert = true;
+      else forceCard = true;
       return;
     }
     // Clicks inside the frame do not reach the page's own listener.

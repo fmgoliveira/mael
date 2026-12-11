@@ -154,10 +154,11 @@ describe('renderHtml in the dark theme', () => {
       expect(r.srcdoc).not.toMatch(/html\s*,\s*body\s*{[^}]*background:\s*#(?!0)/);
     }
   });
-  it('keeps mail with a picture behind its content on the light card', () => {
+  it('recolours mail with a picture behind its content instead of inverting or carding it', () => {
     const r = renderHtml('<table><tr><td background="x.png"><p>Hi</p></td></tr></table>', opts);
     expect(r.kind).toBe('designed');
     expect(r.inverted).toBe(false);
+    expect(r.transformed).toBe(true);
   });
   it('reads bare-hex bgcolor and extra colour names', () => {
     expect(parseColor('ffffff')?.rgb).toEqual([255, 255, 255]);
