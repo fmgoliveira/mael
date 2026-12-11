@@ -9,6 +9,7 @@ import app.mael.data.mail.newLabelId
 import app.mael.data.net.ApiException
 import app.mael.data.net.normalizeServerUrl
 import app.mael.data.proto.Message
+import app.mael.data.proto.Op
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.settings.MarkReadMode
@@ -57,7 +58,8 @@ data class ThreadState(
     fun imagesAllowed(m: Message): Boolean =
         m.id in imagesShown || m.headers.from.any { it.email.lowercase() in settings.trustedImageSenders }
 
-    val last: Message? get() = messages.lastOrNull()
+    /** The message a reply answers: the newest that is not a draft. */
+    val last: Message? get() = messages.lastOrNull { !it.flags.draft } ?: messages.lastOrNull()
 }
 
 class ThreadViewModel(private val c: AppContainer, private val threadId: String) : ViewModel() {
@@ -147,6 +149,11 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     }
 
     /** Flips one message between its dark version and its original colours. */
+    /** Throws away a draft that sits in this conversation (it goes to the trash on the provider). */
+    fun discardDraft(m: Message) {
+        viewModelScope.launch { c.mail.perform(Op.DiscardDraftMessage(m.threadId, m.id)) }
+    }
+
     fun toggleDark(m: Message) = darkOverride.update { it + (m.id to !state.value.darkFor(m)) }
 
     private data class Quad(

@@ -403,6 +403,36 @@ async fn read_and_star_flags_reach_the_provider() {
 }
 
 #[tokio::test]
+async fn a_draft_message_can_be_discarded_but_a_normal_one_cannot() {
+    let e = env().await;
+    let draft = e
+        .server
+        .add_message("INBOX", &sample_message(1, "one"), true);
+    e.server
+        .add_message("INBOX", &sample_message(2, "two"), true);
+    e.server.set_draft("INBOX", &draft, true);
+    e.sync().await;
+    let rows: Vec<(String, String, bool)> =
+        mael_store::sqlx::query_as("SELECT id, thread_id, draft FROM message ORDER BY rowid")
+            .fetch_all(e.store.pool())
+            .await
+            .unwrap();
+    let ask = |i: usize| Op::DiscardDraftMessage {
+        thread_id: ThreadId::new(rows[i].1.clone()),
+        message_id: mael_proto::MessageId::new(rows[i].0.clone()),
+    };
+    let (d, n) = if rows[0].2 { (0, 1) } else { (1, 0) };
+    assert!(rows[d].2 && !rows[n].2);
+    let out = e.run("bad", ask(n)).await;
+    assert!(!applied(&out), "{out:?}");
+    assert_eq!(e.server.list("Trash").len(), 0);
+    let out = e.run("ok", ask(d)).await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(e.server.list("Trash").len(), 1);
+    assert_eq!(e.server.list("INBOX").len(), 1);
+}
+
+#[tokio::test]
 async fn trash_and_spam_go_to_their_folders() {
     let e = env().await;
     e.server

@@ -4,6 +4,7 @@ import type { Category } from "./Category";
 import type { Draft } from "./Draft";
 import type { DraftId } from "./DraftId";
 import type { MailboxId } from "./MailboxId";
+import type { MessageId } from "./MessageId";
 import type { ThreadId } from "./ThreadId";
 import type { Timestamp } from "./Timestamp";
 
@@ -114,7 +115,15 @@ draft: Draft, } | { "op": "delete_draft",
 /**
  * Draft to delete.
  */
-draft_id: DraftId, } | { "op": "send", 
+draft_id: DraftId, } | { "op": "discard_draft_message", 
+/**
+ * Thread holding the draft message.
+ */
+thread_id: ThreadId, 
+/**
+ * The draft message.
+ */
+message_id: MessageId, } | { "op": "send", 
 /**
  * Draft to send.
  */

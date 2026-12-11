@@ -59,6 +59,7 @@ written together, so expect lower on real mail; add misses to
 
 - IMAP has no labels (ops return `failed` with a reason).
 - Drafts live on the Mael server only; they are not appended to the provider's Drafts folder.
+- `discard_draft_message` op (`thread_id`, `message_id`): moves one draft message that the provider holds (written in another mail app, `flags.draft`) to the account's trash; refuses messages that are not drafts. Android's "Edit" copies such a draft into a Mael draft and discards the original once the copy is saved.
 - A moved message without a `Message-ID` header cannot be matched to the provider's copy and leaves a
   pending placement until the mailbox is resynced.
 - CONDSTORE/QRESYNC is not used yet (the test server lacks it); sync diffs flags against known state.

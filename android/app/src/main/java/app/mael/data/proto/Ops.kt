@@ -86,6 +86,13 @@ sealed interface Op {
     @Serializable @SerialName("delete_draft")
     data class DeleteDraft(@SerialName("draft_id") val draftId: DraftId) : Op
 
+    /** Discards a draft message the provider holds (written in another mail app): it moves to the trash. */
+    @Serializable @SerialName("discard_draft_message")
+    data class DiscardDraftMessage(
+        @SerialName("thread_id") val threadId: ThreadId,
+        @SerialName("message_id") val messageId: MessageId,
+    ) : Op
+
     @Serializable @SerialName("send")
     data class Send(
         @SerialName("draft_id") val draftId: DraftId,
@@ -195,6 +202,6 @@ val Op.threadIds: List<ThreadId>
         is Op.Unsnooze -> threadIds
         is Op.Remind -> threadIds
         is Op.Unsubscribe -> listOf(threadId)
-        is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.Send, is Op.CancelSend,
+        is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.DiscardDraftMessage, is Op.Send, is Op.CancelSend,
         is Op.BlockSender, is Op.AllowSender, is Op.SetSetting -> emptyList()
     }
