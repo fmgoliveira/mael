@@ -94,6 +94,10 @@ class SettingsRepository(private val api: ApiClient, private val afterChange: su
 
     suspend fun devices(): List<Device> = api.get("auth/devices", ListSerializer(Device.serializer()))
 
+    /** Signs out older duplicates of the same app device; answers with the devices left. */
+    suspend fun pruneDevices(): List<Device> =
+        api.postEmpty("auth/devices/prune", ListSerializer(Device.serializer()))
+
     suspend fun revokeDevice(id: String) = api.delete("auth/devices/${enc(id)}")
 
     suspend fun pushStatus(): PushStatus = api.get("push/status", PushStatus.serializer())

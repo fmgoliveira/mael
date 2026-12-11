@@ -40,6 +40,24 @@
     }
   }
 
+  let pruning = $state(false);
+  // Older duplicates of one app device (same name and platform; browsers are never merged).
+  const hasDuplicates = $derived(
+    new Set(devices.filter((d) => d.platform !== 'web').map((d) => `${d.platform}|${d.name}`))
+      .size < devices.filter((d) => d.platform !== 'web').length,
+  );
+  async function prune() {
+    pruning = true;
+    try {
+      devices = await api.post<Device[]>('/auth/devices/prune');
+      error = '';
+    } catch (e) {
+      error = e instanceof ApiException ? e.message : 'Could not remove duplicates.';
+    } finally {
+      pruning = false;
+    }
+  }
+
   const icon = (d: Device) =>
     d.platform === 'android' ? 'smartphone' : d.platform === 'windows' ? 'monitor' : 'globe';
 
@@ -57,6 +75,14 @@
     Every browser and app signed in to your server. Revoking a device signs it out.
   </p>
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+  {#if hasDuplicates}
+    <p class="s-hint">
+      Some apps are listed more than once, usually after being signed out and back in.
+      <Button size="sm" variant="default" disabled={pruning} onclick={prune}>
+        Remove duplicates
+      </Button>
+    </p>
+  {/if}
   {#if loading}
     <p class="s-hint">Loading…</p>
   {:else}

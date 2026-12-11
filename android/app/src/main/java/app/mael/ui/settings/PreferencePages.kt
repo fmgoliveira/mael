@@ -397,6 +397,32 @@ internal fun DevicesPage(container: AppContainer, onBack: () -> Unit) {
     }
     SettingsScaffold("Devices", onBack, hint = "Every browser, app and phone signed in to your account. Signing one out ends its session at once.") {
         ErrorText(error)
+        val duplicated = devices.orEmpty().filter { it.platform != Platform.Web }
+            .let { apps -> apps.map { it.platform to it.name }.toSet().size < apps.size }
+        if (duplicated) {
+            SettingsCard {
+                SettingsRow(
+                    "Duplicate devices",
+                    hint = "Some apps are listed more than once, usually after being signed out. Keeps the newest of each.",
+                    first = true,
+                ) {
+                    Button(
+                        if (revoking == "prune") "Removing…" else "Remove",
+                        onClick = {
+                            revoking = "prune"
+                            scope.launch {
+                                runCatching { container.settingsApi.pruneDevices() }
+                                    .onSuccess { devices = it }
+                                    .onFailure { error = "Could not remove duplicates." }
+                                revoking = null
+                            }
+                        },
+                        size = ButtonSize.Sm,
+                        enabled = revoking == null,
+                    )
+                }
+            }
+        }
         SettingsCard {
             val list = devices
             if (list == null) SettingsRow("Loading…", first = true)

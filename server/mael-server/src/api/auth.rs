@@ -25,6 +25,7 @@ pub fn protected_routes() -> Router<AppState> {
     Router::new()
         .route("/auth/logout", post(logout))
         .route("/auth/devices", get(devices))
+        .route("/auth/devices/prune", post(prune_devices))
         .route("/auth/devices/{id}", delete(revoke))
 }
 
@@ -81,6 +82,14 @@ async fn devices(
     Extension(ctx): Extension<AuthContext>,
 ) -> Result<Json<Vec<Device>>, ApiError> {
     Ok(Json(state.auth.list_devices(&ctx).await?))
+}
+
+/// Signs out older duplicates of the same app device and returns the remaining devices.
+async fn prune_devices(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+) -> Result<Json<Vec<Device>>, ApiError> {
+    Ok(Json(state.auth.prune_devices(&ctx).await?))
 }
 
 async fn revoke(

@@ -175,7 +175,8 @@ async fn refresh_token_reuse_revokes_the_device() {
     let e = Env::new().await;
     let first = e.login().await;
     let second = e.auth.refresh(&first.refresh_token, None).await.unwrap();
-    // The thief (or a stale client) replays the first refresh token.
+    // Well after the grace window, the thief (or a stale client) replays the first refresh token.
+    e.advance(11 * 60);
     assert!(matches!(
         e.auth.refresh(&first.refresh_token, None).await,
         Err(AuthError::InvalidToken)
@@ -298,4 +299,93 @@ async fn only_one_owner_can_exist() {
         e.auth.create_user("other@example.com", PASSWORD).await,
         Err(AuthError::UserExists)
     ));
+}
+
+#[tokio::test]
+async fn lost_refresh_response_can_be_retried_within_the_grace_window() {
+    let e = Env::new().await;
+    let first = e.login().await;
+    // The server rotated, but the client never saw the answer and retries with the old token.
+    let lost = e.auth.refresh(&first.refresh_token, None).await.unwrap();
+    e.advance(30);
+    let retry = e.auth.refresh(&first.refresh_token, None).await.unwrap();
+    assert!(e.auth.authenticate(&retry.access_token).await.is_ok());
+    // A caller that did get the first answer is not locked out either.
+    let from_lost = e.auth.refresh(&lost.refresh_token, None).await.unwrap();
+    assert!(e.auth.authenticate(&from_lost.access_token).await.is_ok());
+    let next = e
+        .auth
+        .refresh(&from_lost.refresh_token, None)
+        .await
+        .unwrap();
+    assert!(e.auth.authenticate(&next.access_token).await.is_ok());
+    // But the original token stops working once superseded twice and the window has passed.
+    e.advance(11 * 60);
+    assert!(e.auth.refresh(&first.refresh_token, None).await.is_err());
+}
+
+#[tokio::test]
+async fn app_login_reuses_its_device_but_browsers_get_new_ones() {
+    let e = Env::new().await;
+    let req = |platform| {
+        let mut r = e.req(PASSWORD, String::new());
+        r.platform = platform;
+        r.device_name = "Samsung SM-S911U1".into();
+        r
+    };
+    let login = |platform| {
+        e.advance(31);
+        let mut r = req(platform);
+        r.totp = e.code();
+        r
+    };
+    let r1 = login(Platform::Android);
+    let a = e.auth.login(&r1, IP).await.unwrap();
+    let r2 = login(Platform::Android);
+    let b = e.auth.login(&r2, IP).await.unwrap();
+    assert_eq!(a.device_id, b.device_id);
+    // The earlier session is replaced; the new one works.
+    assert!(e.auth.authenticate(&a.access_token).await.is_err());
+    assert!(e.auth.authenticate(&b.access_token).await.is_ok());
+    let ctx = e.auth.authenticate(&b.access_token).await.unwrap();
+    assert_eq!(e.auth.list_devices(&ctx).await.unwrap().len(), 1);
+    // Web logins never merge.
+    let w1 = e.auth.login(&login(Platform::Web), IP).await.unwrap();
+    let w2 = e.auth.login(&login(Platform::Web), IP).await.unwrap();
+    assert_ne!(w1.device_id, w2.device_id);
+}
+
+#[tokio::test]
+async fn prune_removes_older_duplicate_app_devices_only() {
+    let e = Env::new().await;
+    // Legacy duplicates: insert directly, as older servers created one device per login.
+    for (i, (name, platform)) in [
+        ("Pixel", "android"),
+        ("Pixel", "android"),
+        ("Pixel", "android"),
+        ("Tablet", "android"),
+        ("Laptop", "web"),
+        ("Laptop", "web"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        sqlx::query("INSERT INTO device (id, user_id, name, platform, created_at, last_seen_at) SELECT ?1, id, ?2, ?3, ?4, ?4 FROM user")
+            .bind(format!("d{i}"))
+            .bind(name)
+            .bind(platform)
+            .bind(1_000 + i as i64)
+            .execute(e.store.pool())
+            .await
+            .unwrap();
+    }
+    let me = e.login().await;
+    let ctx = e.auth.authenticate(&me.access_token).await.unwrap();
+    let left = e.auth.prune_devices(&ctx).await.unwrap();
+    let mut ids: Vec<_> = left.iter().map(|d| d.id.as_str()).collect();
+    ids.sort();
+    // Newest Pixel (d2), the Tablet, both browsers and this device survive.
+    let mut want = vec!["d2", "d3", "d4", "d5", me.device_id.as_str()];
+    want.sort();
+    assert_eq!(ids, want);
 }
