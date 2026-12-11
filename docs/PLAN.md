@@ -92,6 +92,16 @@ label/folder difference from the UI.
 Mael-only state that other mail apps should respect is mirrored to the provider where possible:
 snoozed mail moves to a `Mael/Snoozed` label/folder so it disappears from the inbox in Gmail's own app too.
 
+**Drafts are synced both ways** (decided 2026-12-11). A Mael draft is also stored in the provider's
+Drafts folder (a few seconds after the last edit, one copy per draft, replaced on every save), so it
+shows up in Gmail, Outlook and IMAP clients. The copy has the fixed `Message-ID`
+`mael-draft-<draft id>@<domain>`; ingest recognises it, links it to the draft and does not store it as
+a message, so a draft is never shown twice. A draft deleted or sent in Mael loses its copy. The other
+direction: when the copy is deleted, sent or replaced at the provider (the draft was edited or discarded
+in another app), the Mael draft is removed and what the provider now holds is an ordinary provider draft
+in the thread and the Drafts view (editable or discardable from Mael). Drafts written first in another app
+are such provider drafts too; editing one in Mael makes a Mael draft and replaces the original.
+
 ### 4.2 Data model (normalized)
 
 `user · device · session · account · identity (send-as/alias) · mailbox · thread · message ·

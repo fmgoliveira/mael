@@ -78,9 +78,25 @@ impl KnownState for StoreKnown {
             .acquire()
             .await
             .map_err(|e| ProviderError::Protocol(e.to_string()))?;
-        list_known_flags(&mut conn, &self.mailbox_id)
+        let mut known = list_known_flags(&mut conn, &self.mailbox_id)
             .await
-            .map_err(|e| ProviderError::Protocol(e.to_string()))
+            .map_err(|e| ProviderError::Protocol(e.to_string()))?;
+        // Copies of Mael drafts are not messages here, but a provider that compares what it
+        // has with what the caller holds must still notice when one is deleted.
+        let copies = mael_store::drafts::mirror_remote_ids(&mut conn, &self.mailbox_id)
+            .await
+            .map_err(|e| ProviderError::Protocol(e.to_string()))?;
+        known.extend(copies.into_iter().map(|id| {
+            (
+                id,
+                MessageFlags {
+                    seen: true,
+                    draft: true,
+                    ..Default::default()
+                },
+            )
+        }));
+        Ok(known)
     }
 }
 

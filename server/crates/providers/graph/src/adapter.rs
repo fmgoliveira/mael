@@ -542,6 +542,16 @@ impl ProviderAdapter for GraphAdapter {
                     .await?;
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::Purge { remote_id, .. } => {
+                self.client
+                    .send_json(
+                        Method::POST,
+                        &format!("/messages/{}/permanentDelete", enc(remote_id)),
+                        &serde_json::Value::Null,
+                    )
+                    .await?;
+                Ok(ApplyOutcome::default())
+            }
             ProviderOp::CreateMailbox { name } => {
                 let c: Created = self
                     .created("/mailFolders", json!({"displayName": name}))

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use mael_core::scheduler::{JobHandler, JobOutcome};
-use mael_mime::{build, extract_data_images, OutAttachment, OutgoingMessage};
+use mael_mime::{build, build_draft, extract_data_images, OutAttachment, OutgoingMessage};
 use mael_proto::Identity;
 use mael_proto::{Address, MailboxRole, SendState, Timestamp};
 use mael_store::accounts::{get_account, get_identity, AccountRecord};
@@ -45,11 +45,11 @@ pub const DEFAULT_UNDO_SECONDS: u64 = 10;
 pub const MAX_UNDO_SECONDS: u64 = 30;
 
 /// Everything needed to build and send one draft.
-struct Outgoing {
-    account: AccountRecord,
-    identity: Identity,
+pub(crate) struct Outgoing {
+    pub(crate) account: AccountRecord,
+    pub(crate) identity: Identity,
     sent_mailbox: Option<MailboxRecord>,
-    raw: Vec<u8>,
+    pub(crate) raw: Vec<u8>,
 }
 
 impl OpsEngine {
@@ -72,6 +72,18 @@ impl OpsEngine {
         rec: &DraftRecord,
         message_id: &str,
         now_ms: i64,
+    ) -> Result<Outgoing, Failure> {
+        self.build_outgoing_as(rec, message_id, now_ms, false).await
+    }
+
+    /// Like `build_outgoing`; `as_draft` allows a message nobody is addressed in yet (the copy
+    /// of a draft in the provider's Drafts folder).
+    pub(crate) async fn build_outgoing_as(
+        &self,
+        rec: &DraftRecord,
+        message_id: &str,
+        now_ms: i64,
+        as_draft: bool,
     ) -> Result<Outgoing, Failure> {
         let mut conn = self.store.pool().acquire().await.map_err(db)?;
         let d = &rec.draft;
@@ -131,6 +143,7 @@ impl OpsEngine {
             name: Some(identity.name.clone()).filter(|n| !n.trim().is_empty()),
             email: identity.email.clone(),
         };
+        let build = if as_draft { build_draft } else { build };
         let raw = build(&OutgoingMessage {
             message_id,
             date: now_ms / 1000,
@@ -435,6 +448,8 @@ impl OpsEngine {
             delete_draft(&mut tx, &entry.user_id, &entry.draft_id).await?;
             finish_outbox(&mut tx, &entry.id).await?;
             tx.commit().await?;
+            self.schedule_draft_mirror(&entry.user_id, &entry.draft_id)
+                .await;
             Ok::<(), mael_store::StoreError>(())
         }
         .await;
@@ -482,6 +497,10 @@ impl OpsEngine {
     pub fn register_jobs(&self) {
         self.scheduler
             .register(SEND_JOB, Arc::new(SendJobs(self.clone())));
+        self.scheduler.register(
+            crate::draft_mirror::DRAFT_MIRROR_JOB,
+            Arc::new(crate::draft_mirror::DraftMirrorJobs(self.clone())),
+        );
         self.scheduler.register(
             crate::reminders::REMINDER_JOB,
             Arc::new(crate::reminders::ReminderJobs(self.clone())),

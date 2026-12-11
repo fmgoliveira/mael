@@ -425,7 +425,8 @@ impl ProviderAdapter for FakeAdapter {
                     new_remote_id: Some(new_uid.to_string()),
                 })
             }
-            ProviderOp::Delete { mailbox, remote_id } => {
+            ProviderOp::Delete { mailbox, remote_id }
+            | ProviderOp::Purge { mailbox, remote_id } => {
                 let uid: u32 = remote_id.parse().unwrap_or(0);
                 let mb = st
                     .mailboxes

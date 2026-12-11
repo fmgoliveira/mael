@@ -9,6 +9,7 @@ use mael_proto::{MailboxRole, Timestamp};
 use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
+use mael_store::drafts::{claim_mirror, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
@@ -194,6 +195,26 @@ pub async fn apply_delta_with_arrivals(
     let mut prepared = Vec::with_capacity(delta.upserts.len());
     for remote in delta.upserts {
         let parsed = parse(remote.raw.bytes());
+        // The provider-side copy of a Mael draft is the draft itself, not a message.
+        if let Some(draft_id) = parsed
+            .headers
+            .message_id
+            .as_deref()
+            .and_then(crate::draft_mirror::mirror_draft_id)
+        {
+            let mut conn = ctx.store.pool().acquire().await?;
+            if claim_mirror(
+                &mut conn,
+                &ctx.account_id,
+                &ctx.mailbox_id,
+                draft_id,
+                &remote.remote_id,
+            )
+            .await?
+            {
+                continue;
+            }
+        }
         // A message the user just moved here is already stored (placed without a remote id):
         // adopt the provider's copy instead of creating a duplicate.
         let mut id = message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id);
@@ -349,6 +370,14 @@ pub async fn apply_delta_with_arrivals(
     }
     let mut removed = 0;
     for remote_id in &delta.removed {
+        // A copy of a Mael draft deleted at the provider: the draft goes, too.
+        if mirror_removed(&mut tx, &ctx.mailbox_id, remote_id)
+            .await?
+            .is_some()
+        {
+            removed += 1;
+            continue;
+        }
         if let Some(mid) = find_by_remote_id(&mut tx, &ctx.mailbox_id, remote_id).await? {
             if let Some(m) = get_message(&mut tx, &mid).await? {
                 touched.insert(m.thread_id);

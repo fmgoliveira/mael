@@ -2777,3 +2777,144 @@ async fn a_message_without_an_invitation_has_none_and_cannot_be_answered() {
         .is_err());
     assert!(e.server.sent().is_empty());
 }
+
+// ---- Two-way draft sync ----
+
+async fn with_drafts_folder() -> Env {
+    let e = env().await;
+    e.server.add_mailbox("Drafts", Some(MailboxRole::Drafts));
+    e.sync().await;
+    e
+}
+
+async fn message_count(e: &Env) -> i64 {
+    mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE deleted = 0")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_saved_draft_is_copied_to_the_provider_once_it_rests() {
+    let e = with_drafts_folder().await;
+    let mut d = compose("d1");
+    d.to.clear(); // nobody addressed yet: still a draft worth keeping
+    assert!(applied(&e.run("s", Op::SaveDraft { draft: d }).await));
+    e.pass(5).await;
+    assert!(
+        e.server.list("Drafts").is_empty(),
+        "typing does not hit the provider"
+    );
+
+    e.pass(10).await;
+    let copies = e.server.list("Drafts");
+    assert_eq!(copies.len(), 1);
+    assert!(copies[0].1.draft);
+    let raw = String::from_utf8_lossy(&e.server.raw("Drafts", &copies[0].0).unwrap()).into_owned();
+    assert!(raw.contains("mael-draft-d1@example.com"), "{raw}");
+
+    // The copy is the draft, not a second item: syncing does not turn it into a message.
+    e.sync().await;
+    assert_eq!(message_count(&e).await, 0);
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+}
+
+#[tokio::test]
+async fn editing_replaces_the_copy_and_deleting_removes_it() {
+    let e = with_drafts_folder().await;
+    e.run(
+        "s1",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    let first = e.server.list("Drafts");
+    assert_eq!(first.len(), 1);
+
+    let mut v2 = compose("d1");
+    v2.subject = "Second version".into();
+    e.run("s2", Op::SaveDraft { draft: v2 }).await;
+    e.pass(13).await;
+    let second = e.server.list("Drafts");
+    assert_eq!(second.len(), 1, "the old copy is replaced, not kept");
+    assert_ne!(second[0].0, first[0].0);
+    let raw = String::from_utf8_lossy(&e.server.raw("Drafts", &second[0].0).unwrap()).into_owned();
+    assert!(raw.contains("Second version"));
+    e.sync().await;
+    assert_eq!(message_count(&e).await, 0);
+
+    // An unchanged draft does not touch the provider again.
+    e.ops.schedule_draft_mirror(USER, "d1").await;
+    e.pass(13).await;
+    assert_eq!(e.server.list("Drafts")[0].0, second[0].0);
+
+    assert!(applied(
+        &e.run(
+            "del",
+            Op::DeleteDraft {
+                draft_id: DraftId::new("d1")
+            }
+        )
+        .await
+    ));
+    e.pass(13).await;
+    assert!(e.server.list("Drafts").is_empty());
+    e.sync().await;
+    assert_eq!(message_count(&e).await, 0);
+}
+
+#[tokio::test]
+async fn a_copy_deleted_at_the_provider_removes_the_draft_here() {
+    let e = with_drafts_folder().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    e.sync().await;
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+
+    let id = e.server.list("Drafts")[0].0.clone();
+    e.server.expunge("Drafts", &id);
+    e.sync().await;
+    assert!(live_drafts(&e).await.is_empty());
+    e.pass(13).await;
+    assert!(e.server.list("Drafts").is_empty(), "nothing comes back");
+}
+
+#[tokio::test]
+async fn a_sent_draft_leaves_no_copy_behind() {
+    let e = with_drafts_folder().await;
+    e.run(
+        "s",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    assert_eq!(e.server.list("Drafts").len(), 1);
+
+    e.run("send", send_op("d1", None)).await;
+    e.pass(11).await; // the mail goes out
+    e.pass(13).await; // and its copy is removed
+    assert_eq!(e.server.sent().len(), 1);
+    assert!(e.server.list("Drafts").is_empty());
+}
+
+#[tokio::test]
+async fn a_draft_written_in_another_app_still_shows_as_a_message() {
+    let e = with_drafts_folder().await;
+    let rid = e
+        .server
+        .add_message("Drafts", &mail("me@example.com", "From my phone", ""), true);
+    e.server.set_draft("Drafts", &rid, true);
+    e.sync().await;
+    assert_eq!(message_count(&e).await, 1);
+    assert!(live_drafts(&e).await.is_empty());
+}

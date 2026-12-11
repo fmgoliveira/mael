@@ -393,7 +393,8 @@ impl ProviderAdapter for ImapAdapter {
                     Err(e) => Err(self.fail(e)),
                 }
             }
-            ProviderOp::Delete { mailbox, remote_id } => {
+            ProviderOp::Delete { mailbox, remote_id }
+            | ProviderOp::Purge { mailbox, remote_id } => {
                 let uid = parse_uid(remote_id)?;
                 self.select(mailbox).await?;
                 self.store(uid, "+FLAGS.SILENT (\\Deleted)").await?;

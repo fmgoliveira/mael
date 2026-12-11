@@ -97,6 +97,15 @@ pub fn build(m: &OutgoingMessage<'_>) -> Result<Vec<u8>, BuildError> {
     if m.to.is_empty() && m.cc.is_empty() && m.bcc.is_empty() {
         return Err(BuildError::NoRecipients);
     }
+    build_any(m)
+}
+
+/// Like [`build`] for a draft that is stored, not sent: nobody has to be addressed yet.
+pub fn build_draft(m: &OutgoingMessage<'_>) -> Result<Vec<u8>, BuildError> {
+    build_any(m)
+}
+
+fn build_any(m: &OutgoingMessage<'_>) -> Result<Vec<u8>, BuildError> {
     for a in std::iter::once(m.from).chain(m.to).chain(m.cc).chain(m.bcc) {
         check(a)?;
     }

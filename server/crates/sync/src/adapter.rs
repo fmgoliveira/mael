@@ -191,6 +191,14 @@ pub enum ProviderOp {
         /// Message id.
         remote_id: String,
     },
+    /// Delete a message for good, without a stop in the trash. Used for the copies of drafts,
+    /// which are rewritten on every save and must not pile up in the trash.
+    Purge {
+        /// Mailbox holding the message.
+        mailbox: String,
+        /// Message id.
+        remote_id: String,
+    },
     /// Create a mailbox (a label, a folder) and report its remote id in
     /// [`ApplyOutcome::new_remote_id`]. Used once per account for the snooze mailbox.
     CreateMailbox {
