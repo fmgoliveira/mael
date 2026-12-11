@@ -59,7 +59,7 @@ private val COLOUR_WORD = Regex("color|background|gradient", RegexOption.IGNORE_
  * light one. In a dark app, mail with a dark theme of its own uses it; plain mail takes the app's colours; other
  * styled mail keeps its own colours on a white card, or is colour-inverted when [invert] is on. [card] forces
  * the white card (the mail's own colours) for one message. [fit] below 1 shrinks the whole message so wide,
- * fixed-width mail fits the screen (see [fitFor]).
+ * fixed-width mail fits the screen (see [fitFor]); above 1 it is the person's pinch zoom on top of that.
  */
 fun readerDocument(
     body: MessageBody,
@@ -91,7 +91,7 @@ fun readerDocument(
     if (ownDark) cleaned = fillDarkGaps(cleaned)
     val extra = buildString {
         if (ownDark) append(darkCss)
-        if (fit < 1f) append("html { zoom: $fit; }")
+        if (fit != 1f) append("html { zoom: $fit; }")
         if (inverted) append(invertCss(app))
     }
     val colors = if (native) app else light

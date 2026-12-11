@@ -23,21 +23,30 @@ data class SwipeConfig(
 /** Which slot a finger position selects. */
 enum class SwipeSlot { None, RightShort, RightLong, LeftShort, LeftLong }
 
-/** Fraction of the row width where the short action arms. */
-const val SHORT_THRESHOLD = 0.2f
+/** Distance in dp where the short action arms (a finger travel, so a tablet feels like a phone). */
+const val SHORT_THRESHOLD_DP = 72f
 
-/** Fraction of the row width where the long action takes over. */
-const val LONG_THRESHOLD = 0.55f
+/** Distance in dp where the long action takes over. */
+const val LONG_THRESHOLD_DP = 180f
 
-/** The slot at horizontal [offset] (positive = finger moved right) on a row [width] wide. */
-fun slotAt(offset: Float, width: Float): SwipeSlot {
-    if (width <= 0f) return SwipeSlot.None
-    val f = offset / width
+/** Fraction of the row width that caps both distances on a narrow row (the old behaviour). */
+const val SHORT_THRESHOLD_MAX = 0.2f
+const val LONG_THRESHOLD_MAX = 0.55f
+
+/**
+ * The slot at horizontal [offset] px (positive = finger moved right) on a row [width] px wide at [density]
+ * (px per dp). Thresholds are fixed distances in dp, so they do not grow with the screen; on a narrow row
+ * they are capped at a fraction of its width so both stay reachable.
+ */
+fun slotAt(offset: Float, width: Float, density: Float): SwipeSlot {
+    if (width <= 0f || density <= 0f) return SwipeSlot.None
+    val short = minOf(SHORT_THRESHOLD_DP * density, width * SHORT_THRESHOLD_MAX)
+    val long = minOf(LONG_THRESHOLD_DP * density, width * LONG_THRESHOLD_MAX)
     return when {
-        f >= LONG_THRESHOLD -> SwipeSlot.RightLong
-        f >= SHORT_THRESHOLD -> SwipeSlot.RightShort
-        f <= -LONG_THRESHOLD -> SwipeSlot.LeftLong
-        f <= -SHORT_THRESHOLD -> SwipeSlot.LeftShort
+        offset >= long -> SwipeSlot.RightLong
+        offset >= short -> SwipeSlot.RightShort
+        offset <= -long -> SwipeSlot.LeftLong
+        offset <= -short -> SwipeSlot.LeftShort
         else -> SwipeSlot.None
     }
 }

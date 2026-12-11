@@ -71,9 +71,11 @@ fun ReaderFrame(
     val openLink = rememberUpdatedState<(String) -> Unit> { runCatching { uri.openUri(it) } }
     // Fixed-width mail wider than the screen is shrunk to fit: the reader measures the page and asks for a zoom.
     var fit by remember(body, allowImages, server, colors, dark, original, signature) { mutableFloatStateOf(1f) }
-    val doc = remember(body, allowImages, server, colors, dark, original, signature, fit) {
+    // The person's pinch zoom on top of the fit (1 = none); reset when the message or its rendering changes.
+    var pinch by remember(body, allowImages, server, colors, dark, original, signature) { mutableFloatStateOf(1f) }
+    val doc = remember(body, allowImages, server, colors, dark, original, signature, fit, pinch) {
         if (signature) signatureDocument(body.html.orEmpty(), server, colors.reader())
-        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original, fit = fit)
+        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original, fit = fit * pinch)
     }
     val policy = remember(server, allowImages, signature, body) {
         ReaderPolicy(server, allowImages, own = if (signature) httpsImageSources(body.html.orEmpty()) else emptySet())
@@ -101,13 +103,16 @@ fun ReaderFrame(
             },
             update = { frame: ReaderTouchFrame ->
                 frame.onFull = { full = it }
-                frame.onTooWide = { if (!signature && fit == 1f) fit = it }
+                frame.onTooWide = { if (!signature && fit == 1f && pinch == 1f) fit = it }
+                frame.zoomable = !signature
+                frame.pinch = pinch
+                frame.onPinch = { pinch = it }
                 if (frame.full > 0) full = frame.full
                 val view = frame.getChildAt(0) as WebView
                 if (view.tag != doc) {
                     view.tag = doc
                     // A reload at the fitted zoom is measured too, but never zoomed again.
-                    if (fit == 1f) frame.rearmFit()
+                    if (fit == 1f && pinch == 1f) frame.rearmFit()
                     view.webViewClient = ReaderClient(policy, plainHttp, authHttp, onLink = { openLink.value(it) })
                     view.loadDataWithBaseURL(server.newBuilder().encodedPath("/").build().toString(), doc.html, "text/html", "utf-8", null)
                 }

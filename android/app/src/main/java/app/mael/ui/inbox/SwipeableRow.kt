@@ -69,6 +69,7 @@ fun SwipeableRow(
     var width by remember { mutableFloatStateOf(0f) }
     var slot by remember { mutableStateOf(SwipeSlot.None) }
     val haptics = LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
     val colors = MaelTheme.colors
 
     // While the finger is down the row follows [drag], updated synchronously; the Animatable only runs
@@ -78,7 +79,7 @@ fun SwipeableRow(
     var dragging by remember { mutableStateOf(false) }
     val dragState = rememberDraggableState { delta ->
         drag += delta
-        val now = slotAt(drag, width)
+        val now = slotAt(drag, width, density)
         if (now != slot) {
             if (now != SwipeSlot.None) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             slot = now
@@ -145,7 +146,7 @@ fun SwipeableRow(
                     },
                     onDragStopped = {
                         val released = drag
-                        val chosen = config.actionFor(slotAt(released, width))
+                        val chosen = config.actionFor(slotAt(released, width, density))
                         slot = SwipeSlot.None
                         offset.snapTo(released)
                         dragging = false
