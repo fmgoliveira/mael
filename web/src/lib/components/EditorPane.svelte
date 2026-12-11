@@ -661,8 +661,9 @@
   .host :global(.prose) {
     outline: none;
     min-height: 140px;
-    font-size: 14px;
-    line-height: 22px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 13px;
+    line-height: 20px;
   }
   .host :global(.prose p) {
     margin: 0 0 8px;

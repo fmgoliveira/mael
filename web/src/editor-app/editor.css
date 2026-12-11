@@ -24,8 +24,9 @@ body {
 .prose {
   outline: none;
   min-height: 160px;
-  font-size: 16px;
-  line-height: 24px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 .prose p {

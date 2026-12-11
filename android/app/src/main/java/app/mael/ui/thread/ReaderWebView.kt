@@ -39,6 +39,8 @@ fun lockDown(view: WebView) {
         cacheMode = WebSettings.LOAD_NO_CACHE
         builtInZoomControls = false
         setSupportZoom(false)
+        // Same text size as web and desktop (Gmail's default 13px): the system font scale must not resize mail.
+        textZoom = 100
         safeBrowsingEnabled = true
         offscreenPreRaster = true
     }
