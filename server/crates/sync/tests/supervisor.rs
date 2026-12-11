@@ -177,14 +177,22 @@ async fn auth_failure_sets_auth_error_and_is_pushed_as_a_change() {
     assert_eq!(detail.as_deref(), Some("bad password"));
 
     // The status change is in the change log, so connected clients learn of it.
-    let mut conn = e.store.pool().acquire().await.unwrap();
-    let ch = changes_since(&mut conn, "u1", before, 100).await.unwrap();
-    let text = format!("{ch:?}");
+    // The status column and its change-log entry are written a moment apart, so wait for the entry.
+    let mut text = String::new();
+    for _ in 0..100 {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        let ch = changes_since(&mut conn, "u1", before, 100).await.unwrap();
+        text = format!("{ch:?}");
+        if text.contains("AuthError") || text.contains("auth_error") {
+            break;
+        }
+        drop(conn);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     assert!(
         text.contains("AuthError") || text.contains("auth_error"),
         "{text}"
     );
-    drop(conn);
 
     // Fixing the credentials and asking for a sync recovers.
     e.sup.sync_now("a1");
