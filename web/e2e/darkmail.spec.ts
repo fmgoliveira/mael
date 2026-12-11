@@ -54,8 +54,8 @@ for (const [name, kind] of fixtures) {
     await page.screenshot({ path: `test-results/dark-mail/${name}.png` });
     const p = (await paint())!;
     const original = page.getByRole('button', { name: 'View original' });
-    if (kind === 'simple') {
-      // Recoloured onto the app panel: no white card, light text.
+    if (kind === 'simple' || kind === 'designed') {
+      // Recoloured (simple) or inverted (designed) onto the app panel: no white card.
       expect(p.bg).not.toBe('rgb(255, 255, 255)');
       await expect(original).toBeVisible();
       await original.click();
@@ -64,7 +64,6 @@ for (const [name, kind] of fixtures) {
       await page.screenshot({ path: `test-results/dark-mail/${name}-original.png` });
     } else {
       await expect(original).toHaveCount(0);
-      if (kind === 'designed') expect(p.bg).toBe('rgb(255, 255, 255)');
     }
   });
 }
