@@ -128,30 +128,3 @@ fun fillDarkGaps(html: String): String {
         .replace(FONT_COLOR) { m -> m.groupValues[1] + quoted(m.groupValues[2]) { v -> lightText(v) ?: v } }
 }
 
-
-private fun paperBackground(value: String): String? {
-    val c = parseCssColor(value) ?: return null
-    return if (luminance(c) > PAPER_ABOVE) "transparent" else null
-}
-
-private fun paperDeclarations(style: String): String = style.split(';').joinToString(";") { decl ->
-    val i = decl.indexOf(':')
-    if (i < 0) return@joinToString decl
-    val prop = decl.substring(0, i).trim().lowercase()
-    if (prop != "background" && prop != "background-color") return@joinToString decl
-    val value = decl.substring(i + 1).replace(Regex("""\s*!important\s*$""", RegexOption.IGNORE_CASE), "").trim()
-    if (value.contains("url(") || value.contains("gradient(")) return@joinToString decl
-    val out = paperBackground(value) ?: return@joinToString decl
-    "${decl.substring(0, i)}:$out"
-}
-
-/** Drops white and near-white backgrounds, which only make a page look like paper: the message sits on the app's surface. */
-fun stripPaper(html: String): String {
-    fun quoted(raw: String, f: (String) -> String): String {
-        val q = raw.first()
-        return q + f(raw.substring(1, raw.length - 1)) + q
-    }
-    return html
-        .replace(STYLE) { m -> m.groupValues[1] + quoted(m.groupValues[2], ::paperDeclarations) }
-        .replace(BGCOLOR) { m -> m.groupValues[1] + quoted(m.groupValues[2]) { v -> paperBackground(v) ?: v } }
-}
