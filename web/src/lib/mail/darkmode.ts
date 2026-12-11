@@ -406,3 +406,24 @@ export function fillDarkGaps(doc: Document): void {
     if (nc) el.setAttribute('color', nc);
   }
 }
+
+/** Backgrounds this light count as paper: white and near-white, which only exist to make a page look like one. */
+const PAPER = 0.9;
+
+/** Removes white and near-white background colours (attributes and inline styles, never pictures), in place. */
+export function stripPaper(doc: Document): void {
+  const paper = (v: string) => {
+    const c = parseColor(v);
+    return !!c && c.alpha > 0.5 && luminanceOf(c.rgb) > PAPER;
+  };
+  for (const el of doc.querySelectorAll('[bgcolor]')) {
+    if (paper(el.getAttribute('bgcolor')!)) el.removeAttribute('bgcolor');
+  }
+  for (const el of doc.querySelectorAll<HTMLElement>('[style]')) {
+    const st = el.style;
+    for (const prop of ['background-color', 'background']) {
+      const v = st.getPropertyValue(prop);
+      if (v && !/url\(|gradient\(/i.test(v) && paper(v)) st.removeProperty(prop);
+    }
+  }
+}

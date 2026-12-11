@@ -44,7 +44,7 @@ export interface Rendered {
 }
 
 import { LIGHT } from './lightTokens';
-import { classifyMail, darkenDocument, fillDarkGaps, type MailKind } from './darkmode';
+import { classifyMail, darkenDocument, fillDarkGaps, stripPaper, type MailKind } from './darkmode';
 
 const INLINE_PREFIX = '/api/v1/messages/';
 
@@ -212,16 +212,19 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
   const darkCss = doc.querySelector('style[data-mael-dark]')?.textContent ?? '';
   for (const st of doc.querySelectorAll('style')) st.remove();
   const theme = o.theme ?? LIGHT_READER;
-  const ownDark = !!darkCss && theme.dark && !o.card && !o.original;
-  const plain = !ownDark && !o.card && !o.original && isPlainHtml(doc);
+  // Forced when the app-themed drawing hid text: the whole message is shown inverted instead.
+  const forceInv =
+    o.invert === true && theme.dark && !o.card && !o.original && o.smartDark === true;
+  const ownDark = !!darkCss && theme.dark && !o.card && !o.original && !forceInv;
+  const plain = !ownDark && !o.card && !o.original && !forceInv && isPlainHtml(doc);
   const cls = classifyMail(doc);
   const smart = !ownDark && !plain && theme.dark && !o.card && !o.original && o.smartDark === true;
-  // Designed mail is inverted as a whole (images re-inverted), except when a picture sits behind its content.
+  // Designed mail is inverted as a whole (images re-inverted). With a picture behind its content, inversion would
+  // negate the photo, so its colours are remapped instead (the picture is left alone).
   const inverted =
-    smart &&
-    !cls.bgImage &&
-    (cls.kind === 'designed' || (o.invert === true && cls.kind === 'simple'));
-  const transformed = smart && cls.kind === 'simple' && !inverted;
+    smart && !cls.bgImage && cls.kind !== 'dark' && (cls.kind === 'designed' || forceInv);
+  const transformed =
+    smart && !inverted && (cls.kind === 'simple' || (cls.kind === 'designed' && !!cls.bgImage));
   // Already-dark mail keeps its own colours and paints its own background; it needs no card.
   const selfDark = smart && cls.kind === 'dark';
   const native = ownDark || plain || transformed;
@@ -229,6 +232,8 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
+  // Paper-white backgrounds are the page itself, not design: the message sits on the app's surface, in any theme.
+  if (!o.original && !o.card) stripPaper(doc);
   if (transformed) darkenDocument(doc);
   if (ownDark) fillDarkGaps(doc);
   const hasQuote = foldQuote(doc);
@@ -241,7 +246,7 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
       (ownDark ? darkCss : '') +
         (selfDark ? `html { background: ${cls.background}; }` : '') +
         (inverted ? INVERT_CSS : ''),
-      selfDark,
+      selfDark || inverted,
     ),
     blockedImages: blocked,
     hasQuote,
@@ -297,7 +302,7 @@ export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'them
  */
 const INVERT_FILTER = 'invert(1) hue-rotate(180deg)';
 const INVERT_CSS = `
-  html { background: #fff; filter: ${INVERT_FILTER} contrast(.85); }
+  html { filter: ${INVERT_FILTER} contrast(.85); }
   img, video, picture, svg { filter: ${INVERT_FILTER}; }
   img[data-mael-src]:not([src]) { filter: none; }
 `;

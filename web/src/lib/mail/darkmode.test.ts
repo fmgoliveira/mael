@@ -143,10 +143,22 @@ describe('renderHtml in the dark theme', () => {
     expect(r.native).toBe(false);
     expect(r.srcdoc).toContain('filter: invert(1) hue-rotate(180deg) contrast(.85)');
   });
-  it('keeps mail with a picture behind its content on the light card', () => {
+  it('draws no paper-white box behind mail, in either theme', () => {
+    const html =
+      '<table bgcolor="ffffff"><tr><td style="background-color:#ffffff"><div style="background:white">Olá</div></td></tr></table>';
+    for (const theme of [dark, LIGHT_READER]) {
+      const r = renderHtml(html, { ...opts, theme });
+      expect(r.srcdoc).not.toMatch(
+        /bgcolor=|background-color:\s*(#fff|white)|background:\s*white/i,
+      );
+      expect(r.srcdoc).not.toMatch(/html\s*,\s*body\s*{[^}]*background:\s*#(?!0)/);
+    }
+  });
+  it('recolours mail with a picture behind its content instead of inverting or carding it', () => {
     const r = renderHtml('<table><tr><td background="x.png"><p>Hi</p></td></tr></table>', opts);
     expect(r.kind).toBe('designed');
     expect(r.inverted).toBe(false);
+    expect(r.transformed).toBe(true);
   });
   it('reads bare-hex bgcolor and extra colour names', () => {
     expect(parseColor('ffffff')?.rgb).toEqual([255, 255, 255]);
