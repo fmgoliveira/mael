@@ -127,6 +127,9 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
     private var built = false
     private var touched = false
     private var persisted = route.draftId != null
+
+    /** A draft message held by the provider that this composer took over; discarded once the copy is saved. */
+    private var sourceDraft: Pair<String, String>? = null
     private var dark = false
     private var autosave: Job? = null
     private var settings = SyncedSettings()
@@ -189,6 +192,8 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         val kind = ReplyKind.from(route.mode)
         when {
             route.mode == "draft" && route.draftId != null -> openDraft(route.draftId)
+            route.mode == "draft_message" && route.threadId != null && route.messageId != null ->
+                openDraftMessage(route.threadId, route.messageId, identities)
             kind != null && route.threadId != null -> openReply(kind, identities)
             else -> openNew(identities)
         }
@@ -226,6 +231,57 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         _state.update {
             it.copy(identityId = d.identityId, attachments = d.attachments, showCc = d.cc.isNotEmpty(), showBcc = d.bcc.isNotEmpty(), title = "Draft")
         }
+    }
+
+    /**
+     * Takes over a draft that the provider holds (written in another mail app). It becomes a Mael draft on the
+     * first save; until then the original stays where it is, so leaving without a change loses nothing.
+     */
+    private suspend fun openDraftMessage(threadId: String, messageId: String, identities: List<Identity>) {
+        val messages = c.mail.messages(threadId).first()
+        val m = messages.firstOrNull { it.id == messageId && it.flags.draft }
+        if (m == null) {
+            notices.tryEmit("That draft is no longer there.")
+            openNew(identities)
+            return
+        }
+        val body = try {
+            c.mail.body(m.id)
+        } catch (_: Exception) {
+            notices.tryEmit("Couldn't load the draft. Check your connection.")
+            openNew(identities)
+            return
+        }
+        val from = m.headers.from.firstOrNull()?.email?.lowercase()
+        val identity = identities.firstOrNull { it.accountId == m.accountId && it.email.lowercase() == from }
+            ?: pickIdentity(identities, m, m.accountId)
+        val split = bridge.extractSignature(body.html ?: plainToHtml(body.text.orEmpty()))
+        signatureId = split.id
+        signatureHtml = split.html
+        editorHtml = split.rest
+        editorEmpty = split.rest.isBlank()
+        m.headers.inReplyTo?.let { ref -> inReplyTo = messages.firstOrNull { it.headers.messageId == ref }?.id }
+        fill(to, m.headers.to)
+        fill(cc, m.headers.cc)
+        fill(bcc, m.headers.bcc)
+        subject.setTextAndPlaceCursorAtEnd(m.headers.subject)
+        _state.update {
+            it.copy(
+                identityId = identity?.id.orEmpty(),
+                signatureId = split.id,
+                showCc = m.headers.cc.isNotEmpty(),
+                showBcc = m.headers.bcc.isNotEmpty(),
+                title = "Draft",
+            )
+        }
+        sourceDraft = threadId to messageId
+    }
+
+    /** Once the Mael copy exists, the provider's own draft goes to the trash (once). */
+    private suspend fun releaseSource() {
+        val (thread, message) = sourceDraft ?: return
+        sourceDraft = null
+        c.mail.perform(Op.DiscardDraftMessage(thread, message))
     }
 
     private suspend fun openReply(kind: ReplyKind, identities: List<Identity>) {
@@ -357,6 +413,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         val draft = toDraft()
         c.mail.perform(Op.SaveDraft(draft))
         persisted = true
+        releaseSource()
         _state.update { it.copy(status = SaveStatus.Saved) }
         return draft
     }
@@ -379,6 +436,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         autosave?.cancel()
         viewModelScope.launch {
             if (persisted) c.mail.perform(Op.DeleteDraft(draftId))
+            releaseSource()
             c.pendingToast.value = Toast("Draft discarded", fromComposer = true)
             then()
         }
@@ -409,6 +467,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
                 autosave?.cancel()
                 val draft = toDraft()
                 c.mail.perform(Op.SaveDraft(draft))
+                releaseSource()
                 val queued = c.mail.perform(Op.Send(draftId, sendAt = at, remindAfterDays = s.remindDays))
                 val window = settings.undoSeconds
                 val message = if (at != null) "Scheduled for ${whenText(at)}" else "Message sent"

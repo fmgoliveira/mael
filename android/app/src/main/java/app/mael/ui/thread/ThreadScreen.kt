@@ -190,6 +190,8 @@ fun ThreadScreen(
                         onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
                         onToggleDark = { vm.toggleDark(m) },
                         onReply = { mode -> reply(mode, m) },
+                        onEditDraft = { onCompose(Routes.Composer("draft_message", threadId = m.threadId, messageId = m.id)) },
+                        onDiscardDraft = { vm.discardDraft(m); scope.launch { toasts.showSnackbar("Draft discarded") } },
                         onRsvp = { r -> vm.rsvp(m.id, r) },
                         onToast = { text -> scope.launch { toasts.showSnackbar(text) } },
                     )
@@ -320,12 +322,15 @@ internal fun MessageCard(
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
     onReply: (String) -> Unit,
+    onEditDraft: () -> Unit = {},
+    onDiscardDraft: () -> Unit = {},
     onRsvp: suspend (RsvpResponse) -> Unit = {},
     onToast: (String) -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val from = message.headers.from.firstOrNull()
     val shape = RoundedCornerShape(MaelRadius.radiusLg)
+    val draft = message.flags.draft
     Column(
         Modifier
             .fillMaxWidth()
@@ -348,13 +353,17 @@ internal fun MessageCard(
         ) {
             Avatar(from, size = if (open) 40.dp else 24.dp)
             Column(Modifier.weight(1f)) {
-                Text(
-                    displayName(from),
-                    style = MaelTheme.type.heading.copy(fontWeight = if (!open && !message.flags.seen) FontWeight.Bold else FontWeight.SemiBold),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                    Text(
+                        displayName(from),
+                        style = MaelTheme.type.heading.copy(fontWeight = if (!open && !message.flags.seen) FontWeight.Bold else FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (draft) LabelChip("Draft", colors.dangerSoft, colors.danger)
+                }
                 Text(
                     if (open) recipients(message, own) else message.snippet,
                     style = MaelTheme.type.caption,
@@ -366,7 +375,10 @@ internal fun MessageCard(
             }
             if (message.hasAttachments && !open) Icon(MaelIcons.Paperclip, size = 14.dp, tint = colors.inkSubtle, label = "Has attachments")
             if (!open) Text(listTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)
-            if (open) {
+            if (open && draft) {
+                IconButton(MaelIcons.Pencil, "Edit draft", onClick = onEditDraft)
+                IconButton(MaelIcons.Trash, "Discard draft", onClick = onDiscardDraft, tint = colors.danger)
+            } else if (open) {
                 IconButton(MaelIcons.Reply, "Reply", onClick = { onReply("reply") })
                 IconButton(MaelIcons.ReplyAll, "Reply all", onClick = { onReply("reply_all") })
                 IconButton(MaelIcons.Forward, "Forward", onClick = { onReply("forward") })

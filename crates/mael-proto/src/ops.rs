@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{AccountId, Category, Draft, DraftId, MailboxId, OpId, ThreadId, Timestamp};
+use crate::{AccountId, Category, Draft, DraftId, MailboxId, MessageId, OpId, ThreadId, Timestamp};
 
 /// One mutation requested by a client. Operations are idempotent and applied optimistically by the client first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -108,6 +108,14 @@ pub enum Op {
     DeleteDraft {
         /// Draft to delete.
         draft_id: DraftId,
+    },
+    /// Discard a draft message that the provider holds (one written in another mail app), by
+    /// moving it to the trash. Only messages flagged as drafts are accepted.
+    DiscardDraftMessage {
+        /// Thread holding the draft message.
+        thread_id: ThreadId,
+        /// The draft message.
+        message_id: MessageId,
     },
     /// Send a draft now, or at `send_at`.
     Send {
