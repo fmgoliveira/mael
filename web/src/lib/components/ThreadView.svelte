@@ -101,7 +101,8 @@
   );
   const account = $derived(thread ? mail.account(thread.account_id) : undefined);
   const inDone = $derived(thread ? mail.mb.hasRole(thread, 'archive') : false);
-  const last = $derived(messages.at(-1));
+  /** What a reply answers: the newest message that is not a draft. */
+  const last = $derived(messages.findLast((m) => !m.flags.draft) ?? messages.at(-1));
   /** Replies being written in Mael: saved drafts that answer a message of this conversation. */
   const threadDrafts = $derived(
     mail.drafts.filter((d) => d.in_reply_to && messages.some((m) => m.id === d.in_reply_to)),
@@ -266,6 +267,13 @@
               expanded={isOpen(m, i)}
               ontoggle={() => (toggled = { ...toggled, [m.id]: !isOpen(m, i) })}
               onreply={(k) => reply(k, m)}
+              onedit={() => ui.compose({ kind: 'draft_message', threadId, messageId: m.id })}
+              ondiscard={() =>
+                void mail.dispatch({
+                  op: 'discard_draft_message',
+                  thread_id: threadId,
+                  message_id: m.id,
+                })}
             />
           {/each}
           {#each threadDrafts as d (d.id)}

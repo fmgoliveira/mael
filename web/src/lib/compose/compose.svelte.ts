@@ -59,6 +59,8 @@ export interface ComposeWindow {
   persisted: boolean;
   status: 'idle' | 'saving' | 'saved';
   sending: boolean;
+  /** A draft message held by the provider that this window took over; trashed once the copy is saved. */
+  sourceDraft: { threadId: string; messageId: string } | null;
   /** Remind me when nobody answered after this many days (null: no reminder). */
   remindDays: number | null;
 }
@@ -115,6 +117,7 @@ class Composer {
       persisted: false,
       status: 'idle',
       sending: false,
+      sourceDraft: null,
       remindDays: null,
     };
     const identities = mail.identities;
@@ -162,6 +165,42 @@ class Composer {
         editorHtml: sig.rest,
         inReplyTo: d.in_reply_to,
         persisted: true,
+      };
+    }
+    if (req.kind === 'draft_message') {
+      const all = await mail.messagesOf(req.threadId);
+      const dm = all.find((x) => x.id === req.messageId && x.flags.draft);
+      if (!dm) {
+        toasts.show('That draft no longer exists.', { tone: 'error' });
+        return null;
+      }
+      let body;
+      try {
+        body = await loadBody(dm.id);
+      } catch {
+        toasts.show('Could not load the draft.', { tone: 'error' });
+        return null;
+      }
+      const from = dm.headers.from[0]?.email.toLowerCase();
+      const own = identities.find(
+        (i) => i.account_id === dm.account_id && i.email.toLowerCase() === from,
+      );
+      const sig = extractSignature(body.html ?? plainToHtml(body.text ?? ''));
+      const ref = dm.headers.in_reply_to;
+      return {
+        ...base,
+        identityId: (own ?? pickIdentity(identities, dm, dm.account_id))?.id ?? '',
+        signatureId: sig.id,
+        signatureHtml: sig.html,
+        to: dm.headers.to,
+        cc: dm.headers.cc,
+        bcc: dm.headers.bcc,
+        showCc: dm.headers.cc.length > 0,
+        showBcc: dm.headers.bcc.length > 0,
+        subject: dm.headers.subject,
+        editorHtml: sig.rest,
+        inReplyTo: (ref && all.find((x) => x.headers.message_id === ref)?.id) || null,
+        sourceDraft: { threadId: req.threadId, messageId: dm.id },
       };
     }
     const messages = await mail.messagesOf(req.threadId);
@@ -338,6 +377,18 @@ class Composer {
     };
   }
 
+  /** Once the Mael copy exists, the provider's own draft goes to the trash (once). */
+  private async releaseSource(w: ComposeWindow): Promise<void> {
+    const src = w.sourceDraft;
+    if (!src) return;
+    w.sourceDraft = null;
+    await mail.dispatch({
+      op: 'discard_draft_message',
+      thread_id: src.threadId,
+      message_id: src.messageId,
+    });
+  }
+
   /** Saves the draft now (cancels the pending timer). */
   async save(id: string): Promise<void> {
     clearTimeout(this.timers.get(id));
@@ -347,6 +398,7 @@ class Composer {
     w.status = 'saving';
     await mail.saveDraft(await this.toDraft(w));
     w.persisted = true;
+    await this.releaseSource(w);
     w.status = 'saved';
   }
 
@@ -378,6 +430,7 @@ class Composer {
     if (!w) return;
     clearTimeout(this.timers.get(id));
     if (w.persisted) await mail.deleteDraft(id);
+    await this.releaseSource(w);
     this.remove(id);
     toasts.show('Draft discarded');
   }
@@ -408,6 +461,7 @@ class Composer {
       clearTimeout(this.timers.get(id));
       const draft = await this.toDraft(w);
       await mail.saveDraft(draft);
+      await this.releaseSource(w);
       await mail.dispatch({
         op: 'send',
         draft_id: id,
