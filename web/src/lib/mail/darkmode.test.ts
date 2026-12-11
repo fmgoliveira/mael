@@ -135,12 +135,22 @@ describe('renderHtml in the dark theme', () => {
     expect(r.transformed).toBe(true);
     expect(r.native).toBe(true);
   });
-  it('keeps designed mail on the light card', () => {
+  it('inverts designed mail with pictures kept as they are', () => {
     const r = renderHtml(fixture('newsletter-designed.html'), opts);
     expect(r.kind).toBe('designed');
     expect(r.transformed).toBe(false);
+    expect(r.inverted).toBe(true);
     expect(r.native).toBe(false);
-    expect(r.srcdoc).toContain('background: #FFFFFF');
+    expect(r.srcdoc).toContain('filter: invert(1) hue-rotate(180deg) contrast(.85)');
+  });
+  it('keeps mail with a picture behind its content on the light card', () => {
+    const r = renderHtml('<table><tr><td background="x.png"><p>Hi</p></td></tr></table>', opts);
+    expect(r.kind).toBe('designed');
+    expect(r.inverted).toBe(false);
+  });
+  it('reads bare-hex bgcolor and extra colour names', () => {
+    expect(parseColor('ffffff')?.rgb).toEqual([255, 255, 255]);
+    expect(parseColor('ghostwhite')?.rgb).toEqual([248, 248, 255]);
   });
   it('shows already-dark mail on its own background without a card', () => {
     const r = renderHtml(fixture('already-dark.html'), opts);

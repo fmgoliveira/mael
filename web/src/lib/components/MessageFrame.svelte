@@ -3,6 +3,7 @@
   import { loadInline } from '../mail/bodies';
   import {
     hasUnreadableText,
+    hasLightSlab,
     inlineImageUrls,
     readerTheme,
     renderHtml,
@@ -50,9 +51,12 @@
 
   /** Set when the app-themed drawing turned out to hide text: the message is shown on its white card instead. */
   let forceCard = $state(false);
+  /** Set when the remapped colours left a large light slab: the message is shown through a colour inversion instead. */
+  let forceInvert = $state(false);
   $effect(() => {
     void body;
     forceCard = false;
+    forceInvert = false;
   });
 
   const appDark = $derived.by(() => {
@@ -73,6 +77,7 @@
           inlineImages: inline,
           theme: colours,
           card: forceCard,
+          invert: forceInvert,
           smartDark: settings.value.darkMail,
           original,
         })
@@ -83,7 +88,7 @@
     if (rendered) onblocked?.(rendered.blockedImages);
   });
   $effect(() => {
-    ontransformed?.(!!rendered?.transformed);
+    ontransformed?.(!!rendered?.transformed || !!rendered?.inverted);
   });
 
   let observer: ResizeObserver | undefined;
@@ -104,6 +109,10 @@
       height = Math.max(24, Math.ceil(root.scrollHeight));
     };
     // Plain or self-themed mail is drawn in the app colours; if its own text colours say otherwise, fall back to the card.
+    if (rendered?.transformed && !forceInvert && hasLightSlab(doc)) {
+      forceInvert = true;
+      return;
+    }
     if (rendered?.native && !forceCard && hasUnreadableText(doc, readerTheme().dark)) {
       forceCard = true;
       return;
@@ -132,8 +141,8 @@
     srcdoc={rendered.srcdoc}
     style:height="{height}px"
     class:native={rendered.native}
-    class:card={appDark && !rendered.native && !rendered.ownBackground}
-    class:own={!!rendered.ownBackground}
+    class:card={appDark && !rendered.native && !rendered.ownBackground && !rendered.inverted}
+    class:own={!!rendered.ownBackground || !!rendered.inverted}
     onload={attach}
   ></iframe>
 {:else}
