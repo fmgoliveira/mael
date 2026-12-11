@@ -105,6 +105,8 @@ struct IdList {
 #[derive(Deserialize, Clone)]
 struct IdRef {
     id: String,
+    #[serde(rename = "threadId", default)]
+    thread_id: Option<String>,
     #[serde(rename = "labelIds", default)]
     label_ids: Vec<String>,
 }
@@ -186,6 +188,22 @@ pub struct GmailAdapter {
 
 impl GmailAdapter {
     /// One message in raw (RFC 822) form, spending `cost` from the account's budget.
+    /// The Gmail conversation holding the mail with this `Message-ID`, if it can be found.
+    /// A failed lookup only means the reply may start its own conversation, so it never
+    /// blocks the send.
+    async fn thread_of(&self, message_id: &str) -> Option<String> {
+        let q = vec![
+            ("q", format!("rfc822msgid:{message_id}")),
+            ("maxResults", "1".to_owned()),
+        ];
+        let page: IdList = self
+            .client
+            .get("/messages", &q, Cost::Interactive)
+            .await
+            .ok()?;
+        page.messages.into_iter().next().and_then(|m| m.thread_id)
+    }
+
     async fn raw_message(&self, remote_id: &str, cost: Cost) -> ProviderResult<Vec<u8>> {
         let m: GMessage = self
             .client
@@ -369,6 +387,24 @@ fn gmail_query(q: &RemoteSearch) -> String {
 
 fn parse_cursor(c: &str) -> ProviderResult<u64> {
     c.parse::<u64>().map_err(|_| ProviderError::CursorInvalid)
+}
+
+/// The `In-Reply-To` id (no brackets) in the header block of a raw message.
+fn reply_target(mime: &[u8]) -> Option<String> {
+    let end = mime
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or(mime.len());
+    let head = String::from_utf8_lossy(&mime[..end]);
+    head.lines().find_map(|l| {
+        let (name, value) = l.split_once(':')?;
+        if !name.eq_ignore_ascii_case("in-reply-to") {
+            return None;
+        }
+        let id = value.trim().trim_start_matches('<');
+        let id = id.split('>').next()?.trim();
+        (!id.is_empty()).then(|| id.to_owned())
+    })
 }
 
 fn decode_raw(raw: &str) -> ProviderResult<Vec<u8>> {
@@ -763,7 +799,16 @@ impl ProviderAdapter for GmailAdapter {
     }
 
     async fn send(&mut self, mime: &[u8], _identity: &IdentityInfo) -> ProviderResult<SendOutcome> {
-        let _: serde_json::Value = self.client.upload_message("/messages/send", mime).await?;
+        // Gmail only files a reply into the conversation of the mail it answers when the
+        // request names that conversation; the headers alone make API sends start a new one.
+        let thread_id = match reply_target(mime) {
+            Some(mid) => self.thread_of(&mid).await,
+            None => None,
+        };
+        let _: serde_json::Value = self
+            .client
+            .upload_message("/messages/send", mime, thread_id.as_deref())
+            .await?;
         // Gmail files the sent message under Sent itself.
         Ok(SendOutcome {
             saved_to_sent: true,
@@ -1069,5 +1114,18 @@ mod tests {
             parse_cursor("not-a-cursor"),
             Err(ProviderError::CursorInvalid)
         ));
+    }
+}
+
+#[cfg(test)]
+mod reply_target_tests {
+    use super::reply_target;
+
+    #[test]
+    fn finds_the_answered_message() {
+        let raw =
+            b"From: a@x\r\nIn-Reply-To: <abc@x.org>\r\nSubject: Re: s\r\n\r\nIn-Reply-To: <no@x>";
+        assert_eq!(reply_target(raw).as_deref(), Some("abc@x.org"));
+        assert_eq!(reply_target(b"From: a@x\r\n\r\nbody"), None);
     }
 }

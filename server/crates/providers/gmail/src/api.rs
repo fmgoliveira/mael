@@ -407,20 +407,39 @@ impl Client {
             .map(|_| ())
     }
 
-    /// Uploads a raw RFC 5322 message (send).
+    /// Uploads a raw RFC 5322 message (send). With a `thread_id` the mail joins that
+    /// conversation (a multipart upload carries the metadata).
     pub async fn upload_message<T: DeserializeOwned>(
         &self,
         path: &str,
         raw: &[u8],
+        thread_id: Option<&str>,
     ) -> ProviderResult<T> {
-        let url = format!("{}{path}?uploadType=media", self.ep.upload);
-        let raw = raw.to_vec();
+        let (kind, content_type, body) = match thread_id {
+            None => ("media", "message/rfc822".to_owned(), raw.to_vec()),
+            Some(t) => {
+                let boundary = "mael-boundary-7f3a9c";
+                let mut b = format!(
+                    "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n--{boundary}\r\nContent-Type: message/rfc822\r\n\r\n",
+                    serde_json::json!({ "threadId": t })
+                )
+                .into_bytes();
+                b.extend_from_slice(raw);
+                b.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
+                (
+                    "multipart",
+                    format!("multipart/related; boundary={boundary}"),
+                    b,
+                )
+            }
+        };
+        let url = format!("{}{path}?uploadType={kind}", self.ep.upload);
         let res = self
             .send(Cost::Send, |h, tok| {
                 h.post(&url)
                     .bearer_auth(tok)
-                    .header(reqwest::header::CONTENT_TYPE, "message/rfc822")
-                    .body(raw.clone())
+                    .header(reqwest::header::CONTENT_TYPE, content_type.clone())
+                    .body(body.clone())
             })
             .await?;
         res.json()
