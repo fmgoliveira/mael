@@ -225,5 +225,6 @@ class ReaderTest {
         assertFalse(d.html.contains("""bgcolor="#ffffff""""))
         assertFalse(d.html.contains("zoom"))
         assertTrue(readerDocument(MessageBody("m1", html = h, attachments = emptyList()), false, server, dark, colors, fit = 0.6f).html.contains("html { zoom: 0.6; }"))
+        assertTrue(readerDocument(MessageBody("m1", html = h, attachments = emptyList()), false, server, dark, colors, pinch = 1.5f).html.contains("transform: scale(1.5)"))
     }
 }
