@@ -137,8 +137,8 @@
         <div class="name">Smart dark mode for mail</div>
         <div class="sub">
           In the dark theme, simple mail (replies, receipts, notifications) is recoloured to match
-          the app. Designed newsletters stay on a light card, and mail that is already dark is left
-          alone. "View original" undoes it for one message.
+          the app. Designed newsletters are inverted (pictures stay as they are), and mail that is
+          already dark is left alone. "View original" undoes it for one message.
         </div>
       </label>
       <input

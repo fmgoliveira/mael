@@ -19,6 +19,8 @@ export interface RenderOptions {
   card?: boolean;
   /** Smart dark mode (see `darkmode.ts`): in a dark theme, simple styled mail gets its colours remapped. */
   smartDark?: boolean;
+  /** Smart dark mode: show the message through a colour inversion (images kept as they are) instead of its own colours. */
+  invert?: boolean;
   /** Show the message as the sender made it: on the white card, nothing remapped. */
   original?: boolean;
 }
@@ -33,6 +35,8 @@ export interface Rendered {
   native: boolean;
   /** How smart dark mode saw the message (only meaningful in a dark theme). */
   kind: MailKind;
+  /** Designed mail shown through a colour inversion (see `INVERT_CSS`). */
+  inverted?: boolean;
   /** The colours were remapped for the dark theme; "View original" undoes it. */
   transformed: boolean;
   /** Already-dark mail: the colour it paints itself on, used behind it. */
@@ -212,7 +216,12 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
   const plain = !ownDark && !o.card && !o.original && isPlainHtml(doc);
   const cls = classifyMail(doc);
   const smart = !ownDark && !plain && theme.dark && !o.card && !o.original && o.smartDark === true;
-  const transformed = smart && cls.kind === 'simple';
+  // Designed mail is inverted as a whole (images re-inverted), except when a picture sits behind its content.
+  const inverted =
+    smart &&
+    !cls.bgImage &&
+    (cls.kind === 'designed' || (o.invert === true && cls.kind === 'simple'));
+  const transformed = smart && cls.kind === 'simple' && !inverted;
   // Already-dark mail keeps its own colours and paints its own background; it needs no card.
   const selfDark = smart && cls.kind === 'dark';
   const native = ownDark || plain || transformed;
@@ -229,7 +238,9 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
       o.origin,
       theme,
       native,
-      (ownDark ? darkCss : '') + (selfDark ? `html { background: ${cls.background}; }` : ''),
+      (ownDark ? darkCss : '') +
+        (selfDark ? `html { background: ${cls.background}; }` : '') +
+        (inverted ? INVERT_CSS : ''),
       selfDark,
     ),
     blockedImages: blocked,
@@ -237,6 +248,7 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     native,
     kind: cls.kind,
     transformed,
+    inverted,
     ownBackground: selfDark ? cls.background : undefined,
   };
 }
@@ -275,8 +287,20 @@ export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'them
     native: true,
     kind: 'simple',
     transformed: false,
+    inverted: false,
   };
 }
+
+/**
+ * Dark version of designed mail: the whole page is inverted and rotated back 180° in hue (so brand colours keep
+ * their hue), then softened; pictures get the same filter again, which cancels it. White paper becomes near-black.
+ */
+const INVERT_FILTER = 'invert(1) hue-rotate(180deg)';
+const INVERT_CSS = `
+  html { background: #fff; filter: ${INVERT_FILTER} contrast(.85); }
+  img, video, picture, svg { filter: ${INVERT_FILTER}; }
+  img[data-mael-src]:not([src]) { filter: none; }
+`;
 
 export function escapeHtml(s: string): string {
   return s
@@ -344,4 +368,25 @@ export function hasUnreadableText(doc: Document, dark: boolean): boolean {
     if (dark ? l < 0.2 : l > 0.6) bad += chars;
   }
   return all > 0 && bad / all > 0.15;
+}
+
+/**
+ * Whether a rendered (dark-remapped) document still has a large light slab, which means colours the remapper
+ * missed (a class-based or unparsed background): the caller then shows the inverted version instead.
+ */
+export function hasLightSlab(doc: Document): boolean {
+  const view = doc.defaultView;
+  const root = doc.documentElement;
+  if (!view || !root) return false;
+  const area = Math.max(1, root.scrollWidth * root.scrollHeight);
+  for (const el of doc.body.querySelectorAll('*')) {
+    const c = channels(view.getComputedStyle(el).backgroundColor);
+    if (!c) continue;
+    const a = /rgba\([^)]*,\s*([\d.]+)\)/.exec(view.getComputedStyle(el).backgroundColor);
+    if (a && Number(a[1]) < 0.5) continue;
+    if (luminance(c) < 0.6) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width * r.height > area * 0.25) return true;
+  }
+  return false;
 }

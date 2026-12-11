@@ -18,6 +18,8 @@ export type MailKind = 'dark' | 'simple' | 'designed';
 
 export interface Classification {
   kind: MailKind;
+  /** For `designed`: a picture is painted behind content (`background` attribute or `url()`), so a colour inversion would negate it. */
+  bgImage?: boolean;
   /** For `dark`: the colour the message paints itself on. */
   background?: string;
 }
@@ -51,6 +53,59 @@ const NAMED: Record<string, RGB> = {
   gainsboro: [220, 220, 220],
   darkgray: [169, 169, 169],
   dimgray: [105, 105, 105],
+  snow: [255, 250, 250],
+  ghostwhite: [248, 248, 255],
+  aliceblue: [240, 248, 255],
+  azure: [240, 255, 255],
+  ivory: [255, 255, 240],
+  linen: [250, 240, 230],
+  seashell: [255, 245, 238],
+  honeydew: [240, 255, 240],
+  mintcream: [245, 255, 250],
+  floralwhite: [255, 250, 240],
+  oldlace: [253, 245, 230],
+  beige: [245, 245, 220],
+  lavender: [230, 230, 250],
+  lightyellow: [255, 255, 224],
+  lightcyan: [224, 255, 255],
+  lightblue: [173, 216, 230],
+  lightgreen: [144, 238, 144],
+  lightpink: [255, 182, 193],
+  pink: [255, 192, 203],
+  gold: [255, 215, 0],
+  brown: [165, 42, 42],
+  darkblue: [0, 0, 139],
+  darkgreen: [0, 100, 0],
+  darkred: [139, 0, 0],
+  indigo: [75, 0, 130],
+  coral: [255, 127, 80],
+  tomato: [255, 99, 71],
+  crimson: [220, 20, 60],
+  royalblue: [65, 105, 225],
+  slategray: [112, 128, 144],
+  slategrey: [112, 128, 144],
+  darkslategray: [47, 79, 79],
+  midnightblue: [25, 25, 112],
+  steelblue: [70, 130, 180],
+  dodgerblue: [30, 144, 255],
+  skyblue: [135, 206, 235],
+  turquoise: [64, 224, 208],
+  violet: [238, 130, 238],
+  tan: [210, 180, 140],
+  khaki: [240, 230, 140],
+  salmon: [250, 128, 114],
+  orangered: [255, 69, 0],
+  limegreen: [50, 205, 50],
+  seagreen: [46, 139, 87],
+  forestgreen: [34, 139, 34],
+  darkorange: [255, 140, 0],
+  goldenrod: [218, 165, 32],
+  chocolate: [210, 105, 30],
+  firebrick: [178, 34, 34],
+  deeppink: [255, 20, 147],
+  hotpink: [255, 105, 180],
+  orchid: [218, 112, 214],
+  plum: [221, 160, 221],
 };
 
 const COLOR_RE =
@@ -58,7 +113,9 @@ const COLOR_RE =
 
 /** `#rgb`, `#rrggbb`, `rgb()`, `rgba()`, `hsl()` or a basic colour name; `null` for anything else (`transparent`, `inherit`, …). */
 export function parseColor(input: string): { rgb: RGB; alpha: number } | null {
-  const s = input.trim().toLowerCase();
+  let s = input.trim().toLowerCase();
+  // Browsers read a bare `bgcolor="ffffff"` as a colour too.
+  if (/^(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(s) && !NAMED[s]) s = '#' + s;
   let m = /^#([0-9a-f]{3,8})$/.exec(s);
   if (m) {
     let h = m[1]!;
@@ -227,18 +284,15 @@ export function classifyMail(doc: Document): Classification {
     return { kind: 'dark', background: root! };
   }
   let score = 0;
+  let forced = false;
   const colouredBackgrounds = new Set<string>();
   for (const el of body.querySelectorAll('*')) {
     const tag = el.tagName;
     const style = el.getAttribute('style') ?? '';
-    if (
-      el.hasAttribute('background') ||
-      /gradient\(|url\(/i.test(style) ||
-      tag === 'VIDEO' ||
-      tag === 'CANVAS' ||
-      tag === 'SVG'
-    )
-      return { kind: 'designed' };
+    if (el.hasAttribute('background') || /url\(/i.test(style))
+      return { kind: 'designed', bgImage: true };
+    if (/gradient\(/i.test(style) || tag === 'VIDEO' || tag === 'CANVAS' || tag === 'SVG')
+      forced = true;
     if (tag === 'IMG') {
       const w = Number(el.getAttribute('width') ?? 0);
       const h = Number(el.getAttribute('height') ?? 0);
@@ -269,7 +323,7 @@ export function classifyMail(doc: Document): Classification {
   else if (tables.length > 4) score += 4;
   if (body.querySelector('button, [role="button"], a[style*="padding"], a[style*="border-radius"]'))
     score += 6;
-  return { kind: score <= 9 ? 'simple' : 'designed' };
+  return { kind: forced || score > 9 ? 'designed' : 'simple' };
 }
 
 /**
