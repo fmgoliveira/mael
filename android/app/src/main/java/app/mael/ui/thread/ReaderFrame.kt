@@ -75,7 +75,7 @@ fun ReaderFrame(
     var pinch by remember(body, allowImages, server, colors, dark, original, signature) { mutableFloatStateOf(1f) }
     val doc = remember(body, allowImages, server, colors, dark, original, signature, fit, pinch) {
         if (signature) signatureDocument(body.html.orEmpty(), server, colors.reader())
-        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original, fit = fit * pinch)
+        else readerDocument(body, allowImages, server, colors.reader(), LightReader, invert = dark, card = original, fit = fit, pinch = pinch)
     }
     val policy = remember(server, allowImages, signature, body) {
         ReaderPolicy(server, allowImages, own = if (signature) httpsImageSources(body.html.orEmpty()) else emptySet())
