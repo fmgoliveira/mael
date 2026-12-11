@@ -156,15 +156,21 @@
       "op": "delete_draft"
     },
     {
-      "draft_id": "d1",
       "id": "o15",
+      "message_id": "m1",
+      "op": "discard_draft_message",
+      "thread_id": "t1"
+    },
+    {
+      "draft_id": "d1",
+      "id": "o16",
       "op": "send",
       "remind_after_days": 3,
       "send_at": 1800000000000
     },
     {
       "after_days": 5,
-      "id": "o16",
+      "id": "o17",
       "op": "remind",
       "thread_ids": [
         "t1",
@@ -173,27 +179,27 @@
     },
     {
       "draft_id": "d1",
-      "id": "o17",
+      "id": "o18",
       "op": "cancel_send"
     },
     {
       "email": "spam@example.com",
-      "id": "o18",
+      "id": "o19",
       "op": "block_sender"
     },
     {
       "email": "friend@example.com",
-      "id": "o19",
+      "id": "o20",
       "op": "allow_sender"
     },
     {
-      "id": "o20",
+      "id": "o21",
       "mark_done": true,
       "op": "unsubscribe",
       "thread_id": "t1"
     },
     {
-      "id": "o21",
+      "id": "o22",
       "key": "density",
       "op": "set_setting",
       "value": {

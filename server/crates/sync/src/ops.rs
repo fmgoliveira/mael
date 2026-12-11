@@ -152,6 +152,8 @@ pub(crate) enum Kind {
     Snooze(String),
     /// Out of the snooze mailbox back into the inbox.
     Wake,
+    /// One draft message the provider holds goes to the trash.
+    Discard(String),
 }
 
 struct Step {
@@ -336,6 +338,18 @@ impl OpsEngine {
                 self.move_threads(s, user_id, thread_ids, Kind::Trash).await
             }
             Op::Spam { thread_ids } => self.move_threads(s, user_id, thread_ids, Kind::Spam).await,
+            Op::DiscardDraftMessage {
+                thread_id,
+                message_id,
+            } => {
+                self.move_threads(
+                    s,
+                    user_id,
+                    std::slice::from_ref(thread_id),
+                    Kind::Discard(message_id.as_str().to_owned()),
+                )
+                .await
+            }
             Op::Move {
                 thread_ids,
                 mailbox_id,
@@ -706,6 +720,7 @@ impl OpsEngine {
                     Kind::Spam => of_account.clone().find(|m| m.role == MailboxRole::Spam),
                     Kind::To(id) | Kind::Snooze(id) => of_account.clone().find(|m| &m.id == id),
                     Kind::Wake => of_account.clone().find(|m| m.role == MailboxRole::Inbox),
+                    Kind::Discard(_) => of_account.clone().find(|m| m.role == MailboxRole::Trash),
                 };
                 found.cloned().ok_or_else(|| match &kind {
                     Kind::Done => "this account has no Archive folder".to_owned(),
@@ -714,9 +729,18 @@ impl OpsEngine {
                     Kind::Spam => "this account has no Spam folder".to_owned(),
                     Kind::To(_) | Kind::Snooze(_) => "destination folder not found".to_owned(),
                     Kind::Wake => "this account has no Inbox".to_owned(),
+                    Kind::Discard(_) => "this account has no Trash folder".to_owned(),
                 })?
             };
             for m in msgs {
+                if let Kind::Discard(id) = &kind {
+                    if m.id != *id {
+                        continue;
+                    }
+                    if !m.flags.draft {
+                        return Err("this message is not a draft".into());
+                    }
+                }
                 for p in &m.placements {
                     let Some(from) = mailboxes.get(&p.mailbox_id) else {
                         continue;
@@ -740,7 +764,7 @@ impl OpsEngine {
                             from.role,
                             MailboxRole::Spam | MailboxRole::Sent | MailboxRole::Drafts
                         ),
-                        Kind::To(_) => true,
+                        Kind::To(_) | Kind::Discard(_) => true,
                     };
                     if take {
                         steps.push(Step {

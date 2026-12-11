@@ -6,7 +6,9 @@
 export type ComposeRequest =
   | { kind: 'new'; to?: string; cc?: string; bcc?: string; subject?: string; body?: string }
   | { kind: 'reply' | 'reply_all' | 'forward'; threadId: string; messageId: string }
-  | { kind: 'draft'; draftId: string };
+  | { kind: 'draft'; draftId: string }
+  /** A draft the provider holds (written in another mail app): it becomes a Mael draft once saved. */
+  | { kind: 'draft_message'; threadId: string; messageId: string };
 
 class Ui {
   paletteOpen = $state(false);

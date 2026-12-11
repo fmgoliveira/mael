@@ -90,6 +90,10 @@ fn all_ops() -> Vec<Op> {
         Op::DeleteDraft {
             draft_id: DraftId::new("d1"),
         },
+        Op::DiscardDraftMessage {
+            thread_id: ThreadId::new("t1"),
+            message_id: MessageId::new("m1"),
+        },
         Op::Send {
             draft_id: DraftId::new("d1"),
             send_at: Some(Timestamp(1_800_000_000_000)),
@@ -133,6 +137,7 @@ fn all_ops() -> Vec<Op> {
             | Op::Undone { .. }
             | Op::Spam { .. }
             | Op::DeleteDraft { .. }
+            | Op::DiscardDraftMessage { .. }
             | Op::Trash { .. }
             | Op::Move { .. }
             | Op::Label { .. }

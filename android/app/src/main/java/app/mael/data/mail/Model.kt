@@ -3,6 +3,7 @@ package app.mael.data.mail
 import app.mael.data.proto.Category
 import app.mael.data.proto.Mailbox
 import app.mael.data.proto.MailboxRole
+import app.mael.data.proto.Draft
 import app.mael.data.proto.Op
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.proto.WakeReason
@@ -212,3 +213,14 @@ fun keepSame(prev: List<ThreadSummary>, next: List<ThreadSummary>): List<ThreadS
     }
     return if (same) prev else out
 }
+
+/** The server's [drafts] with pending saves, deletes and sends laid over, newest edit first. */
+fun overlayDrafts(drafts: List<Draft>, pending: List<Op>): List<Draft> =
+    pending.fold(drafts) { list, op ->
+        when (op) {
+            is Op.SaveDraft -> listOf(op.draft) + list.filter { it.id != op.draft.id }
+            is Op.DeleteDraft -> list.filter { it.id != op.draftId }
+            is Op.Send -> list.filter { it.id != op.draftId }
+            else -> list
+        }
+    }

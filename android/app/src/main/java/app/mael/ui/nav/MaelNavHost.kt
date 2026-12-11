@@ -79,6 +79,7 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                         container = container,
                         onOpenThread = { nav.navigate(Routes.Thread(it)) },
                         onCompose = { nav.navigate(Routes.Composer()) },
+                        onEditDraft = { nav.navigate(Routes.Composer(mode = "draft", draftId = it)) },
                         onSettings = { nav.navigate(Routes.Settings) },
                         onSearch = { nav.navigate(Routes.Search()) },
                         onOpenView = { v -> nav.navigate(Routes.Search(v.filter, v.name, v.sort.name)) },

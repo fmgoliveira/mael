@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mael.AppContainer
 import app.mael.data.proto.Account
+import app.mael.data.proto.Draft
 import app.mael.data.proto.Message
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.RsvpResponse
@@ -160,6 +161,17 @@ fun ThreadScreen(
                 else -> ConversationList(
                     messages = state.messages,
                     onDock = { dockShown.value = it },
+                    tail = {
+                        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                            state.drafts.forEach { d ->
+                                DraftCard(
+                                    draft = d,
+                                    onEdit = { onCompose(Routes.Composer("draft", draftId = d.id)) },
+                                    onDiscard = { vm.deleteDraft(d); scope.launch { toasts.showSnackbar("Draft discarded") } },
+                                )
+                            }
+                        }
+                    },
                     head = {
                         Head(
                             subject = thread.subject,
@@ -190,6 +202,8 @@ fun ThreadScreen(
                         onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
                         onToggleDark = { vm.toggleDark(m) },
                         onReply = { mode -> reply(mode, m) },
+                        onEditDraft = { onCompose(Routes.Composer("draft_message", threadId = m.threadId, messageId = m.id)) },
+                        onDiscardDraft = { vm.discardDraft(m); scope.launch { toasts.showSnackbar("Draft discarded") } },
                         onRsvp = { r -> vm.rsvp(m.id, r) },
                         onToast = { text -> scope.launch { toasts.showSnackbar(text) } },
                     )
@@ -320,12 +334,15 @@ internal fun MessageCard(
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
     onReply: (String) -> Unit,
+    onEditDraft: () -> Unit = {},
+    onDiscardDraft: () -> Unit = {},
     onRsvp: suspend (RsvpResponse) -> Unit = {},
     onToast: (String) -> Unit = {},
 ) {
     val colors = MaelTheme.colors
     val from = message.headers.from.firstOrNull()
     val shape = RoundedCornerShape(MaelRadius.radiusLg)
+    val draft = message.flags.draft
     Column(
         Modifier
             .fillMaxWidth()
@@ -348,13 +365,17 @@ internal fun MessageCard(
         ) {
             Avatar(from, size = if (open) 40.dp else 24.dp)
             Column(Modifier.weight(1f)) {
-                Text(
-                    displayName(from),
-                    style = MaelTheme.type.heading.copy(fontWeight = if (!open && !message.flags.seen) FontWeight.Bold else FontWeight.SemiBold),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                    Text(
+                        displayName(from),
+                        style = MaelTheme.type.heading.copy(fontWeight = if (!open && !message.flags.seen) FontWeight.Bold else FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (draft) LabelChip("Draft", colors.dangerSoft, colors.danger)
+                }
                 Text(
                     if (open) recipients(message, own) else message.snippet,
                     style = MaelTheme.type.caption,
@@ -366,7 +387,10 @@ internal fun MessageCard(
             }
             if (message.hasAttachments && !open) Icon(MaelIcons.Paperclip, size = 14.dp, tint = colors.inkSubtle, label = "Has attachments")
             if (!open) Text(listTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)
-            if (open) {
+            if (open && draft) {
+                IconButton(MaelIcons.Pencil, "Edit draft", onClick = onEditDraft)
+                IconButton(MaelIcons.Trash, "Discard draft", onClick = onDiscardDraft, tint = colors.danger)
+            } else if (open) {
                 IconButton(MaelIcons.Reply, "Reply", onClick = { onReply("reply") })
                 IconButton(MaelIcons.ReplyAll, "Reply all", onClick = { onReply("reply_all") })
                 IconButton(MaelIcons.Forward, "Forward", onClick = { onReply("forward") })
@@ -375,6 +399,36 @@ internal fun MessageCard(
         if (open) {
             OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onToggleDark, onRsvp, onToast)
         }
+    }
+}
+
+/** A reply being written (saved in Mael, not yet sent): the Draft chip, who it goes to, a line of it, Edit and Discard. */
+@Composable
+internal fun DraftCard(draft: Draft, onEdit: () -> Unit, onDiscard: () -> Unit) {
+    val colors = MaelTheme.colors
+    val shape = RoundedCornerShape(MaelRadius.radiusLg)
+    val to = draft.to.firstOrNull()?.let { displayName(it) } ?: "No recipient"
+    val line = remember(draft.bodyText) { draft.bodyText.trim().replace(Regex("\\s+"), " ").take(140) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .softCard(colors, shape)
+            .clip(shape)
+            .clickable(role = Role.Button, onClickLabel = "Edit draft", onClick = onEdit)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+                LabelChip("Draft", colors.dangerSoft, colors.danger)
+                Text("to $to", style = MaelTheme.type.heading, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (line.isNotEmpty()) Text(line, style = MaelTheme.type.caption, color = colors.inkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(MaelIcons.Pencil, "Edit draft", onClick = onEdit)
+        IconButton(MaelIcons.Trash, "Discard draft", onClick = onDiscard, tint = colors.danger)
     }
 }
 

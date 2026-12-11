@@ -379,6 +379,8 @@ class MailState {
 
   /** Applies one `/changes` page to the in-memory copy. */
   private onPage(page: ChangesResponse, initial: boolean): void {
+    // Drafts are not on the changes feed; every change (a save made on another device included) refreshes the list.
+    if (!initial) void this.refreshDrafts();
     const u = page.upserts;
     for (const a of u.accounts) this.accountMap.set(a.id, a);
     for (const a of u.identities) this.identityMap.set(a.id, a);

@@ -3,7 +3,7 @@
     text,
     hue = 'gray',
     tone,
-  }: { text: string; hue?: string; tone?: 'snooze' | 'done' | 'accent' } = $props();
+  }: { text: string; hue?: string; tone?: 'snooze' | 'done' | 'accent' | 'danger' } = $props();
 </script>
 
 <span

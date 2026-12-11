@@ -8,7 +8,9 @@ import app.mael.data.mail.Undoable
 import app.mael.data.mail.newLabelId
 import app.mael.data.net.ApiException
 import app.mael.data.net.normalizeServerUrl
+import app.mael.data.proto.Draft
 import app.mael.data.proto.Message
+import app.mael.data.proto.Op
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.ThreadSummary
 import app.mael.data.settings.MarkReadMode
@@ -39,6 +41,8 @@ data class ThreadState(
     val loaded: Boolean = false,
     val thread: ThreadSummary? = null,
     val messages: List<Message> = emptyList(),
+    /** Replies being written in Mael (saved drafts answering a message of this conversation). */
+    val drafts: List<Draft> = emptyList(),
     val own: Set<String> = emptySet(),
     val settings: SyncedSettings = SyncedSettings(),
     /** Per-message override of the default (last or unread messages open). */
@@ -57,7 +61,8 @@ data class ThreadState(
     fun imagesAllowed(m: Message): Boolean =
         m.id in imagesShown || m.headers.from.any { it.email.lowercase() in settings.trustedImageSenders }
 
-    val last: Message? get() = messages.lastOrNull()
+    /** The message a reply answers: the newest that is not a draft. */
+    val last: Message? get() = messages.lastOrNull { !it.flags.draft } ?: messages.lastOrNull()
 }
 
 class ThreadViewModel(private val c: AppContainer, private val threadId: String) : ViewModel() {
@@ -70,14 +75,15 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
 
     val state: StateFlow<ThreadState> = combine(
         combine(c.mail.thread(threadId), c.mail.messages(threadId).map { it.sortedBy { m -> m.headers.date } }, refreshed, ::Triple),
-        c.mail.ownAddresses,
+        combine(c.mail.ownAddresses, c.mail.drafts, ::Pair),
         c.mail.settings,
         combine(toggled, bodies, imagesShown, darkOverride) { tg, bd, img, dk -> Quad(tg, bd, img, dk) },
-    ) { (thread, messages, done), own, settings, (tg, bd, img, dk) ->
+    ) { (thread, messages, done), (own, drafts), settings, (tg, bd, img, dk) ->
         ThreadState(
             loaded = done || messages.isNotEmpty(),
             thread = thread,
             messages = messages,
+            drafts = if (messages.isEmpty()) emptyList() else messages.mapTo(HashSet()) { it.id }.let { ids -> drafts.filter { it.inReplyTo in ids } },
             own = own,
             settings = settings,
             toggled = tg,
@@ -147,6 +153,16 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     }
 
     /** Flips one message between its dark version and its original colours. */
+    /** Throws away a draft that sits in this conversation (it goes to the trash on the provider). */
+    fun discardDraft(m: Message) {
+        viewModelScope.launch { c.mail.perform(Op.DiscardDraftMessage(m.threadId, m.id)) }
+    }
+
+    /** Deletes a Mael draft of this conversation. */
+    fun deleteDraft(d: Draft) {
+        viewModelScope.launch { c.mail.perform(Op.DeleteDraft(d.id)) }
+    }
+
     fun toggleDark(m: Message) = darkOverride.update { it + (m.id to !state.value.darkFor(m)) }
 
     private data class Quad(

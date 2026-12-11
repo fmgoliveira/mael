@@ -95,6 +95,21 @@ impl FakeServer {
         uid.to_string()
     }
 
+    /// Changes the `\Draft` flag as another client would (a draft written in another mail app).
+    pub fn set_draft(&self, mailbox: &str, remote_id: &str, draft: bool) {
+        let mut st = self.lock();
+        st.modseq += 1;
+        let modseq = st.modseq;
+        if let Some(m) = st
+            .mailboxes
+            .get_mut(mailbox)
+            .and_then(|mb| mb.messages.get_mut(&remote_id.parse().unwrap_or(0)))
+        {
+            m.flags.draft = draft;
+            m.modseq = modseq;
+        }
+    }
+
     /// Changes the `\Seen` flag as another client would.
     pub fn set_seen(&self, mailbox: &str, remote_id: &str, seen: bool) {
         let mut st = self.lock();

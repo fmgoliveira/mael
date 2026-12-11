@@ -12,6 +12,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import InviteCard from './InviteCard.svelte';
+  import LabelChip from './LabelChip.svelte';
   import MessageFrame from './MessageFrame.svelte';
   import SenderPopover from './SenderPopover.svelte';
 
@@ -20,12 +21,19 @@
     expanded,
     ontoggle,
     onreply,
+    onedit,
+    ondiscard,
   }: {
     message: Message;
     expanded: boolean;
     ontoggle: () => void;
     onreply: (kind: 'reply' | 'reply_all' | 'forward') => void;
+    /** A draft in the conversation: open it in the composer / throw it away. */
+    onedit?: () => void;
+    ondiscard?: () => void;
   } = $props();
+
+  const isDraft = $derived(message.flags.draft);
 
   const from = $derived(message.headers.from[0]);
   const trusted = $derived(
@@ -79,6 +87,7 @@
     <div class="who">
       <div class="name">
         <span class="t-heading">{displayName(from)}</span>
+        {#if isDraft}<LabelChip text="Draft" tone="danger" />{/if}
         {#if expanded && from}<SenderPopover address={from} />{/if}
       </div>
       {#if expanded}
@@ -111,36 +120,59 @@
         >
           <Icon name="chevron-down" size={14} />
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label="Reply"
-          title="Reply (R)"
-          onclick={() => onreply('reply')}
-        >
-          <Icon name="reply" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label="Reply all"
-          title="Reply all (A)"
-          onclick={() => onreply('reply_all')}
-        >
-          <Icon name="reply-all" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label="Forward"
-          title="Forward (F)"
-          onclick={() => onreply('forward')}
-        >
-          <Icon name="forward" />
-        </Button>
+        {#if isDraft}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="Edit draft"
+            title="Edit draft"
+            onclick={() => onedit?.()}
+          >
+            <Icon name="pencil" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="Discard draft"
+            title="Discard draft"
+            onclick={() => ondiscard?.()}
+          >
+            <Icon name="trash" />
+          </Button>
+        {:else}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="Reply"
+            title="Reply (R)"
+            onclick={() => onreply('reply')}
+          >
+            <Icon name="reply" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="Reply all"
+            title="Reply all (A)"
+            onclick={() => onreply('reply_all')}
+          >
+            <Icon name="reply-all" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="Forward"
+            title="Forward (F)"
+            onclick={() => onreply('forward')}
+          >
+            <Icon name="forward" />
+          </Button>
+        {/if}
       </span>
     {/if}
   {/snippet}
