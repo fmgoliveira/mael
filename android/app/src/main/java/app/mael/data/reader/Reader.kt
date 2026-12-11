@@ -91,6 +91,8 @@ fun readerDocument(
     if (plain) cleaned = cleaned.replace(STYLE_ATTR, "")
     // A dark theme rarely covers everything: dark titles and white wrappers it forgot are fixed up.
     if (ownDark) cleaned = fillDarkGaps(cleaned)
+    // White paper behind the text is not design: the message sits on the app's surface, in any theme.
+    if (!card && !ownDark && !plain) cleaned = stripPaper(cleaned)
     val extra = buildString {
         if (ownDark) append(darkCss)
         if (fit < 1f) append("html { zoom: $fit; }")

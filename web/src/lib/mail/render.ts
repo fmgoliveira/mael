@@ -44,7 +44,7 @@ export interface Rendered {
 }
 
 import { LIGHT } from './lightTokens';
-import { classifyMail, darkenDocument, fillDarkGaps, type MailKind } from './darkmode';
+import { classifyMail, darkenDocument, fillDarkGaps, stripPaper, type MailKind } from './darkmode';
 
 const INLINE_PREFIX = '/api/v1/messages/';
 
@@ -229,6 +229,8 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
     // The sender's own fonts and spacing would fight the app's; plain mail takes the app's.
     for (const el of doc.querySelectorAll('[style]')) el.removeAttribute('style');
   }
+  // Paper-white backgrounds are the page itself, not design: the message sits on the app's surface, in any theme.
+  if (!o.original && !o.card) stripPaper(doc);
   if (transformed) darkenDocument(doc);
   if (ownDark) fillDarkGaps(doc);
   const hasQuote = foldQuote(doc);
@@ -241,7 +243,7 @@ export function renderHtml(html: string, o: RenderOptions): Rendered {
       (ownDark ? darkCss : '') +
         (selfDark ? `html { background: ${cls.background}; }` : '') +
         (inverted ? INVERT_CSS : ''),
-      selfDark,
+      selfDark || inverted,
     ),
     blockedImages: blocked,
     hasQuote,
@@ -297,7 +299,7 @@ export function renderText(text: string, o: Pick<RenderOptions, 'origin' | 'them
  */
 const INVERT_FILTER = 'invert(1) hue-rotate(180deg)';
 const INVERT_CSS = `
-  html { background: #fff; filter: ${INVERT_FILTER} contrast(.85); }
+  html { filter: ${INVERT_FILTER} contrast(.85); }
   img, video, picture, svg { filter: ${INVERT_FILTER}; }
   img[data-mael-src]:not([src]) { filter: none; }
 `;

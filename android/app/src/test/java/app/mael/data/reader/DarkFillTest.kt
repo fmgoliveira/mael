@@ -31,6 +31,14 @@ class DarkFillTest {
     }
 
     @Test
+    fun stripPaperDropsWhiteBackgroundsOnly() {
+        val out = stripPaper("""<table bgcolor="#ffffff" style="background:#fff"><tr><td style="background-color:#e86a33">x</td></tr></table>""")
+        assertTrue(out.contains("bgcolor=\"transparent\""))
+        assertTrue(out.contains("background:transparent"))
+        assertTrue(out.contains("background-color:#e86a33"))
+    }
+
+    @Test
     fun fontColourIsFixedToo() {
         assertFalse(fillDarkGaps("""<font color="#111111">x</font>""").contains("#111111"))
     }
