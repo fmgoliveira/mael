@@ -58,7 +58,7 @@ written together, so expect lower on real mail; add misses to
 ## Known limitations of M1
 
 - IMAP has no labels (ops return `failed` with a reason).
-- Drafts live on the Mael server only; they are not appended to the provider's Drafts folder.
+- Drafts are mirrored to the provider's Drafts folder (PLAN §4.1): `draft_mirror` scheduler job per draft, 12 s after the last save; the copy has `Message-ID: <mael-draft-<id>@domain>` and is never ingested as a message. Deleting or sending a draft purges its copy (`ProviderOp::Purge`: permanent delete, no trash). A copy deleted or replaced at the provider deletes the Mael draft. Needs a Drafts-role mailbox; accounts without one keep Mael-only drafts. Migration `0015_draft_mirror`.
 - `discard_draft_message` op (`thread_id`, `message_id`): moves one draft message that the provider holds (written in another mail app, `flags.draft`) to the account's trash; refuses messages that are not drafts. Android's "Edit" copies such a draft into a Mael draft and discards the original once the copy is saved.
 - A moved message without a `Message-ID` header cannot be matched to the provider's copy and leaves a
   pending placement until the mailbox is resynced.

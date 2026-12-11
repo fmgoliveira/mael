@@ -738,6 +738,12 @@ impl ProviderAdapter for GmailAdapter {
                 }
                 Ok(ApplyOutcome::default())
             }
+            ProviderOp::Purge { remote_id, .. } => {
+                self.client
+                    .delete(&format!("/messages/{remote_id}"))
+                    .await?;
+                Ok(ApplyOutcome::default())
+            }
             ProviderOp::CreateMailbox { name } => {
                 let l: IdRef = self
                     .client

@@ -181,6 +181,14 @@ pub async fn serve(
         Ok(n) => tracing::info!(count = n, "queued mail without a job was scheduled again"),
         Err(e) => tracing::warn!(error = %e, "could not check the outbox"),
     }
+    match state.ops.recover_draft_mirrors().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            count = n,
+            "drafts will be brought in line with their providers"
+        ),
+        Err(e) => tracing::warn!(error = %e, "could not check draft copies"),
+    }
     // Catches up on everything that came due while the server was down, then keeps time.
     let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();

@@ -102,3 +102,156 @@ pub async fn delete_draft(conn: &mut SqliteConnection, user_id: &str, id: &str) 
     touch(conn, "draft", "draft", user_id, id, true).await?;
     Ok(true)
 }
+
+/// Where a draft is mirrored in the provider's Drafts folder (see `docs/PLAN.md`, draft sync).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftMirror {
+    /// Owner.
+    pub user_id: String,
+    /// Account the draft belongs to.
+    pub account_id: String,
+    /// The draft is deleted locally; its copy at the provider still has to go.
+    pub deleted: bool,
+    /// `""`, `"appending"`, `"linked"`, `"unlinked"` or `"none"`.
+    pub state: String,
+    /// Local id of the mailbox holding the copy.
+    pub mailbox_id: Option<String>,
+    /// Id of the copy inside that mailbox.
+    pub remote_id: Option<String>,
+    /// `updated_at` of the draft version the copy holds.
+    pub rev: i64,
+    /// Last local edit, unix ms.
+    pub updated_at: i64,
+}
+
+fn mirror_from_row(r: &sqlx::sqlite::SqliteRow) -> DraftMirror {
+    DraftMirror {
+        user_id: r.get("user_id"),
+        account_id: r.get("account_id"),
+        deleted: r.get::<i64, _>("deleted") != 0,
+        state: r.get("mirror_state"),
+        mailbox_id: r.get("mirror_mailbox_id"),
+        remote_id: r.get("mirror_remote_id"),
+        rev: r.get("mirror_rev"),
+        updated_at: r.get("updated_at"),
+    }
+}
+
+/// The mirror state of a draft, deleted ones included (their copies are removed later).
+pub async fn get_mirror(conn: &mut SqliteConnection, id: &str) -> Result<Option<DraftMirror>> {
+    let row = sqlx::query("SELECT * FROM draft WHERE id = ?1")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
+    Ok(row.as_ref().map(mirror_from_row))
+}
+
+/// Records the mirror state. Not a user-visible change, so it does not touch `modseq`.
+pub async fn set_mirror(
+    conn: &mut SqliteConnection,
+    id: &str,
+    state: &str,
+    mailbox_id: Option<&str>,
+    remote_id: Option<&str>,
+    rev: Option<i64>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE draft SET mirror_state = ?2, mirror_mailbox_id = ?3, mirror_remote_id = ?4,
+             mirror_rev = COALESCE(?5, mirror_rev)
+         WHERE id = ?1",
+    )
+    .bind(id)
+    .bind(state)
+    .bind(mailbox_id)
+    .bind(remote_id)
+    .bind(rev)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A message arrived from the provider whose `Message-ID` says it is the copy of draft
+/// `draft_id`. Returns true when it is that draft's own copy (the caller must not store it as a
+/// message); the copy is linked on the way. False when it is something else: a draft someone
+/// edited elsewhere, or a copy of a draft that is gone.
+pub async fn claim_mirror(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    mailbox_id: &str,
+    draft_id: &str,
+    remote_id: &str,
+) -> Result<bool> {
+    let Some(m) = get_mirror(conn, draft_id).await? else {
+        return Ok(false);
+    };
+    if m.account_id != account_id {
+        return Ok(false);
+    }
+    let same =
+        m.mailbox_id.as_deref() == Some(mailbox_id) && m.remote_id.as_deref() == Some(remote_id);
+    if same {
+        return Ok(true);
+    }
+    if matches!(m.state.as_str(), "appending" | "unlinked") && m.remote_id.is_none() {
+        set_mirror(
+            conn,
+            draft_id,
+            "linked",
+            Some(mailbox_id),
+            Some(remote_id),
+            None,
+        )
+        .await?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The provider no longer has the copy `(mailbox, remote_id)`: the draft was discarded, sent
+/// or replaced elsewhere, so it goes here too. Returns the id of the deleted draft.
+pub async fn mirror_removed(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+    remote_id: &str,
+) -> Result<Option<String>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, user_id FROM draft WHERE mirror_mailbox_id = ?1 AND mirror_remote_id = ?2
+           AND mirror_state = 'linked' AND deleted = 0",
+    )
+    .bind(mailbox_id)
+    .bind(remote_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((id, user_id)) = row else {
+        return Ok(None);
+    };
+    touch(conn, "draft", "draft", &user_id, &id, true).await?;
+    set_mirror(conn, &id, "", None, None, None).await?;
+    Ok(Some(id))
+}
+
+/// Remote ids of the copies in a mailbox, so a provider that diffs against what the caller
+/// holds (IMAP) notices when one is deleted there.
+pub async fn mirror_remote_ids(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT mirror_remote_id FROM draft WHERE mirror_mailbox_id = ?1
+           AND mirror_remote_id IS NOT NULL AND mirror_state = 'linked' AND deleted = 0",
+    )
+    .bind(mailbox_id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Ids of live drafts that have no copy at the provider yet (to catch up after an upgrade).
+pub async fn unmirrored_drafts(conn: &mut SqliteConnection) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, user_id FROM draft WHERE deleted = 0 AND mirror_state = ''
+           OR (deleted = 0 AND mirror_state = 'linked' AND mirror_rev < updated_at)
+           OR (deleted = 1 AND mirror_remote_id IS NOT NULL)",
+    )
+    .fetch_all(conn)
+    .await?)
+}

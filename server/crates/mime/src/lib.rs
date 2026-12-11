@@ -12,8 +12,8 @@ mod sanitize;
 mod snippet;
 
 pub use build::{
-    build, extract_data_images, html_to_plain, prepare_submission, BuildError, OutAttachment,
-    OutgoingMessage, Submission,
+    build, build_draft, extract_data_images, html_to_plain, prepare_submission, BuildError,
+    OutAttachment, OutgoingMessage, Submission,
 };
 pub use parse::{parse, ParsedAttachment, ParsedMessage};
 pub use sanitize::{sanitize_html, SanitizeOptions};

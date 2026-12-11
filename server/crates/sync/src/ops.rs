@@ -398,6 +398,7 @@ impl OpsEngine {
                     .await
                     .map_err(db)?;
                 tx.commit().await.map_err(db)?;
+                self.schedule_draft_mirror(user_id, draft_id.as_str()).await;
                 self.store.announce().await;
                 Ok(())
             }
@@ -1116,6 +1117,7 @@ impl OpsEngine {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.store.announce().await;
+        self.schedule_draft_mirror(user_id, draft.id.as_str()).await;
         Ok(())
     }
 }

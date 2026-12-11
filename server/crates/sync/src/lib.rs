@@ -3,6 +3,7 @@
 pub mod adapter;
 pub mod categorize;
 pub mod conformance;
+pub mod draft_mirror;
 pub mod engine;
 pub mod fake;
 pub mod gatekeeper;
