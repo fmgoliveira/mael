@@ -31,7 +31,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.mael"
+        // `-PmaelAppIdSuffix=.test` installs a debug build next to the signed app (separate data, no push).
+        applicationId = "app.mael" + ((findProperty("maelAppIdSuffix") as String?).orEmpty())
         minSdk = 26
         targetSdk = 37
         versionCode = maelVersionCode
