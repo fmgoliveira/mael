@@ -30,6 +30,7 @@ internal fun ConversationList(
     onDock: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     head: @Composable () -> Unit,
+    tail: @Composable () -> Unit = {},
     card: @Composable (Int, Message) -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -53,6 +54,7 @@ internal fun ConversationList(
     ) {
         item(key = "head") { head() }
         itemsIndexed(messages, key = { _, m -> m.id }) { i, m -> card(i, m) }
+        item(key = "tail") { tail() }
     }
     }
 }

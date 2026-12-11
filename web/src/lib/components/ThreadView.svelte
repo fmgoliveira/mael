@@ -102,6 +102,10 @@
   const account = $derived(thread ? mail.account(thread.account_id) : undefined);
   const inDone = $derived(thread ? mail.mb.hasRole(thread, 'archive') : false);
   const last = $derived(messages.at(-1));
+  /** Replies being written in Mael: saved drafts that answer a message of this conversation. */
+  const threadDrafts = $derived(
+    mail.drafts.filter((d) => d.in_reply_to && messages.some((m) => m.id === d.in_reply_to)),
+  );
 
   /** The last message is mine, so a reminder ("nobody answered") makes sense. */
   const lastIsMine = $derived(
@@ -263,6 +267,37 @@
               ontoggle={() => (toggled = { ...toggled, [m.id]: !isOpen(m, i) })}
               onreply={(k) => reply(k, m)}
             />
+          {/each}
+          {#each threadDrafts as d (d.id)}
+            <div class="draft-card">
+              <LabelChip text="Draft" />
+              <button
+                type="button"
+                class="draft-open"
+                onclick={() => ui.compose({ kind: 'draft', draftId: d.id })}
+              >
+                <span class="to">to {d.to[0]?.name ?? d.to[0]?.email ?? 'no recipient'}</span>
+                <span class="sub">{d.body_text.trim().replace(/\s+/g, ' ').slice(0, 140)}</span>
+              </button>
+              <button
+                type="button"
+                class="act ico"
+                aria-label="Edit draft"
+                title="Edit draft"
+                onclick={() => ui.compose({ kind: 'draft', draftId: d.id })}
+              >
+                <Icon name="pencil" size={16} />
+              </button>
+              <button
+                type="button"
+                class="act ico danger"
+                aria-label="Discard draft"
+                title="Discard draft"
+                onclick={() => void mail.deleteDraft(d.id)}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            </div>
           {/each}
         </div>
       </div>
@@ -439,6 +474,38 @@
     /* A wide message must not stretch the column past the screen. */
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
+  }
+  .draft-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg-raised);
+  }
+  .draft-open {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    text-align: left;
+    background: none;
+    border: 0;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .draft-open .to {
+    font-weight: 600;
+  }
+  .draft-open .sub {
+    color: var(--ink-subtle);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .draft-card .danger {
+    color: var(--danger);
   }
   .skeleton {
     display: grid;

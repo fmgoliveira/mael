@@ -76,6 +76,7 @@ class AppContainer(private val app: Application) {
             scope = scope,
             accessToken = { auth.accessToken() },
             onRevoked = { auth.logout() },
+            onPage = { mail.refreshDrafts() },
         )
     }
 
