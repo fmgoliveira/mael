@@ -210,7 +210,7 @@ private fun wrap(
         """
         :root { color-scheme: ${if (native && t.dark) "dark" else "light"}; }
         html, body { margin: 0; padding: 0; background: ${if (bare) "transparent" else t.bg}; }
-        body { font: 15px/1.55 Inter, Roboto, system-ui, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: ${if (bare) "0" else "12px"}; }
+        body { font: 13px/1.5 Arial, Helvetica, sans-serif; color: ${t.ink}; overflow-wrap: anywhere; word-break: break-word; padding: ${if (bare) "0" else "12px"}; }
         body > * { max-width: 100%; }
         img { max-width: 100%; height: auto; }
         table { max-width: 100%; }
