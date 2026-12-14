@@ -285,7 +285,7 @@ pub async fn mirror_copies(conn: &mut SqliteConnection) -> Result<Vec<(String, S
     .await?)
 }
 
-/// One-off repairs that start-up still has to run (see migration `0016_repair_task`).
+/// One-off repairs that start-up still has to run (see migration `0017_repair_task`).
 pub async fn pending_repairs(conn: &mut SqliteConnection) -> Result<Vec<String>> {
     Ok(
         sqlx::query_scalar("SELECT name FROM repair_task ORDER BY name")

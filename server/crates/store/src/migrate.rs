@@ -55,8 +55,12 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0015_draft_mirror.sql"),
     ),
     (
-        "0016_repair_task",
-        include_str!("../migrations/0016_repair_task.sql"),
+        "0016_thread_keys",
+        include_str!("../migrations/0016_thread_keys.sql"),
+    ),
+    (
+        "0017_repair_task",
+        include_str!("../migrations/0017_repair_task.sql"),
     ),
 ];
 

@@ -342,3 +342,39 @@ pub fn role_overrides(config: &serde_json::Value) -> HashMap<String, mael_proto:
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default()
 }
+
+/// Brings an account's stored conversations up to the current threading rules, once: records
+/// the provider's conversation ids (Gmail, Graph) for messages stored before Mael kept them,
+/// then re-threads the account, splitting conversations that older rules merged by mistake.
+/// Cheap when already done. Returns how many messages moved.
+pub async fn ensure_threading(
+    adapter: &mut dyn ProviderAdapter,
+    store: &Store,
+    account: &AccountRecord,
+) -> Result<usize, SyncError> {
+    use crate::threading::{rethread_account, THREADING_VERSION};
+    use mael_store::accounts::{set_threading_version, threading_version};
+    {
+        let mut conn = store.pool().acquire().await?;
+        if threading_version(&mut conn, &account.id).await? >= THREADING_VERSION {
+            return Ok(0);
+        }
+    }
+    // Listing happens before the write transaction: it can take a while on a big mailbox.
+    let keys = adapter.thread_keys().await?;
+    let mut tx = store.begin().await?;
+    if let Some(keys) = &keys {
+        mael_store::messages::set_thread_keys_by_remote(&mut tx, &account.id, keys).await?;
+    }
+    let report = rethread_account(&mut tx, &account.user_id, &account.id).await?;
+    set_threading_version(&mut tx, &account.id, THREADING_VERSION).await?;
+    tx.commit().await?;
+    store.announce().await;
+    tracing::info!(
+        account = %account.id,
+        moved = report.moved,
+        created = report.created,
+        "conversations re-threaded"
+    );
+    Ok(report.moved)
+}

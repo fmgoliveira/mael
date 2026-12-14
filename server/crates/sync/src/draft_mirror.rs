@@ -101,7 +101,7 @@ impl OpsEngine {
     }
 
     /// Drops draft copies that were stored as messages, and runs the one-off clean-up of
-    /// Drafts folders (`resync_drafts`, see migration `0016_repair_task`): every Drafts folder
+    /// Drafts folders (`resync_drafts`, see migration `0017_repair_task`): every Drafts folder
     /// is synced again from scratch, so copies of drafts sent or replaced earlier, which Gmail
     /// had given a Message-ID of its own, leave their conversations. Call at start-up.
     pub async fn repair_draft_copies(&self) -> Result<usize, Failure> {

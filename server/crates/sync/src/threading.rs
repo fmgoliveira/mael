@@ -1,17 +1,22 @@
-//! Conversation threading for providers without native threads (IMAP), following the JWZ
-//! approach: link messages through `Message-ID` / `References` / `In-Reply-To`, then fall back
-//! to the normalized subject.
+//! Conversation threading.
 //!
 //! Membership rules (order independent, so inserting messages one at a time gives the same
 //! threads as threading all of them at once):
+//!
+//! 0. A message carrying the provider's conversation id (Gmail `threadId`, Graph
+//!    `conversationId`) is in that conversation and nothing else decides it.
+//!
+//! The other messages (IMAP) follow the JWZ approach:
 //!
 //! 1. A message is in the same thread as every message whose `Message-ID` it cites in
 //!    `References` / `In-Reply-To`, and as every message citing its own `Message-ID`.
 //!    Messages citing the same absent ancestor are linked through it. Copies of one message
 //!    (same `Message-ID` in Inbox and Sent) share a thread.
-//! 2. Messages with the same normalized subject (reply/forward prefixes removed, any language)
-//!    are merged when at least one message of that subject is itself a reply or forward. Two
-//!    unrelated originals with an identical subject stay separate until a reply ties them.
+//! 2. Subject fallback, only for replies whose client dropped the headers: a message with a
+//!    reply/forward prefix that cites nothing joins the messages with the same normalized
+//!    subject dated up to [`SUBJECT_WINDOW_MS`] before it. A message that cites anything is
+//!    never linked by subject: bounces ("Delivery Status Notification") and yearly mail with
+//!    the same subject used to chain whole unrelated conversations together that way.
 //!
 //! Threads span all mailboxes of an account and never span accounts.
 
@@ -19,8 +24,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use mael_proto::{Address, Category};
 use mael_store::messages::{
-    find_links_by_header_id, find_links_by_subject, find_links_referencing, list_thread_messages,
-    reassign_thread, thread_first_date, LinkRow,
+    find_links_by_header_id, find_links_by_subject, find_links_by_thread_key,
+    find_links_referencing, list_thread_messages, reassign_thread, thread_first_date, LinkRow,
+    ThreadingRow,
 };
 use mael_store::sqlx::SqliteConnection;
 use mael_store::threads::{delete_thread, get_thread, upsert_thread, ThreadRecord};
@@ -43,6 +49,16 @@ pub struct ThreadMsg {
     pub reply_like: bool,
     /// Header date, unix ms.
     pub date: i64,
+    /// The provider's conversation id, when it has one (rule 0).
+    pub thread_key: Option<String>,
+}
+
+/// How far back a header-less reply looks for its conversation by subject (30 days).
+pub const SUBJECT_WINDOW_MS: i64 = 30 * 86_400_000;
+
+/// Rule 2 between a header-less reply (`date`) and an earlier message of the same subject.
+fn subject_link(reply_like: bool, cites: bool, date: i64, other_date: i64) -> bool {
+    reply_like && !cites && other_date <= date && date - other_date <= SUBJECT_WINDOW_MS
 }
 
 impl ThreadMsg {
@@ -64,7 +80,19 @@ impl ThreadMsg {
             subject_norm,
             reply_like,
             date,
+            thread_key: None,
         }
+    }
+
+    /// The same message with the provider's conversation id.
+    pub fn with_thread_key(mut self, key: impl Into<String>) -> Self {
+        self.thread_key = Some(key.into()).filter(|k: &String| !k.is_empty());
+        self
+    }
+
+    /// Whether the message cites any other message.
+    fn cites(&self) -> bool {
+        !self.cited().is_empty()
     }
 
     /// Header ids this message is related to (citations).
@@ -181,6 +209,11 @@ pub fn thread_batch(msgs: &[ThreadMsg]) -> Vec<Vec<String>> {
 
     let mut msg_nodes = Vec::with_capacity(msgs.len());
     for m in msgs {
+        if let Some(key) = m.thread_key.as_deref().filter(|k| !k.is_empty()) {
+            // Rule 0: the provider's conversation, in a key space of its own.
+            msg_nodes.push(node(&mut dsu, &format!("\u{0}key:{key}")));
+            continue;
+        }
         let own = match &m.message_id {
             Some(id) if !id.is_empty() => node(&mut dsu, id),
             _ => node(&mut dsu, &format!("\u{0}internal:{}", m.id)),
@@ -191,18 +224,27 @@ pub fn thread_batch(msgs: &[ThreadMsg]) -> Vec<Vec<String>> {
         }
         msg_nodes.push(own);
     }
-    // Subject fallback.
+    // Subject fallback (rule 2), among messages without a provider conversation.
     let mut by_subject: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, m) in msgs.iter().enumerate() {
-        if !m.subject_norm.is_empty() {
+        if !m.subject_norm.is_empty() && m.thread_key.is_none() {
             by_subject.entry(&m.subject_norm).or_default().push(i);
         }
     }
-    for members in by_subject.values() {
-        if members.iter().any(|&i| msgs[i].reply_like) {
-            let first = msg_nodes[members[0]];
-            for &i in &members[1..] {
-                dsu.union(first, msg_nodes[i]);
+    for members in by_subject.values_mut() {
+        members.sort_by_key(|&i| msgs[i].date);
+        for &r in members.iter() {
+            let reply = &msgs[r];
+            if !reply.reply_like || reply.cites() {
+                continue;
+            }
+            // Earlier (or same-time) messages within the window; members are sorted by date.
+            let from = members.partition_point(|&i| msgs[i].date < reply.date - SUBJECT_WINDOW_MS);
+            let to = members.partition_point(|&i| msgs[i].date <= reply.date);
+            for &x in &members[from..to] {
+                if x != r {
+                    dsu.union(msg_nodes[r], msg_nodes[x]);
+                }
             }
         }
     }
@@ -254,6 +296,15 @@ pub async fn assign_thread(
     m: &ThreadMsg,
 ) -> Result<Assignment> {
     let mut linked: Vec<LinkRow> = Vec::new();
+    if let Some(key) = m.thread_key.as_deref().filter(|k| !k.is_empty()) {
+        // Rule 0: the provider's conversation decides alone.
+        push_rows(
+            &mut linked,
+            find_links_by_thread_key(conn, account_id, key).await?,
+        );
+        linked.retain(|r| r.id != m.id);
+        return place(conn, user_id, linked).await;
+    }
     for cited in m.cited() {
         push_rows(
             &mut linked,
@@ -275,13 +326,29 @@ pub async fn assign_thread(
         );
     }
     if !m.subject_norm.is_empty() {
-        let same = find_links_by_subject(conn, account_id, &m.subject_norm).await?;
-        if m.reply_like || same.iter().any(|r| r.reply_like) {
-            push_rows(&mut linked, same);
-        }
+        let cites = m.cites();
+        let same: Vec<LinkRow> = find_links_by_subject(conn, account_id, &m.subject_norm)
+            .await?
+            .into_iter()
+            .filter(|r| {
+                subject_link(m.reply_like, cites, m.date, r.date)
+                    || subject_link(r.reply_like, r.cites, r.date, m.date)
+            })
+            .collect();
+        push_rows(&mut linked, same);
     }
-    linked.retain(|r| r.id != m.id);
+    // Messages in a provider conversation are placed by rule 0 only.
+    linked.retain(|r| r.id != m.id && !r.keyed);
+    place(conn, user_id, linked).await
+}
 
+/// Puts a message into the conversation of `linked`, merging them when there are several, or
+/// into a new conversation when `linked` is empty.
+async fn place(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    linked: Vec<LinkRow>,
+) -> Result<Assignment> {
     let mut thread_ids: Vec<String> = linked.iter().map(|r| r.thread_id.clone()).collect();
     thread_ids.sort();
     thread_ids.dedup();
@@ -382,14 +449,95 @@ pub async fn recompute_thread(
 }
 
 /// Converts a stored message into its threading view.
-pub fn thread_msg_of(m: &mael_store::messages::MessageRecord) -> ThreadMsg {
+pub fn thread_msg_of(m: &ThreadingRow) -> ThreadMsg {
     ThreadMsg {
         id: m.id.clone(),
-        message_id: m.headers.message_id.clone(),
-        references: m.headers.references.clone(),
-        in_reply_to: m.headers.in_reply_to.clone(),
+        message_id: m.message_id.clone(),
+        references: m.references.clone(),
+        in_reply_to: m.in_reply_to.clone(),
         subject_norm: m.subject_norm.clone(),
         reply_like: m.reply_like,
-        date: m.headers.date.0,
+        date: m.date,
+        thread_key: m.thread_key.clone().filter(|k| !k.is_empty()),
     }
+}
+
+// --- re-threading ---------------------------------------------------------------------------
+
+/// Version of the threading rules. Accounts whose stored conversations were built with an older
+/// version are re-threaded once with [`rethread_account`].
+pub const THREADING_VERSION: i64 = 1;
+
+/// What [`rethread_account`] changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RethreadReport {
+    /// Messages moved to another conversation.
+    pub moved: usize,
+    /// Conversations created by splitting wrongly merged ones.
+    pub created: usize,
+}
+
+/// Rebuilds every conversation of an account from its stored messages with the current rules,
+/// moving only the messages whose conversation changes. A conversation that splits keeps its id
+/// (and pin, snooze, reminder) for the part holding most of its messages; the other parts
+/// become new conversations in the same category. Call inside one transaction.
+pub async fn rethread_account(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    account_id: &str,
+) -> Result<RethreadReport> {
+    let rows = mael_store::messages::list_threading_rows(conn, account_id).await?;
+    let current: HashMap<&str, &str> = rows
+        .iter()
+        .map(|r| (r.id.as_str(), r.thread_id.as_str()))
+        .collect();
+    let msgs: Vec<ThreadMsg> = rows.iter().map(thread_msg_of).collect();
+    let mut groups = thread_batch(&msgs);
+    // Biggest groups choose first, so a split leaves the old id with its largest part.
+    groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
+
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut report = RethreadReport::default();
+    let mut affected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for group in &groups {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for id in group {
+            if let Some(t) = current.get(id.as_str()) {
+                *counts.entry(t).or_default() += 1;
+            }
+        }
+        let mut candidates: Vec<(&str, usize)> = counts.into_iter().collect();
+        // Most messages first, then the smallest id, for a deterministic choice.
+        candidates.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let target = match candidates.iter().find(|(t, _)| !used.contains(*t)) {
+            Some((t, _)) => (*t).to_owned(),
+            None => {
+                // Split off: a new conversation that keeps the category of where it came from.
+                let id = new_id();
+                if let Some((from, _)) = candidates.first() {
+                    if let Some(mut seed) = get_thread(conn, from).await? {
+                        seed.id = id.clone();
+                        seed.pinned = false;
+                        upsert_thread(conn, &seed).await?;
+                    }
+                }
+                report.created += 1;
+                id
+            }
+        };
+        used.insert(target.clone());
+        for id in group {
+            let from = current.get(id.as_str()).copied().unwrap_or_default();
+            if from != target {
+                mael_store::messages::set_message_thread(conn, user_id, id, &target).await?;
+                affected.insert(from.to_owned());
+                affected.insert(target.clone());
+                report.moved += 1;
+            }
+        }
+    }
+    for t in &affected {
+        recompute_thread(conn, user_id, t).await?;
+    }
+    Ok(report)
 }

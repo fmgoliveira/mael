@@ -115,6 +115,9 @@ pub struct RemoteMessage {
     pub size: u64,
     /// Header block or full message.
     pub raw: RawContent,
+    /// The provider's own conversation id (Gmail `threadId`, Graph `conversationId`). When set
+    /// it decides the conversation alone; `None` (IMAP) means thread by headers.
+    pub thread_key: Option<String>,
 }
 
 /// A batch of changes in one mailbox.
@@ -430,6 +433,14 @@ pub trait ProviderAdapter: Send {
     /// The picture the provider has for an address (address book, then the organisation's
     /// directory). `None` when it has none or this provider has no pictures.
     async fn photo(&mut self, _email: &str) -> ProviderResult<Option<RemotePhoto>> {
+        Ok(None)
+    }
+
+    /// The provider's conversation id of every message in the account, as
+    /// `(remote id, conversation id)`. `None` when the provider has no conversations of its own
+    /// (IMAP): Mael then threads by headers. Used once to repair conversations stored before
+    /// Mael used the provider's ids.
+    async fn thread_keys(&mut self) -> ProviderResult<Option<Vec<(String, String)>>> {
         Ok(None)
     }
 

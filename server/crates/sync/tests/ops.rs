@@ -1922,11 +1922,14 @@ async fn a_reminder_can_be_set_and_removed_on_a_sent_thread() {
 async fn a_reply_ends_a_snooze_early_unless_the_setting_says_otherwise() {
     for keep in [false, true] {
         let e = env().await;
-        e.server.add_message(
-            "INBOX",
-            &mail("Ana <ana@friend.example>", "plans", ""),
-            true,
-        );
+        // A well-formed Message-ID, so the reply below can cite it.
+        let original = String::from_utf8(mail("Ana <ana@friend.example>", "plans", ""))
+            .unwrap()
+            .replace(
+                "Message-ID: <plans-Ana <ana@friend.example>>",
+                "Message-ID: <plans@friend.example>",
+            );
+        e.server.add_message("INBOX", original.as_bytes(), true);
         e.sync().await;
         let t = e.thread_named("plans").await;
         assert!(applied(
@@ -1947,7 +1950,7 @@ async fn a_reply_ends_a_snooze_early_unless_the_setting_says_otherwise() {
             &reply_mail(
                 "Ana <ana@friend.example>",
                 "plans",
-                "plans-Ana <ana@friend.example>",
+                "plans@friend.example",
                 REPLY_DATE,
             ),
             false,
