@@ -4,7 +4,7 @@ use mael_proto::{
     AccountId, Address, MailboxId, Message, MessageFlags, MessageHeaders, MessageId, ThreadId,
     Timestamp,
 };
-use sqlx::{Row, SqliteConnection};
+use sqlx::{AssertSqlSafe, Row, SqliteConnection};
 
 use crate::codec::{from_json, to_json};
 use crate::{touch, Result, Upsert};
@@ -438,7 +438,16 @@ pub struct LinkRow {
     pub date: i64,
     /// Whether its subject had a reply/forward prefix.
     pub reply_like: bool,
+    /// It cites other messages (`In-Reply-To` or `References`).
+    pub cites: bool,
+    /// It carries the provider's conversation id, which alone decides its conversation.
+    pub keyed: bool,
 }
+
+/// Columns [`link_rows`] reads.
+const LINK_COLS: &str = "id, thread_id, date, reply_like, \
+     (in_reply_to IS NOT NULL AND in_reply_to <> '') OR refs <> '[]' AS cites, \
+     thread_key IS NOT NULL AS keyed";
 
 fn link_rows(rows: &[sqlx::sqlite::SqliteRow]) -> Vec<LinkRow> {
     rows.iter()
@@ -447,6 +456,8 @@ fn link_rows(rows: &[sqlx::sqlite::SqliteRow]) -> Vec<LinkRow> {
             thread_id: r.get("thread_id"),
             date: r.get("date"),
             reply_like: r.get("reply_like"),
+            cites: r.get("cites"),
+            keyed: r.get("keyed"),
         })
         .collect()
 }
@@ -457,9 +468,9 @@ pub async fn find_links_by_header_id(
     account_id: &str,
     header_id: &str,
 ) -> Result<Vec<LinkRow>> {
-    let rows = sqlx::query(
-        "SELECT id, thread_id, date, reply_like FROM message WHERE account_id = ?1 AND msgid_header = ?2 AND deleted = 0",
-    )
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {LINK_COLS} FROM message WHERE account_id = ?1 AND msgid_header = ?2 AND deleted = 0"
+    )))
     .bind(account_id)
     .bind(header_id)
     .fetch_all(conn)
@@ -473,10 +484,10 @@ pub async fn find_links_referencing(
     account_id: &str,
     header_id: &str,
 ) -> Result<Vec<LinkRow>> {
-    let rows = sqlx::query(
-        "SELECT id, thread_id, date, reply_like FROM message
-         WHERE account_id = ?1 AND deleted = 0 AND (in_reply_to = ?2 OR instr(refs, '\"' || ?2 || '\"') > 0)",
-    )
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {LINK_COLS} FROM message
+         WHERE account_id = ?1 AND deleted = 0 AND (in_reply_to = ?2 OR instr(refs, '\"' || ?2 || '\"') > 0)"
+    )))
     .bind(account_id)
     .bind(header_id)
     .fetch_all(conn)
@@ -490,14 +501,141 @@ pub async fn find_links_by_subject(
     account_id: &str,
     subject_norm: &str,
 ) -> Result<Vec<LinkRow>> {
-    let rows = sqlx::query(
-        "SELECT id, thread_id, date, reply_like FROM message WHERE account_id = ?1 AND subject_norm = ?2 AND deleted = 0",
-    )
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {LINK_COLS} FROM message WHERE account_id = ?1 AND subject_norm = ?2 AND deleted = 0"
+    )))
     .bind(account_id)
     .bind(subject_norm)
     .fetch_all(conn)
     .await?;
     Ok(link_rows(&rows))
+}
+
+/// Live messages of an account in the provider conversation `thread_key`.
+pub async fn find_links_by_thread_key(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    thread_key: &str,
+) -> Result<Vec<LinkRow>> {
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {LINK_COLS} FROM message WHERE account_id = ?1 AND thread_key = ?2 AND deleted = 0"
+    )))
+    .bind(account_id)
+    .bind(thread_key)
+    .fetch_all(conn)
+    .await?;
+    Ok(link_rows(&rows))
+}
+
+/// Records the provider's conversation id of a message. Returns whether it changed.
+pub async fn set_thread_key(
+    conn: &mut SqliteConnection,
+    message_id: &str,
+    thread_key: Option<&str>,
+) -> Result<bool> {
+    let res =
+        sqlx::query("UPDATE message SET thread_key = ?2 WHERE id = ?1 AND thread_key IS NOT ?2")
+            .bind(message_id)
+            .bind(thread_key)
+            .execute(conn)
+            .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Records provider conversation ids by provider message id (`(remote id, conversation id)`,
+/// any mailbox of the account). Returns how many messages changed.
+pub async fn set_thread_keys_by_remote(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    keys: &[(String, String)],
+) -> Result<u64> {
+    let mut n = 0;
+    for (remote_id, key) in keys {
+        n += sqlx::query(
+            "UPDATE message SET thread_key = ?3
+             WHERE thread_key IS NOT ?3 AND id IN (
+                 SELECT mm.message_id FROM message_mailbox mm JOIN mailbox b ON b.id = mm.mailbox_id
+                 WHERE b.account_id = ?1 AND mm.remote_id = ?2)",
+        )
+        .bind(account_id)
+        .bind(remote_id)
+        .bind(key)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    }
+    Ok(n)
+}
+
+/// What re-threading needs of a stored message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadingRow {
+    /// Message id.
+    pub id: String,
+    /// Thread it currently belongs to.
+    pub thread_id: String,
+    /// `Message-ID` header.
+    pub message_id: Option<String>,
+    /// `In-Reply-To` header.
+    pub in_reply_to: Option<String>,
+    /// `References` header ids.
+    pub references: Vec<String>,
+    /// Normalized subject.
+    pub subject_norm: String,
+    /// The subject had a reply/forward prefix.
+    pub reply_like: bool,
+    /// Header date (unix ms).
+    pub date: i64,
+    /// Provider conversation id.
+    pub thread_key: Option<String>,
+}
+
+/// Every live message of an account, for re-threading.
+pub async fn list_threading_rows(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+) -> Result<Vec<ThreadingRow>> {
+    let rows = sqlx::query(
+        "SELECT id, thread_id, msgid_header, in_reply_to, refs, subject_norm, reply_like, date, thread_key
+         FROM message WHERE account_id = ?1 AND deleted = 0",
+    )
+    .bind(account_id)
+    .fetch_all(conn)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(ThreadingRow {
+                id: r.get("id"),
+                thread_id: r.get("thread_id"),
+                message_id: r.get("msgid_header"),
+                in_reply_to: r.get("in_reply_to"),
+                references: from_json(r.get::<&str, _>("refs"))?,
+                subject_norm: r.get("subject_norm"),
+                reply_like: r.get("reply_like"),
+                date: r.get("date"),
+                thread_key: r.get("thread_key"),
+            })
+        })
+        .collect()
+}
+
+/// Moves one message to another thread (no-op when it is already there).
+pub async fn set_message_thread(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    thread_id: &str,
+) -> Result<bool> {
+    let res = sqlx::query("UPDATE message SET thread_id = ?2 WHERE id = ?1 AND thread_id <> ?2")
+        .bind(message_id)
+        .bind(thread_id)
+        .execute(&mut *conn)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Ok(false);
+    }
+    touch(conn, "message", "message", user_id, message_id, false).await?;
+    Ok(true)
 }
 
 /// Date of the oldest live message in a thread.

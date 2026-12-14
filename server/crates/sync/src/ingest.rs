@@ -13,7 +13,8 @@ use mael_store::drafts::{claim_mirror, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
-    remove_placement, set_body_refs, upsert_message, BodyRefs, MessageRecord, Placement,
+    remove_placement, set_body_refs, set_thread_key, upsert_message, BodyRefs, MessageRecord,
+    Placement,
 };
 use mael_store::senders::{
     category_override, has_written_to, is_known_sender, sender_policy, SenderPolicy,
@@ -299,6 +300,7 @@ pub async fn apply_delta_with_arrivals(
                     subject_norm,
                     reply_like,
                     date,
+                    thread_key: p.remote.thread_key.clone().filter(|k| !k.is_empty()),
                 };
                 let thread_id = assign_thread(&mut tx, &ctx.user_id, &ctx.account_id, &tm)
                     .await?
@@ -365,6 +367,9 @@ pub async fn apply_delta_with_arrivals(
             replace_attachments(&mut tx, &ctx.user_id, &p.id, &body.attachments).await?;
         } else if upsert_message(&mut tx, &record).await?.changed() {
             changed += 1;
+        }
+        if let Some(key) = p.remote.thread_key.as_deref().filter(|k| !k.is_empty()) {
+            set_thread_key(&mut tx, &p.id, Some(key)).await?;
         }
         touched.insert(thread_id);
     }

@@ -17,7 +17,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use crate::adapter::{ProviderAdapter, ProviderError, SyncPolicy};
-use crate::engine::{sync_account, BodyPolicy, SyncError};
+use crate::engine::{ensure_threading, sync_account, BodyPolicy, SyncError};
 
 /// Builds adapters for accounts. The provider crates implement it.
 #[async_trait]
@@ -337,6 +337,7 @@ async fn run_session(
             other => SessionEnd::Fatal(other.to_string()),
         })?;
     adapter.connect().await.map_err(SyncError::Provider)?;
+    ensure_threading(adapter.as_mut(), &inner.store, account).await?;
     loop {
         let policy = SyncPolicy::default();
         let bodies = BodyPolicy {

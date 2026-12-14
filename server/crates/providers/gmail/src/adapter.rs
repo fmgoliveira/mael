@@ -128,6 +128,8 @@ struct Payload {
 #[derive(Deserialize)]
 struct GMessage {
     id: String,
+    #[serde(rename = "threadId", default)]
+    thread_id: Option<String>,
     #[serde(rename = "labelIds", default)]
     label_ids: Vec<String>,
     #[serde(rename = "internalDate")]
@@ -342,6 +344,7 @@ fn to_meta(m: GMessage) -> Meta {
             internal_date: m.internal_date.and_then(|d| d.parse().ok()).unwrap_or(0),
             size: m.size,
             raw: RawContent::Headers(block.into_bytes()),
+            thread_key: m.thread_id,
         },
         labels: m.label_ids,
     }
@@ -497,6 +500,31 @@ impl ProviderAdapter for GmailAdapter {
             selectable: true,
         });
         Ok(out)
+    }
+
+    async fn thread_keys(&mut self) -> ProviderResult<Option<Vec<(String, String)>>> {
+        // The id list carries each message's thread: 500 messages a call, no metadata fetch.
+        let mut out = Vec::new();
+        let mut page_token: Option<String> = None;
+        loop {
+            let mut q: Vec<(&str, String)> = vec![
+                ("maxResults", "500".into()),
+                ("includeSpamTrash", "true".into()),
+            ];
+            if let Some(t) = &page_token {
+                q.push(("pageToken", t.clone()));
+            }
+            let page: IdList = self.client.get("/messages", &q, Cost::Normal).await?;
+            out.extend(
+                page.messages
+                    .into_iter()
+                    .filter_map(|m| Some((m.id, m.thread_id.filter(|t| !t.is_empty())?))),
+            );
+            page_token = page.next;
+            if page_token.is_none() {
+                return Ok(Some(out));
+            }
+        }
     }
 
     async fn initial_sync(
@@ -1074,6 +1102,7 @@ mod tests {
     fn metadata_becomes_a_header_block_with_flags_and_bulk_hint() {
         let m = to_meta(GMessage {
             id: "m1".into(),
+            thread_id: Some("t1".into()),
             label_ids: labels(&["INBOX", "UNREAD", "STARRED", "CATEGORY_PROMOTIONS"]),
             internal_date: Some("1733220000000".into()),
             size: 1234,
@@ -1111,6 +1140,7 @@ mod tests {
         assert!(text.ends_with("\r\n\r\n"));
         assert!(!m.remote.flags.seen && m.remote.flags.flagged && !m.remote.flags.draft);
         assert_eq!(m.remote.internal_date, 1_733_220_000_000);
+        assert_eq!(m.remote.thread_key.as_deref(), Some("t1"));
     }
 
     #[test]

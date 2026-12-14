@@ -623,6 +623,7 @@ fn remote_message(f: &Fetch) -> Option<RemoteMessage> {
         internal_date: f.internal_date().map_or(0, |d| d.timestamp_millis()),
         size: u64::from(f.size.unwrap_or(0)),
         raw: RawContent::Headers(f.header().unwrap_or_default().to_vec()),
+        thread_key: None,
     })
 }
 
