@@ -182,7 +182,7 @@ const DAY: i64 = 86_400_000;
 /// conversation that ever bounced.
 #[test]
 fn bounces_with_one_subject_do_not_chain_conversations() {
-    let a = msg("a", Some("A"), &[], None, "Parceria EY", 0);
+    let a = msg("a", Some("A"), &[], None, "Project kickoff", 0);
     let a_dsn = msg(
         "ad",
         Some("AD"),
@@ -191,7 +191,7 @@ fn bounces_with_one_subject_do_not_chain_conversations() {
         "Delivery Status Notification (Failure)",
         DAY,
     );
-    let b = msg("b", Some("B"), &[], None, "Kits de finalistas", 2 * DAY);
+    let b = msg("b", Some("B"), &[], None, "Venue booking", 2 * DAY);
     let b_dsn = msg(
         "bd",
         Some("BD"),
@@ -218,20 +218,13 @@ fn bounces_with_one_subject_do_not_chain_conversations() {
 /// their own year, even with a "Re:" prefix.
 #[test]
 fn recurring_subjects_with_headers_stay_apart() {
-    let y1 = msg(
-        "y1",
-        Some("Y1"),
-        &[],
-        None,
-        "Convocatória Assembleia Geral",
-        0,
-    );
+    let y1 = msg("y1", Some("Y1"), &[], None, "Annual general meeting", 0);
     let r1 = msg(
         "r1",
         Some("R1"),
         &["Y1"],
         Some("Y1"),
-        "Re: Convocatória Assembleia Geral",
+        "Re: Annual general meeting",
         DAY,
     );
     let y2 = msg(
@@ -239,7 +232,7 @@ fn recurring_subjects_with_headers_stay_apart() {
         Some("Y2"),
         &[],
         None,
-        "Convocatória Assembleia Geral",
+        "Annual general meeting",
         365 * DAY,
     );
     let r2 = msg(
@@ -247,7 +240,7 @@ fn recurring_subjects_with_headers_stay_apart() {
         Some("R2"),
         &["Y2"],
         Some("Y2"),
-        "Re: Convocatória Assembleia Geral",
+        "Re: Annual general meeting",
         366 * DAY,
     );
     assert_eq!(
@@ -259,22 +252,15 @@ fn recurring_subjects_with_headers_stay_apart() {
 /// A header-less reply only looks back a few weeks for its conversation.
 #[test]
 fn headerless_replies_only_match_recent_mail_by_subject() {
-    let old = msg("old", Some("O"), &[], None, "Kits de finalistas", 0);
-    let new = msg("new", Some("N"), &[], None, "Kits de finalistas", 300 * DAY);
-    let reply = msg(
-        "re",
-        Some("R"),
-        &[],
-        None,
-        "Re: Kits de finalistas",
-        301 * DAY,
-    );
+    let old = msg("old", Some("O"), &[], None, "Venue booking", 0);
+    let new = msg("new", Some("N"), &[], None, "Venue booking", 300 * DAY);
+    let reply = msg("re", Some("R"), &[], None, "Re: Venue booking", 301 * DAY);
     let late = msg(
         "late",
         Some("L"),
         &[],
         None,
-        "Re: Kits de finalistas",
+        "Re: Venue booking",
         301 * DAY + SUBJECT_WINDOW_MS + 1,
     );
     assert_eq!(
@@ -577,8 +563,15 @@ async fn rethread_splits_wrong_merges_and_keeps_the_largest_part() {
     let mut conn = store.pool().acquire().await.unwrap();
     // Everything stored in one conversation "big", as the old subject fallback left it.
     let msgs = [
-        msg("a", Some("A"), &[], None, "Parceria EY", 0),
-        msg("a2", Some("A2"), &["A"], Some("A"), "Re: Parceria EY", DAY),
+        msg("a", Some("A"), &[], None, "Project kickoff", 0),
+        msg(
+            "a2",
+            Some("A2"),
+            &["A"],
+            Some("A"),
+            "Re: Project kickoff",
+            DAY,
+        ),
         msg(
             "ad",
             Some("AD"),
@@ -587,7 +580,7 @@ async fn rethread_splits_wrong_merges_and_keeps_the_largest_part() {
             "Delivery Status Notification (Failure)",
             DAY,
         ),
-        msg("b", Some("B"), &[], None, "Kits de finalistas", 900 * DAY),
+        msg("b", Some("B"), &[], None, "Venue booking", 900 * DAY),
         msg(
             "bd",
             Some("BD"),
@@ -629,7 +622,7 @@ async fn rethread_splits_wrong_merges_and_keeps_the_largest_part() {
     assert_eq!(big.message_count, 3);
     let split = get_thread(&mut conn, &other).await.unwrap().unwrap();
     assert_eq!(split.message_count, 2);
-    assert_eq!(split.subject, "kits de finalistas");
+    assert_eq!(split.subject, "venue booking");
     assert_eq!(big.category, mael_proto::Category::Newsletters);
     assert_eq!(split.category, big.category);
 
