@@ -18,7 +18,7 @@ use crate::api::{enc, Client};
 
 /// Fields requested for envelope sync.
 const SELECT: &str = "id,subject,from,toRecipients,ccRecipients,receivedDateTime,\
-internetMessageId,isRead,isDraft,flag,internetMessageHeaders";
+internetMessageId,conversationId,isRead,isDraft,flag,internetMessageHeaders";
 
 /// Headers copied from `internetMessageHeaders` into the envelope block.
 const HEADERS: &[&str] = &[
@@ -110,6 +110,8 @@ struct GMessage {
     received: Option<String>,
     #[serde(rename = "internetMessageId")]
     message_id: Option<String>,
+    #[serde(rename = "conversationId")]
+    conversation_id: Option<String>,
     #[serde(rename = "isRead", default)]
     is_read: bool,
     #[serde(rename = "isDraft", default)]
@@ -396,6 +398,7 @@ fn to_remote(m: GMessage) -> RemoteMessage {
         internal_date: received.unwrap_or(0),
         size,
         raw: RawContent::Headers(block.into_bytes()),
+        thread_key: m.conversation_id.filter(|c| !c.is_empty()),
     }
 }
 
@@ -437,6 +440,43 @@ impl ProviderAdapter for GraphAdapter {
         self.folders_under("/mailFolders", None, &mut out, &roles)
             .await?;
         Ok(out)
+    }
+
+    async fn thread_keys(&mut self) -> ProviderResult<Option<Vec<(String, String)>>> {
+        #[derive(Deserialize)]
+        struct Key {
+            id: String,
+            #[serde(rename = "conversationId")]
+            conversation_id: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct KeyPage {
+            #[serde(default)]
+            value: Vec<Key>,
+            #[serde(rename = "@odata.nextLink")]
+            next: Option<String>,
+        }
+        // `/messages` spans every folder of the mailbox.
+        let mut out = Vec::new();
+        let mut url = "/messages".to_owned();
+        let mut query = vec![
+            ("$select", "id,conversationId".to_owned()),
+            ("$top", "1000".to_owned()),
+        ];
+        loop {
+            let page: KeyPage = self.client.get(&url, &query, &[]).await?;
+            query = Vec::new();
+            out.extend(
+                page.value
+                    .into_iter()
+                    .filter_map(|k| Some((k.id, k.conversation_id.filter(|c| !c.is_empty())?))),
+            );
+            match page.next {
+                Some(n) if self.client.owns(&n) => url = n,
+                Some(_) => return Err(ProviderError::Protocol("paging left the mailbox".into())),
+                None => return Ok(Some(out)),
+            }
+        }
     }
 
     async fn initial_sync(

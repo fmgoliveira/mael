@@ -519,3 +519,29 @@ pub async fn set_account_order(
     }
     Ok(())
 }
+
+/// Version of the threading rules an account's conversations were built with (0: never
+/// re-threaded).
+pub async fn threading_version(conn: &mut SqliteConnection, account_id: &str) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT threading_version FROM account WHERE id = ?1")
+            .bind(account_id)
+            .fetch_optional(conn)
+            .await?
+            .unwrap_or(0),
+    )
+}
+
+/// Records the threading rules version of an account.
+pub async fn set_threading_version(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    version: i64,
+) -> Result<()> {
+    sqlx::query("UPDATE account SET threading_version = ?2 WHERE id = ?1")
+        .bind(account_id)
+        .bind(version)
+        .execute(conn)
+        .await?;
+    Ok(())
+}

@@ -1,11 +1,12 @@
 use std::collections::BTreeSet;
 
 use mael_proto::{Address, MessageFlags, MessageHeaders, Timestamp};
-use mael_store::messages::{upsert_message, MessageRecord, Placement};
+use mael_store::messages::{set_thread_key, upsert_message, MessageRecord, Placement};
 use mael_store::threads::get_thread;
 use mael_store::Store;
 use mael_sync::threading::{
-    assign_thread, normalize_subject, recompute_thread, thread_batch, ThreadMsg,
+    assign_thread, normalize_subject, recompute_thread, rethread_account, thread_batch, ThreadMsg,
+    SUBJECT_WINDOW_MS,
 };
 
 fn msg(
@@ -174,6 +175,127 @@ fn mailing_list_tags_do_not_split_threads() {
     );
 }
 
+const DAY: i64 = 86_400_000;
+
+/// The real-world case: every bounce has the same subject and cites the mail that bounced.
+/// One bounce arrived as "Re: Delivery Status Notification". That must not fuse every
+/// conversation that ever bounced.
+#[test]
+fn bounces_with_one_subject_do_not_chain_conversations() {
+    let a = msg("a", Some("A"), &[], None, "Parceria EY", 0);
+    let a_dsn = msg(
+        "ad",
+        Some("AD"),
+        &["A"],
+        Some("A"),
+        "Delivery Status Notification (Failure)",
+        DAY,
+    );
+    let b = msg("b", Some("B"), &[], None, "Kits de finalistas", 2 * DAY);
+    let b_dsn = msg(
+        "bd",
+        Some("BD"),
+        &["B"],
+        Some("B"),
+        "Delivery Status Notification (Failure)",
+        2 * DAY + 1,
+    );
+    let odd = msg(
+        "od",
+        Some("OD"),
+        &["B"],
+        Some("B"),
+        "Re: Delivery Status Notification (Failure)",
+        3 * DAY,
+    );
+    assert_eq!(
+        partition(thread_batch(&[a, a_dsn, b, b_dsn, odd])),
+        expect(&[&["a", "ad"], &["b", "bd", "od"]])
+    );
+}
+
+/// The same subject every year (a yearly meeting notice): replies that cite their mail stay in
+/// their own year, even with a "Re:" prefix.
+#[test]
+fn recurring_subjects_with_headers_stay_apart() {
+    let y1 = msg(
+        "y1",
+        Some("Y1"),
+        &[],
+        None,
+        "Convocatória Assembleia Geral",
+        0,
+    );
+    let r1 = msg(
+        "r1",
+        Some("R1"),
+        &["Y1"],
+        Some("Y1"),
+        "Re: Convocatória Assembleia Geral",
+        DAY,
+    );
+    let y2 = msg(
+        "y2",
+        Some("Y2"),
+        &[],
+        None,
+        "Convocatória Assembleia Geral",
+        365 * DAY,
+    );
+    let r2 = msg(
+        "r2",
+        Some("R2"),
+        &["Y2"],
+        Some("Y2"),
+        "Re: Convocatória Assembleia Geral",
+        366 * DAY,
+    );
+    assert_eq!(
+        partition(thread_batch(&[y1, r1, y2, r2])),
+        expect(&[&["y1", "r1"], &["y2", "r2"]])
+    );
+}
+
+/// A header-less reply only looks back a few weeks for its conversation.
+#[test]
+fn headerless_replies_only_match_recent_mail_by_subject() {
+    let old = msg("old", Some("O"), &[], None, "Kits de finalistas", 0);
+    let new = msg("new", Some("N"), &[], None, "Kits de finalistas", 300 * DAY);
+    let reply = msg(
+        "re",
+        Some("R"),
+        &[],
+        None,
+        "Re: Kits de finalistas",
+        301 * DAY,
+    );
+    let late = msg(
+        "late",
+        Some("L"),
+        &[],
+        None,
+        "Re: Kits de finalistas",
+        301 * DAY + SUBJECT_WINDOW_MS + 1,
+    );
+    assert_eq!(
+        partition(thread_batch(&[old, new, reply, late])),
+        expect(&[&["old"], &["new", "re"], &["late"]])
+    );
+}
+
+/// Provider conversation ids decide alone: headers and subjects are ignored for those messages.
+#[test]
+fn provider_conversation_ids_decide_alone() {
+    let a = msg("a", Some("A"), &[], None, "Hello", 1).with_thread_key("T1");
+    let b = msg("b", Some("B"), &["A"], Some("A"), "Re: Hello", 2).with_thread_key("T2");
+    let c = msg("c", Some("C"), &[], None, "Something else", 3).with_thread_key("T1");
+    let d = msg("d", Some("D"), &[], None, "Re: Hello", 4);
+    assert_eq!(
+        partition(thread_batch(&[a, b, c, d])),
+        expect(&[&["a", "c"], &["b"], &["d"]])
+    );
+}
+
 #[test]
 fn groups_are_ordered_and_sorted_by_date() {
     let late = msg("late", Some("L"), &[], None, "B", 9);
@@ -235,6 +357,9 @@ async fn ingest(store: &Store, msgs: &[(ThreadMsg, String)]) -> BTreeSet<Vec<Str
         upsert_message(&mut conn, &record(t, subject, &a.thread_id))
             .await
             .unwrap();
+        if let Some(k) = &t.thread_key {
+            set_thread_key(&mut conn, &t.id, Some(k)).await.unwrap();
+        }
         recompute_thread(&mut conn, "u1", &a.thread_id)
             .await
             .unwrap();
@@ -425,4 +550,123 @@ mod props {
             prop_assert_eq!(got, batch);
         }
     }
+}
+
+#[tokio::test]
+async fn incremental_follows_provider_conversation_ids() {
+    let (_d, store) = open().await;
+    let a = msg("a", Some("A"), &[], None, "Hello", 1).with_thread_key("T1");
+    let b = msg("b", Some("B"), &["A"], Some("A"), "Re: Hello", 2).with_thread_key("T2");
+    let c = msg("c", Some("C"), &[], None, "Other", 3).with_thread_key("T1");
+    let got = ingest(
+        &store,
+        &[
+            (a, "Hello".into()),
+            (b, "Re: Hello".into()),
+            (c, "Other".into()),
+        ],
+    )
+    .await;
+    assert_eq!(got, expect(&[&["a", "c"], &["b"]]));
+}
+
+/// Conversations merged by the old rules are split; the largest part keeps the id and its pin.
+#[tokio::test]
+async fn rethread_splits_wrong_merges_and_keeps_the_largest_part() {
+    let (_d, store) = open().await;
+    let mut conn = store.pool().acquire().await.unwrap();
+    // Everything stored in one conversation "big", as the old subject fallback left it.
+    let msgs = [
+        msg("a", Some("A"), &[], None, "Parceria EY", 0),
+        msg("a2", Some("A2"), &["A"], Some("A"), "Re: Parceria EY", DAY),
+        msg(
+            "ad",
+            Some("AD"),
+            &["A"],
+            Some("A"),
+            "Delivery Status Notification (Failure)",
+            DAY,
+        ),
+        msg("b", Some("B"), &[], None, "Kits de finalistas", 900 * DAY),
+        msg(
+            "bd",
+            Some("BD"),
+            &["B"],
+            Some("B"),
+            "Re: Delivery Status Notification (Failure)",
+            900 * DAY,
+        ),
+    ];
+    for t in &msgs {
+        let subject = t.subject_norm.clone();
+        upsert_message(&mut conn, &record(t, &subject, "big"))
+            .await
+            .unwrap();
+    }
+    recompute_thread(&mut conn, "u1", "big").await.unwrap();
+    mael_store::sqlx::query("UPDATE thread SET category = 'newsletters' WHERE id = 'big'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    let report = rethread_account(&mut conn, "u1", "a1").await.unwrap();
+    assert_eq!(report.moved, 2);
+    assert_eq!(report.created, 1);
+    let rows: Vec<(String, String)> = mael_store::sqlx::query_as(
+        "SELECT id, thread_id FROM message WHERE deleted = 0 ORDER BY id",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    let thread_of = |id: &str| rows.iter().find(|r| r.0 == id).unwrap().1.clone();
+    assert_eq!(thread_of("a"), "big");
+    assert_eq!(thread_of("a2"), "big");
+    assert_eq!(thread_of("ad"), "big");
+    let other = thread_of("b");
+    assert_ne!(other, "big");
+    assert_eq!(thread_of("bd"), other);
+    let big = get_thread(&mut conn, "big").await.unwrap().unwrap();
+    assert_eq!(big.message_count, 3);
+    let split = get_thread(&mut conn, &other).await.unwrap().unwrap();
+    assert_eq!(split.message_count, 2);
+    assert_eq!(split.subject, "kits de finalistas");
+    assert_eq!(big.category, mael_proto::Category::Newsletters);
+    assert_eq!(split.category, big.category);
+
+    // Running it again changes nothing.
+    let again = rethread_account(&mut conn, "u1", "a1").await.unwrap();
+    assert_eq!(again, Default::default());
+}
+
+/// Provider conversation ids learned after the fact (by provider message id) regroup mail.
+#[tokio::test]
+async fn rethread_uses_conversation_ids_recorded_by_remote_id() {
+    let (_d, store) = open().await;
+    let mut conn = store.pool().acquire().await.unwrap();
+    mael_store::sqlx::query(
+        "INSERT INTO mailbox (id, user_id, account_id, name, role, remote_id) VALUES ('inbox', 'u1', 'a1', 'Inbox', 'inbox', 'INBOX')",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    // Same subject, no headers linking them, one a "reply": old rules merged them.
+    let x = msg("x", Some("X"), &[], None, "Hello", 1);
+    let y = msg("y", Some("Y"), &[], None, "Re: Hello", 2);
+    for t in [&x, &y] {
+        let subject = t.subject_norm.clone();
+        upsert_message(&mut conn, &record(t, &subject, "t"))
+            .await
+            .unwrap();
+    }
+    // `record` uses the date as the remote id.
+    let n = mael_store::messages::set_thread_keys_by_remote(
+        &mut conn,
+        "a1",
+        &[("1".into(), "G1".into()), ("2".into(), "G2".into())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(n, 2);
+    let report = rethread_account(&mut conn, "u1", "a1").await.unwrap();
+    assert_eq!(report.moved, 1);
 }
