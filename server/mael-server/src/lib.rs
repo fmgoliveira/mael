@@ -189,6 +189,14 @@ pub async fn serve(
         ),
         Err(e) => tracing::warn!(error = %e, "could not check draft copies"),
     }
+    match state.ops.repair_draft_copies().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            count = n,
+            "copies of drafts stored as messages were dropped"
+        ),
+        Err(e) => tracing::warn!(error = %e, "could not clean up draft copies"),
+    }
     // Catches up on everything that came due while the server was down, then keeps time.
     let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();

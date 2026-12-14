@@ -19,11 +19,15 @@ use async_trait::async_trait;
 use mael_core::scheduler::{JobHandler, JobOutcome};
 use mael_proto::MailboxRole;
 use mael_store::accounts::{get_account, get_identity};
-use mael_store::drafts::{get_draft, get_mirror, set_mirror, unmirrored_drafts};
+use mael_store::drafts::{
+    finish_repair, get_draft, get_mirror, mirror_copies, pending_repairs, set_mirror,
+    unmirrored_drafts, DraftMirror,
+};
 use mael_store::jobs::JobRecord;
-use mael_store::mailboxes::{get_mailbox, list_mailboxes};
+use mael_store::mailboxes::{get_mailbox, list_mailboxes, set_mailbox_cursor};
 
 use crate::adapter::{ProviderError, ProviderOp};
+use crate::ingest::{clear_mailbox, drop_stored_copy};
 use crate::ops::{db, Failure, OpsEngine, Session};
 
 /// Job kind of draft mirroring.
@@ -94,6 +98,55 @@ impl OpsEngine {
             self.schedule_draft_mirror(&user, &id).await;
         }
         Ok(n)
+    }
+
+    /// Drops draft copies that were stored as messages, and runs the one-off clean-up of
+    /// Drafts folders (`resync_drafts`, see migration `0016_repair_task`): every Drafts folder
+    /// is synced again from scratch, so copies of drafts sent or replaced earlier, which Gmail
+    /// had given a Message-ID of its own, leave their conversations. Call at start-up.
+    pub async fn repair_draft_copies(&self) -> Result<usize, Failure> {
+        let copies = {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            mirror_copies(&mut conn).await.map_err(db)?
+        };
+        let mut dropped = 0;
+        for (user, mailbox, remote) in copies {
+            if drop_stored_copy(&self.store, &user, &mailbox, &remote)
+                .await
+                .map_err(db)?
+            {
+                dropped += 1;
+            }
+        }
+        let pending = {
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            pending_repairs(&mut conn).await.map_err(db)?
+        };
+        if pending.iter().any(|r| r == "resync_drafts") {
+            let boxes: Vec<(String, String)> = {
+                let mut conn = self.store.pool().acquire().await.map_err(db)?;
+                mael_store::sqlx::query_as(
+                    "SELECT id, user_id FROM mailbox WHERE role = 'drafts' AND deleted = 0",
+                )
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(db)?
+            };
+            for (mailbox, user) in boxes {
+                clear_mailbox(&self.store, &user, &mailbox)
+                    .await
+                    .map_err(db)?;
+                let mut conn = self.store.pool().acquire().await.map_err(db)?;
+                set_mailbox_cursor(&mut conn, &mailbox, None)
+                    .await
+                    .map_err(db)?;
+            }
+            let mut conn = self.store.pool().acquire().await.map_err(db)?;
+            finish_repair(&mut conn, "resync_drafts")
+                .await
+                .map_err(db)?;
+        }
+        Ok(dropped)
     }
 
     /// Brings the provider's copy of one draft up to date. Called by the scheduler.
@@ -249,7 +302,7 @@ impl OpsEngine {
             }
         };
         // Link the new copy (a sync may have done so already) and forget the old one.
-        {
+        let linked = {
             let mut tx = self.store.begin().await.map_err(trans)?;
             let now = get_mirror(&mut tx, draft_id).await.map_err(trans)?;
             let linked_by_sync = now.as_ref().is_some_and(|m| {
@@ -292,7 +345,20 @@ impl OpsEngine {
                 }
             }
             .map_err(trans)?;
+            let linked = get_mirror(&mut tx, draft_id).await.map_err(trans)?;
             tx.commit().await.map_err(trans)?;
+            linked
+        };
+        // A sync that ran before the link may have stored the copy as a message.
+        if let Some(DraftMirror {
+            mailbox_id: Some(mb),
+            remote_id: Some(rid),
+            ..
+        }) = &linked
+        {
+            drop_stored_copy(&self.store, &mirror.user_id, mb, rid)
+                .await
+                .map_err(trans)?;
         }
         if new_id.is_none() {
             self.request_sync(&account.id);

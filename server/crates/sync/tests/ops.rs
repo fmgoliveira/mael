@@ -2918,3 +2918,157 @@ async fn a_draft_written_in_another_app_still_shows_as_a_message() {
     assert_eq!(message_count(&e).await, 1);
     assert!(live_drafts(&e).await.is_empty());
 }
+
+// ---- Draft copies on providers that rewrite Message-ID (Gmail) ----
+
+async fn draft_rows_in_drafts(e: &Env) -> i64 {
+    mael_store::sqlx::query_scalar(
+        "SELECT COUNT(*) FROM message m JOIN message_mailbox mm ON mm.message_id = m.id
+         JOIN mailbox b ON b.id = mm.mailbox_id WHERE m.deleted = 0 AND b.role = 'drafts'",
+    )
+    .fetch_one(e.store.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn copies_with_a_provider_message_id_never_become_messages() {
+    let e = with_drafts_folder().await;
+    e.server.rewrite_draft_ids(true);
+    e.run(
+        "s1",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    let first = e.server.list("Drafts");
+    assert_eq!(first.len(), 1);
+    let raw = String::from_utf8_lossy(&e.server.raw("Drafts", &first[0].0).unwrap()).into_owned();
+    assert!(!raw.contains("mael-draft-"), "the fake rewrote it: {raw}");
+    e.sync().await;
+    assert_eq!(
+        message_count(&e).await,
+        0,
+        "the copy is the draft, not a message"
+    );
+
+    let mut v2 = compose("d1");
+    v2.subject = "Second version".into();
+    e.run("s2", Op::SaveDraft { draft: v2 }).await;
+    e.pass(13).await;
+    e.sync().await;
+    assert_eq!(message_count(&e).await, 0);
+    assert_eq!(live_drafts(&e).await, vec!["d1"]);
+
+    e.run("send", send_op("d1", None)).await;
+    e.pass(11).await;
+    e.pass(13).await;
+    e.sync().await;
+    assert!(e.server.list("Drafts").is_empty());
+    assert_eq!(
+        draft_rows_in_drafts(&e).await,
+        0,
+        "nothing lingers after sending"
+    );
+}
+
+#[tokio::test]
+async fn a_copy_stored_before_it_was_linked_is_dropped() {
+    let e = with_drafts_folder().await;
+    e.server.rewrite_draft_ids(true);
+    e.run(
+        "s1",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    let rid = e.server.list("Drafts")[0].0.clone();
+    let mailbox: String =
+        mael_store::sqlx::query_scalar("SELECT mirror_mailbox_id FROM draft WHERE id = 'd1'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+
+    // A sync that ran while the copy was being stored, before its id was written down.
+    {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        mael_store::drafts::set_mirror(&mut conn, "d1", "appending", None, None, None)
+            .await
+            .unwrap();
+    }
+    e.sync().await;
+    assert_eq!(draft_rows_in_drafts(&e).await, 1, "stored as a message");
+    {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        mael_store::drafts::set_mirror(&mut conn, "d1", "linked", Some(&mailbox), Some(&rid), None)
+            .await
+            .unwrap();
+    }
+
+    // The next sync that sees it again drops it, and so does the start-up repair.
+    e.server.set_seen("Drafts", &rid, false);
+    e.sync().await;
+    assert_eq!(draft_rows_in_drafts(&e).await, 0);
+    assert_eq!(live_drafts(&e).await, vec!["d1"], "the draft itself stays");
+}
+
+#[tokio::test]
+async fn start_up_repair_drops_stored_copies_and_resyncs_drafts_once() {
+    let e = with_drafts_folder().await;
+    e.server.rewrite_draft_ids(true);
+    e.run(
+        "s1",
+        Op::SaveDraft {
+            draft: compose("d1"),
+        },
+    )
+    .await;
+    e.pass(13).await;
+    let rid = e.server.list("Drafts")[0].0.clone();
+    let mailbox: String =
+        mael_store::sqlx::query_scalar("SELECT mirror_mailbox_id FROM draft WHERE id = 'd1'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        mael_store::drafts::set_mirror(&mut conn, "d1", "appending", None, None, None)
+            .await
+            .unwrap();
+    }
+    e.sync().await;
+    {
+        let mut conn = e.store.pool().acquire().await.unwrap();
+        mael_store::drafts::set_mirror(&mut conn, "d1", "linked", Some(&mailbox), Some(&rid), None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(draft_rows_in_drafts(&e).await, 1);
+
+    assert_eq!(e.ops.repair_draft_copies().await.unwrap(), 1);
+    assert_eq!(draft_rows_in_drafts(&e).await, 0);
+    let cursor: Option<String> =
+        mael_store::sqlx::query_scalar("SELECT cursor FROM mailbox WHERE id = ?1")
+            .bind(&mailbox)
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert!(
+        cursor.is_none(),
+        "the Drafts folder is synced again from scratch"
+    );
+
+    // A draft written elsewhere comes back with that sync; the repair does not run twice.
+    let other = e
+        .server
+        .add_message("Drafts", &mail("me@example.com", "From my phone", ""), true);
+    e.server.set_draft("Drafts", &other, true);
+    e.sync().await;
+    assert_eq!(draft_rows_in_drafts(&e).await, 1);
+    assert_eq!(e.ops.repair_draft_copies().await.unwrap(), 0);
+    assert_eq!(draft_rows_in_drafts(&e).await, 1);
+}

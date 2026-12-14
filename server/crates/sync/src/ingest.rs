@@ -9,7 +9,7 @@ use mael_proto::{MailboxRole, Timestamp};
 use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
-use mael_store::drafts::{claim_mirror, mirror_removed};
+use mael_store::drafts::{claim_mirror, mirror_owner, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
@@ -193,7 +193,21 @@ pub async fn apply_delta_with_arrivals(
         body: Option<StoredBody>,
     }
     let mut prepared = Vec::with_capacity(delta.upserts.len());
+    // Provider copies of Mael drafts that may have been stored as messages before they were
+    // linked: dropped in phase 2.
+    let mut copies: Vec<String> = Vec::new();
     for remote in delta.upserts {
+        // A known copy of a Mael draft, by provider id (Gmail replaces the Message-ID).
+        {
+            let mut conn = ctx.store.pool().acquire().await?;
+            if mirror_owner(&mut conn, &ctx.mailbox_id, &remote.remote_id)
+                .await?
+                .is_some()
+            {
+                copies.push(remote.remote_id);
+                continue;
+            }
+        }
         let parsed = parse(remote.raw.bytes());
         // The provider-side copy of a Mael draft is the draft itself, not a message.
         if let Some(draft_id) = parsed
@@ -368,6 +382,14 @@ pub async fn apply_delta_with_arrivals(
         }
         touched.insert(thread_id);
     }
+    for remote_id in &copies {
+        if let Some(mid) = find_by_remote_id(&mut tx, &ctx.mailbox_id, remote_id).await? {
+            if let Some(m) = get_message(&mut tx, &mid).await? {
+                touched.insert(m.thread_id);
+            }
+            remove_placement(&mut tx, &ctx.user_id, &mid, &ctx.mailbox_id).await?;
+        }
+    }
     let mut removed = 0;
     for remote_id in &delta.removed {
         // A copy of a Mael draft deleted at the provider: the draft goes, too.
@@ -527,6 +549,29 @@ pub async fn clear_mailbox(
     tx.commit().await?;
     store.announce().await;
     Ok(())
+}
+
+/// Drops the message stored for the provider item `(mailbox_id, remote_id)`, if any. Used when
+/// that item turns out to be the copy of a Mael draft: a sync that ran before the copy was
+/// linked stored it as a message. Returns true when something was dropped.
+pub async fn drop_stored_copy(
+    store: &Store,
+    user_id: &str,
+    mailbox_id: &str,
+    remote_id: &str,
+) -> Result<bool, StoreError> {
+    let mut tx = store.begin().await?;
+    let Some(mid) = find_by_remote_id(&mut tx, mailbox_id, remote_id).await? else {
+        return Ok(false);
+    };
+    let thread = get_message(&mut tx, &mid).await?.map(|m| m.thread_id);
+    remove_placement(&mut tx, user_id, &mid, mailbox_id).await?;
+    if let Some(t) = thread {
+        recompute_thread(&mut tx, user_id, &t).await?;
+    }
+    tx.commit().await?;
+    store.announce().await;
+    Ok(true)
 }
 
 /// Recomputes unread and total counters of a mailbox from its messages.
