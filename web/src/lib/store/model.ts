@@ -53,6 +53,24 @@ function inInbox(t: ThreadSummary, mb: MailboxIndex): boolean {
   return !t.screened && (mb.hasRole(t, 'inbox') || t.wake_reason === 'reminder');
 }
 
+/**
+ * Messages a conversation shows. A discarded draft (a draft that is only in Trash) is left out,
+ * as Gmail does, unless the conversation is opened from Trash.
+ */
+export function conversationMessages<
+  M extends { flags: { draft: boolean }; mailbox_ids: string[] },
+>(messages: M[], mb: MailboxIndex, view: ViewId): M[] {
+  if (view === 'trash') return messages;
+  const shown = messages.filter(
+    (m) =>
+      !m.flags.draft ||
+      m.mailbox_ids.length === 0 ||
+      !m.mailbox_ids.every((id) => mb.get(id)?.role === 'trash'),
+  );
+  // A conversation that is nothing but discarded drafts still shows them.
+  return shown.length ? shown : messages;
+}
+
 /** Does `t` belong in `view`? Mirrors `mael_store::threads::list_page`. */
 export function inView(t: ThreadSummary, view: ViewId, mb: MailboxIndex): boolean {
   const sep = view.indexOf(':');

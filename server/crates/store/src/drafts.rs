@@ -192,7 +192,9 @@ pub async fn claim_mirror(
     if same {
         return Ok(true);
     }
-    if matches!(m.state.as_str(), "appending" | "unlinked") && m.remote_id.is_none() {
+    // While a new copy is being stored the old one is still recorded; anything else carrying
+    // this draft's Message-ID then is the new copy.
+    if m.state == "appending" || (m.state == "unlinked" && m.remote_id.is_none()) {
         set_mirror(
             conn,
             draft_id,
@@ -254,4 +256,49 @@ pub async fn unmirrored_drafts(conn: &mut SqliteConnection) -> Result<Vec<(Strin
     )
     .fetch_all(conn)
     .await?)
+}
+
+/// The draft whose provider copy is `(mailbox_id, remote_id)`, deleted drafts included (their
+/// copy may still be waiting to be removed). Matched by provider id, not by `Message-ID`:
+/// Gmail gives a draft a `Message-ID` of its own, so the header cannot be relied on.
+pub async fn mirror_owner(
+    conn: &mut SqliteConnection,
+    mailbox_id: &str,
+    remote_id: &str,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM draft WHERE mirror_mailbox_id = ?1 AND mirror_remote_id = ?2 LIMIT 1",
+    )
+    .bind(mailbox_id)
+    .bind(remote_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Every known provider copy of a draft, as `(user_id, mailbox_id, remote_id)`.
+pub async fn mirror_copies(conn: &mut SqliteConnection) -> Result<Vec<(String, String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT user_id, mirror_mailbox_id, mirror_remote_id FROM draft
+         WHERE mirror_mailbox_id IS NOT NULL AND mirror_remote_id IS NOT NULL",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One-off repairs that start-up still has to run (see migration `0017_repair_task`).
+pub async fn pending_repairs(conn: &mut SqliteConnection) -> Result<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM repair_task ORDER BY name")
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// Marks a one-off repair as done.
+pub async fn finish_repair(conn: &mut SqliteConnection, name: &str) -> Result<()> {
+    sqlx::query("DELETE FROM repair_task WHERE name = ?1")
+        .bind(name)
+        .execute(conn)
+        .await?;
+    Ok(())
 }

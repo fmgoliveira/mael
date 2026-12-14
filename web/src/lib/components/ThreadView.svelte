@@ -5,6 +5,7 @@
   import { router } from '../router.svelte';
   import { settings } from '../settings.svelte';
   import { mail } from '../sync/mail.svelte';
+  import { conversationMessages } from '../store/model';
   import { ui } from '../ui.svelte';
   import { loadBody } from '../mail/bodies';
   import type { UnsubscribeInfo } from '../proto/UnsubscribeInfo';
@@ -31,11 +32,12 @@
   // Load (and reload when the thread gains messages).
   $effect(() => {
     const id = threadId;
+    const from = view;
     void thread?.message_count;
     let cancelled = false;
     void mail.messagesOf(id).then((m) => {
       if (cancelled) return;
-      messages = m;
+      messages = conversationMessages(m, mail.mb, from);
       loaded = true;
     });
     return () => (cancelled = true);

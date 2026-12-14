@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,7 +73,14 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     private var markReadJob: Job? = null
 
     val state: StateFlow<ThreadState> = combine(
-        combine(c.mail.thread(threadId), c.mail.messages(threadId).map { it.sortedBy { m -> m.headers.date } }, refreshed, ::Triple),
+        combine(
+            c.mail.thread(threadId),
+            combine(c.mail.messages(threadId), c.mail.mailboxes) { ms, boxes ->
+                conversationMessages(ms.sortedBy { m -> m.headers.date }, boxes)
+            },
+            refreshed,
+            ::Triple,
+        ),
         combine(c.mail.ownAddresses, c.mail.drafts, ::Pair),
         c.mail.settings,
         combine(toggled, bodies, imagesShown, darkOverride) { tg, bd, img, dk -> Quad(tg, bd, img, dk) },

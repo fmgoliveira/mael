@@ -37,6 +37,8 @@ struct State {
     fail_send: Option<ProviderError>,
     fail_body: Option<ProviderError>,
     connects: u32,
+    /// Like Gmail: a stored draft gets a `Message-ID` of the provider's own.
+    rewrite_draft_ids: bool,
 }
 
 /// The shared "server side". Cloning shares the same data.
@@ -70,6 +72,11 @@ impl FakeServer {
                 validity: 1,
             },
         );
+    }
+
+    /// Makes stored drafts get a `Message-ID` of the server's own, as Gmail does.
+    pub fn rewrite_draft_ids(&self, on: bool) {
+        self.lock().rewrite_draft_ids = on;
     }
 
     /// Adds a message as another client would; returns its id.
@@ -459,16 +466,22 @@ impl ProviderAdapter for FakeAdapter {
                 seen,
                 draft,
             } => {
+                let rewrite = st.rewrite_draft_ids;
                 let mb = st
                     .mailboxes
                     .get_mut(mailbox)
                     .ok_or_else(|| missing(mailbox))?;
                 let uid = mb.next_uid;
                 mb.next_uid += 1;
+                let raw = if *draft && rewrite {
+                    rewrite_message_id(raw, uid)
+                } else {
+                    raw.clone()
+                };
                 mb.messages.insert(
                     uid,
                     FakeMessage {
-                        raw: raw.clone(),
+                        raw,
                         flags: MessageFlags {
                             seen: *seen,
                             draft: *draft,
@@ -552,4 +565,17 @@ pub fn header_block(raw: &[u8]) -> Vec<u8> {
         .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|i| i + 2))
         .unwrap_or(raw.len());
     raw[..end].to_vec()
+}
+
+/// Replaces the `Message-ID` header of a message with one the "server" made up.
+fn rewrite_message_id(raw: &[u8], uid: u32) -> Vec<u8> {
+    let text = String::from_utf8_lossy(raw);
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let mut out: Vec<String> = head
+        .split("\r\n")
+        .filter(|l| !l.to_ascii_lowercase().starts_with("message-id:"))
+        .map(str::to_owned)
+        .collect();
+    out.push(format!("Message-ID: <server-{uid}@fake.test>"));
+    format!("{}\r\n\r\n{body}", out.join("\r\n")).into_bytes()
 }

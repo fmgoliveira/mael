@@ -1,6 +1,14 @@
 import type { Op } from '../proto/Op';
 import { describe, expect, it } from 'vitest';
-import { MailboxIndex, applyOp, applyPending, compareThreads, inView, touchedIds } from './model';
+import {
+  MailboxIndex,
+  applyOp,
+  applyPending,
+  compareThreads,
+  conversationMessages,
+  inView,
+  touchedIds,
+} from './model';
 import { mailboxes, thread } from '../testing/fixtures';
 
 const mb = new MailboxIndex(mailboxes('a1'));
@@ -125,5 +133,34 @@ describe('optimistic ops', () => {
     const ops: Op[] = [{ op: 'pin', thread_ids: ['2'], pinned: true }];
     expect(applyPending(thread('1'), ops, mb).pinned).toBe(false);
     expect([...touchedIds(ops)]).toEqual(['2']);
+  });
+});
+
+describe('conversationMessages', () => {
+  const msg = (id: string, draft: boolean, mailbox_ids: string[]) => ({
+    id,
+    flags: { draft },
+    mailbox_ids,
+  });
+
+  it('leaves out drafts that were discarded to Trash', () => {
+    const list = [
+      msg('m1', false, ['inbox-a1']),
+      msg('d1', true, ['trash-a1']),
+      msg('d2', true, ['drafts-a1']),
+      msg('m2', false, ['sent-a1']),
+    ];
+    expect(conversationMessages(list, mb, 'all_inboxes').map((m) => m.id)).toEqual([
+      'm1',
+      'd2',
+      'm2',
+    ]);
+  });
+
+  it('keeps them when the conversation is opened from Trash, or when nothing else is left', () => {
+    const list = [msg('m1', false, ['trash-a1']), msg('d1', true, ['trash-a1'])];
+    expect(conversationMessages(list, mb, 'trash')).toHaveLength(2);
+    const only = [msg('d1', true, ['trash-a1'])];
+    expect(conversationMessages(only, mb, 'all_inboxes')).toHaveLength(1);
   });
 });
