@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::api::{enc, Client};
 
 /// Fields requested for envelope sync.
-const SELECT: &str = "id,subject,from,toRecipients,ccRecipients,receivedDateTime,\
+const SELECT: &str = "id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,\
 internetMessageId,conversationId,isRead,isDraft,flag,internetMessageHeaders";
 
 /// Headers copied from `internetMessageHeaders` into the envelope block.
@@ -106,6 +106,9 @@ struct GMessage {
     to: Vec<Address>,
     #[serde(rename = "ccRecipients", default)]
     cc: Vec<Address>,
+    /// Only present on the sender's own copy (Sent Items); Graph omits it from the headers there.
+    #[serde(rename = "bccRecipients", default)]
+    bcc: Vec<Address>,
     #[serde(rename = "receivedDateTime")]
     received: Option<String>,
     #[serde(rename = "internetMessageId")]
@@ -380,6 +383,7 @@ fn to_remote(m: GMessage) -> RemoteMessage {
     synth("From", m.from.as_ref().and_then(format_address));
     synth("To", address_list(&m.to));
     synth("Cc", address_list(&m.cc));
+    synth("Bcc", address_list(&m.bcc));
     synth("Subject", m.subject.clone());
     synth("Date", received.map(rfc2822));
     synth("Message-ID", m.message_id.clone());
@@ -893,6 +897,7 @@ mod tests {
             "id": "A", "subject": "Hi", "isRead": false,
             "from": {"emailAddress": {"name": "Ann \"A\"", "address": "ann@x.test"}},
             "toRecipients": [{"emailAddress": {"name": "", "address": "me@x.test"}}],
+            "bccRecipients": [{"emailAddress": {"name": "", "address": "hidden@x.test"}}],
             "receivedDateTime": "2024-12-03T10:00:00Z",
             "internetMessageId": "<m@x.test>",
             "flag": {"flagStatus": "flagged"}
@@ -905,6 +910,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("To: me@x.test\r\n"));
+        assert!(text.contains("Bcc: hidden@x.test\r\n"), "{text}");
         assert!(text.contains("Message-ID: <m@x.test>\r\n"));
         assert!(r.flags.flagged && !r.flags.seen);
     }
