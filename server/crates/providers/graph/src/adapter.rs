@@ -193,6 +193,23 @@ impl GraphAdapter {
         Ok(())
     }
 
+    /// One message with every property sync reads; `None` when it no longer exists.
+    async fn full_message(&self, id: &str) -> ProviderResult<Option<GMessage>> {
+        match self
+            .client
+            .get(
+                &format!("/messages/{}", enc(id)),
+                &[("$select", SELECT.into())],
+                &[],
+            )
+            .await
+        {
+            Ok(m) => Ok(Some(m)),
+            Err(ProviderError::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Follows a delta query to its end. `sink` gets one batch per page.
     async fn walk_delta(
         &self,
@@ -213,6 +230,13 @@ impl GraphAdapter {
             for m in page.value {
                 if m.removed.is_some() {
                     delta.removed.push(m.id);
+                } else if is_hollow(&m) {
+                    // Delta sometimes answers with a bare item: an id and a few changed
+                    // properties, no subject, sender or date. Ask for the whole message.
+                    match self.full_message(&m.id).await? {
+                        Some(full) => delta.upserts.push(to_remote(full)),
+                        None => delta.removed.push(m.id),
+                    }
                 } else {
                     delta.upserts.push(to_remote(m));
                 }
@@ -234,6 +258,11 @@ impl GraphAdapter {
             }
         }
     }
+}
+
+/// A delta item that carries none of the envelope: no headers, subject, sender or date.
+fn is_hollow(m: &GMessage) -> bool {
+    m.headers.is_empty() && m.subject.is_none() && m.from.is_none() && m.received.is_none()
 }
 
 fn canonical(name: &str) -> Option<&'static str> {

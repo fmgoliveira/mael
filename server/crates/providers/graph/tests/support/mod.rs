@@ -53,6 +53,8 @@ pub struct Inner {
     pub base: String,
     pub me: Value,
     pub contacts: Vec<Value>,
+    /// Incremental delta answers with bare items (`id` and `isRead` only), as Graph sometimes does.
+    pub hollow: bool,
 }
 
 #[derive(Clone)]
@@ -149,6 +151,10 @@ impl Fake {
             m.folder.clone()
         };
         bump(&mut s, &folder, id, false);
+    }
+
+    pub fn hollow_deltas(&self, on: bool) {
+        self.lock().hollow = on;
     }
 
     pub fn delete(&self, id: &str) {
@@ -397,6 +403,9 @@ async fn delta(
         let value: Vec<Value> = ids
             .iter()
             .map(|(mid, removed)| match s.messages.get(mid) {
+                Some(m) if !*removed && m.folder == fid && s.hollow => {
+                    json!({"id": mid, "isRead": m.read})
+                }
                 Some(m) if !*removed && m.folder == fid => message_json(mid, m),
                 _ => json!({"id": mid, "@removed": {"reason": "deleted"}}),
             })
