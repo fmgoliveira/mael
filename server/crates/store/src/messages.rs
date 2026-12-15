@@ -712,6 +712,50 @@ pub async fn list_missing_bodies(
         .collect())
 }
 
+/// Condition (on `message m`) for a message stored without any header: no subject, sender,
+/// recipients or Message-ID. Matches the partial index `message_headerless`.
+const HEADERLESS: &str = "m.deleted = 0 AND m.subject = '' AND m.from_addrs = '[]' \
+     AND m.to_addrs = '[]' AND m.msgid_header IS NULL";
+
+/// Messages of an account stored without headers and without a cached body, newest placement
+/// first. Fetching their body restores the headers (see `mael_sync::ingest::store_body`).
+pub async fn list_headerless(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    limit: u32,
+) -> Result<Vec<MissingBody>> {
+    let rows = sqlx::query(AssertSqlSafe(format!(
+        "SELECT m.id, mm.mailbox_id, mm.remote_id FROM message m
+         JOIN message_mailbox mm ON mm.message_id = m.id
+         WHERE m.account_id = ?1 AND {HEADERLESS} AND m.raw_blob IS NULL
+             AND mm.remote_id IS NOT NULL
+         GROUP BY m.id ORDER BY m.id LIMIT ?2"
+    )))
+    .bind(account_id)
+    .bind(i64::from(limit))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| MissingBody {
+            message_id: r.get("id"),
+            mailbox_id: r.get("mailbox_id"),
+            remote_id: r.get("remote_id"),
+        })
+        .collect())
+}
+
+/// Messages stored without headers whose full message is cached: `(message id, raw blob)`.
+pub async fn list_headerless_with_body(
+    conn: &mut SqliteConnection,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT m.id, m.raw_blob FROM message m WHERE {HEADERLESS} AND m.raw_blob IS NOT NULL"
+    )))
+    .fetch_all(conn)
+    .await?)
+}
+
 /// How many messages of an account (dated `since` or later) still lack a cached body.
 pub async fn count_missing_bodies(
     conn: &mut SqliteConnection,
