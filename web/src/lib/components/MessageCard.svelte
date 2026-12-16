@@ -215,6 +215,10 @@
             <dd>
               {message.headers.cc.map((a) => `${displayName(a)} <${a.email}>`).join(', ')}
             </dd>{/if}
+          {#if message.headers.bcc.length}<dt>Bcc</dt>
+            <dd>
+              {message.headers.bcc.map((a) => `${displayName(a)} <${a.email}>`).join(', ')}
+            </dd>{/if}
           <dt>Date</dt>
           <dd>{fullTime(message.headers.date)}</dd>
         </dl>

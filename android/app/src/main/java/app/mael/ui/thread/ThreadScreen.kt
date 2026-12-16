@@ -492,7 +492,7 @@ private fun OpenContent(
     }
 }
 
-/** The full header lines (web `dl`): From, To, Cc, Date. */
+/** The full header lines (web `dl`): From, To, Cc, Bcc, Date. */
 @Composable
 private fun Details(m: Message) {
     val colors = MaelTheme.colors
@@ -501,6 +501,7 @@ private fun Details(m: Message) {
         add("From" to list(m.headers.from))
         add("To" to list(m.headers.to))
         if (m.headers.cc.isNotEmpty()) add("Cc" to list(m.headers.cc))
+        if (m.headers.bcc.isNotEmpty()) add("Bcc" to list(m.headers.bcc))
         add("Date" to fullTime(m.headers.date))
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
