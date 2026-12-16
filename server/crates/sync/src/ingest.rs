@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use mael_core::crypto::sha256_hex;
 use mael_mime::{parse, sanitize_html, ParsedMessage, SanitizeOptions};
-use mael_proto::{MailboxRole, Timestamp};
+use mael_proto::{MailboxRole, MessageHeaders, Timestamp};
 use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
@@ -13,8 +13,8 @@ use mael_store::drafts::{claim_mirror, mirror_owner, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
-    remove_placement, set_body_refs, set_thread_key, upsert_message, BodyRefs, MessageRecord,
-    Placement,
+    list_headerless_with_body, remove_placement, set_body_refs, set_thread_key, upsert_message,
+    BodyRefs, MessageRecord, Placement,
 };
 use mael_store::senders::{
     category_override, has_written_to, is_known_sender, sender_policy, SenderPolicy,
@@ -365,6 +365,15 @@ pub async fn apply_delta_with_arrivals(
             }
             record.placements = placements;
         }
+        if let Some(e) = &existing {
+            // A header block without a single header (an IMAP server's flags-only FETCH, say)
+            // says nothing about the envelope: keep what is stored.
+            if headers_missing(&p.parsed.headers) && !headers_missing(&e.headers) {
+                record.headers = e.headers.clone();
+                record.subject_norm = e.subject_norm.clone();
+                record.reply_like = e.reply_like;
+            }
+        }
         if let (Some(e), None) = (&existing, &p.body) {
             // A header-only refresh (flags changed) must not wipe what a body fetch learned.
             record.snippet = e.snippet.clone();
@@ -515,6 +524,7 @@ pub async fn store_body(
     let Some(mut record) = get_message(&mut tx, message_id).await? else {
         return Ok(());
     };
+    fill_missing_headers(&mut record, &parsed);
     record.snippet = parsed.snippet.clone();
     record.has_attachments = parsed.has_attachments();
     record.size = raw.len() as u64;
@@ -525,6 +535,66 @@ pub async fn store_body(
     tx.commit().await?;
     store.announce().await;
     Ok(())
+}
+
+/// Whether parsed headers carry nothing at all: no subject, sender, recipients or Message-ID.
+/// Matches `message_headerless` in the store.
+pub fn headers_missing(h: &MessageHeaders) -> bool {
+    h.message_id.is_none() && h.subject.is_empty() && h.from.is_empty() && h.to.is_empty()
+}
+
+/// Gives a message stored without headers the ones of its full message. Returns whether it did.
+fn fill_missing_headers(record: &mut MessageRecord, parsed: &ParsedMessage) -> bool {
+    if !headers_missing(&record.headers) || headers_missing(&parsed.headers) {
+        return false;
+    }
+    let date = record.headers.date;
+    record.headers = parsed.headers.clone();
+    if record.headers.date.0 <= 0 {
+        record.headers.date = date;
+    }
+    let (subject_norm, reply_like) = crate::threading::normalize_subject(&record.headers.subject);
+    record.subject_norm = subject_norm;
+    record.reply_like = reply_like;
+    true
+}
+
+/// Restores the headers of messages stored without any from their cached full message (see
+/// migration `0018_headerless_messages`). Messages without a cached body are healed by sync,
+/// which fetches their body first. Returns how many were restored. Call at start-up.
+pub async fn restore_missing_headers(
+    store: &Store,
+    blobs: &BlobStore,
+) -> Result<usize, StoreError> {
+    let rows = {
+        let mut conn = store.pool().acquire().await?;
+        list_headerless_with_body(&mut conn).await?
+    };
+    let mut restored = 0;
+    for (message_id, raw_blob) in rows {
+        let raw = match blobs.get_bytes(&raw_blob).await {
+            Ok(raw) => raw,
+            Err(e) => {
+                tracing::warn!(error = %e, "a stored message body could not be read");
+                continue;
+            }
+        };
+        let parsed = parse(&raw);
+        let mut tx = store.begin().await?;
+        let Some(mut record) = get_message(&mut tx, &message_id).await? else {
+            continue;
+        };
+        if fill_missing_headers(&mut record, &parsed) {
+            upsert_message(&mut tx, &record).await?;
+            recompute_thread(&mut tx, &record.user_id, &record.thread_id).await?;
+            tx.commit().await?;
+            restored += 1;
+        }
+    }
+    if restored > 0 {
+        store.announce().await;
+    }
+    Ok(restored)
 }
 
 /// Whether a message's body is already cached.

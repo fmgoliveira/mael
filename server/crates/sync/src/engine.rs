@@ -7,7 +7,9 @@ use mael_store::blobs::BlobStore;
 use mael_store::mailboxes::{
     delete_mailbox, list_mailboxes, set_mailbox_cursor, upsert_mailbox, MailboxRecord,
 };
-use mael_store::messages::{count_missing_bodies, list_known_flags, list_missing_bodies};
+use mael_store::messages::{
+    count_missing_bodies, list_headerless, list_known_flags, list_missing_bodies,
+};
 use mael_store::settings::get_value;
 use mael_store::{new_id, Store, StoreError};
 
@@ -230,13 +232,27 @@ pub async fn sync_account(
                 .map(|r| (lm.id.as_str(), r))
         })
         .collect();
-    let pending = list_missing_bodies(
+    // Messages stored without headers come first, whatever their age: their body brings the
+    // headers back (`store_body`).
+    let mut pending = list_headerless(
         &mut *store.pool().acquire().await?,
         &account.id,
-        bodies.since,
         bodies.batch,
     )
     .await?;
+    let headerless: std::collections::HashSet<String> =
+        pending.iter().map(|p| p.message_id.clone()).collect();
+    pending.extend(
+        list_missing_bodies(
+            &mut *store.pool().acquire().await?,
+            &account.id,
+            bodies.since,
+            bodies.batch,
+        )
+        .await?
+        .into_iter()
+        .filter(|p| !headerless.contains(&p.message_id)),
+    );
     for p in pending {
         let Some(rm) = by_local_id.get(p.mailbox_id.as_str()) else {
             continue;

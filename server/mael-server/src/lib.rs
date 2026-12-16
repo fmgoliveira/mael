@@ -197,6 +197,14 @@ pub async fn serve(
         ),
         Err(e) => tracing::warn!(error = %e, "could not clean up draft copies"),
     }
+    match mael_sync::ingest::restore_missing_headers(&state.store, &state.blobs).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            count = n,
+            "headers of messages stored without them were restored"
+        ),
+        Err(e) => tracing::warn!(error = %e, "could not restore missing message headers"),
+    }
     // Catches up on everything that came due while the server was down, then keeps time.
     let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();

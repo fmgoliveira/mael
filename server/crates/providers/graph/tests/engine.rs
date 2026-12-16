@@ -241,3 +241,64 @@ async fn sync_imports_proxy_addresses_and_contacts() {
         .unwrap();
     assert_eq!(hits.len(), 1);
 }
+
+#[tokio::test]
+async fn bare_delta_items_are_fetched_whole_and_never_wipe_a_message() {
+    let e = env().await;
+    let first = e
+        .fake
+        .add("deleteditems", &sample_message(1, "kept"), false);
+    // One adapter for both passes: the fake's delta links name its own address.
+    let mut a = adapter_for(&e.fake, fast()).await;
+    a.connect().await.unwrap();
+    // No body downloads, so an envelope can only come from the adapter.
+    let headers_only = BodyPolicy {
+        since: i64::MAX,
+        batch: 50,
+    };
+    let policy = SyncPolicy::default();
+    sync_account(
+        &mut a,
+        &e.store,
+        &e.blobs,
+        &e.account,
+        &policy,
+        headers_only,
+    )
+    .await
+    .unwrap();
+
+    // From now on incremental delta returns only `id` and `isRead`, as Graph sometimes does.
+    e.fake.hollow_deltas(true);
+    e.fake.set_read(&first, true);
+    e.fake
+        .add("deleteditems", &sample_message(2, "arrived bare"), false);
+    sync_account(
+        &mut a,
+        &e.store,
+        &e.blobs,
+        &e.account,
+        &policy,
+        headers_only,
+    )
+    .await
+    .unwrap();
+
+    let rows: Vec<(String, String, i64, bool, Option<String>)> = mael_store::sqlx::query_as(
+        "SELECT subject, from_addrs, date, seen, raw_blob FROM message WHERE deleted = 0
+         ORDER BY subject",
+    )
+    .fetch_all(e.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (subject, from, date, _, body) in &rows {
+        assert!(!subject.is_empty(), "envelope kept: {rows:?}");
+        assert_ne!(from, "[]");
+        assert!(*date > 0);
+        // Came from the adapter, not from the repair that downloads the whole message.
+        assert!(body.is_none());
+    }
+    assert_eq!(rows[1].0, "kept");
+    assert!(rows[1].3, "the read flag still arrives");
+}

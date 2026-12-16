@@ -168,6 +168,10 @@ impl ImapAdapter {
             let mut upserts: Vec<RemoteMessage> = fetches
                 .iter()
                 .filter(|f| f.uid.is_some_and(|u| wanted.contains(&u)))
+                // Servers may interleave unsolicited FETCH responses (a flags change, with the
+                // UID under CONDSTORE) with the answer: without the header block they are not
+                // envelopes, and storing them would wipe the subject, sender and date.
+                .filter(|f| f.header().is_some())
                 .filter_map(remote_message)
                 .collect();
             upserts.sort_by_key(|m| std::cmp::Reverse(m.remote_id.parse::<u64>().unwrap_or(0)));

@@ -62,6 +62,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0017_repair_task",
         include_str!("../migrations/0017_repair_task.sql"),
     ),
+    (
+        "0018_headerless_messages",
+        include_str!("../migrations/0018_headerless_messages.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
