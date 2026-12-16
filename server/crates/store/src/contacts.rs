@@ -21,7 +21,7 @@ struct StoredAddr {
 
 #[derive(Default)]
 struct Acc {
-    name: Option<String>,
+    names: Names,
     provider_name: Option<String>,
     sent: i64,
     recv: i64,
@@ -68,6 +68,40 @@ fn automated(email: &str) -> bool {
     .any(|p| local.starts_with(p))
 }
 
+/// Display names seen for one address, with how often and how recently each was used.
+#[derive(Default)]
+struct Names(HashMap<String, (String, i64, i64)>);
+
+impl Names {
+    fn add(&mut self, name: Option<&str>, date: i64) {
+        let n = name.unwrap_or("").trim().trim_matches('"').trim();
+        // A name that is just an address says nothing about who it is.
+        if n.is_empty() || n.contains('@') {
+            return;
+        }
+        let e = self
+            .0
+            .entry(n.to_lowercase())
+            .or_insert_with(|| (n.to_string(), 0, 0));
+        e.1 += 1;
+        if date >= e.2 {
+            e.0 = n.to_string();
+            e.2 = date;
+        }
+    }
+
+    /// The name people most often use for this address (ties go to the newest). A shared mailbox
+    /// that many different people write from has no single owner, so it gets no name.
+    fn pick(&self) -> Option<String> {
+        let total: i64 = self.0.values().map(|v| v.1).sum();
+        let best = self.0.values().max_by_key(|v| (v.1, v.2))?;
+        if self.0.len() >= 3 && best.1 * 2 <= total {
+            return None;
+        }
+        Some(best.0.clone())
+    }
+}
+
 fn parse(json: &str) -> Vec<StoredAddr> {
     serde_json::from_str(json).unwrap_or_default()
 }
@@ -106,9 +140,7 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
                 let c = acc.entry(e).or_default();
                 c.sent += 1;
                 c.last = c.last.max(date);
-                if c.name.is_none() {
-                    c.name = a.name.filter(|n| !n.trim().is_empty());
-                }
+                c.names.add(a.name.as_deref(), date);
             }
         } else {
             for a in from {
@@ -119,10 +151,7 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
                 let c = acc.entry(e).or_default();
                 c.recv += 1;
                 c.last = c.last.max(date);
-                // The newest name wins for people who write to you.
-                if let Some(n) = a.name.filter(|n| !n.trim().is_empty()) {
-                    c.name = Some(n);
-                }
+                c.names.add(a.name.as_deref(), date);
             }
         }
     }
@@ -151,7 +180,7 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
             continue;
         }
         // The address book's spelling of a name is the one the user chose.
-        let name = c.provider_name.clone().or(c.name.clone());
+        let name = c.provider_name.clone().or(c.names.pick());
         let source = match (c.from_provider, c.sent + c.recv > 0) {
             (true, true) => "both",
             (true, false) => "provider",
@@ -355,6 +384,32 @@ mod tests {
         let now = 1_000 * DAY;
         assert_eq!(score(0, 0, 0, now), PROVIDER_ONLY_SCORE);
         assert!(score(1, 0, now - 900 * DAY, now) > PROVIDER_ONLY_SCORE);
+    }
+
+    #[test]
+    fn the_most_used_name_wins_not_the_newest() {
+        let mut n = Names::default();
+        for d in 0..5 {
+            n.add(Some("Finance Office"), d);
+        }
+        n.add(Some("Sam Roe"), 10);
+        assert_eq!(n.pick().as_deref(), Some("Finance Office"));
+        // Ties go to the newest, and address-like names are ignored.
+        let mut t = Names::default();
+        t.add(Some("Old Name"), 1);
+        t.add(Some("New Name"), 2);
+        t.add(Some("x@y.test"), 3);
+        assert_eq!(t.pick().as_deref(), Some("New Name"));
+    }
+
+    #[test]
+    fn shared_mailboxes_with_many_names_get_none() {
+        let mut n = Names::default();
+        for (i, name) in ["Ana A", "Bo B", "Cy C", "Di D"].iter().enumerate() {
+            n.add(Some(name), i as i64);
+        }
+        assert_eq!(n.pick(), None);
+        assert_eq!(Names::default().pick(), None);
     }
 
     #[test]
