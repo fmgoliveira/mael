@@ -118,6 +118,9 @@ pub struct RemoteMessage {
     /// The provider's own conversation id (Gmail `threadId`, Graph `conversationId`). When set
     /// it decides the conversation alone; `None` (IMAP) means thread by headers.
     pub thread_key: Option<String>,
+    /// The provider holds this message for sending later (Gmail's `SCHEDULED` label). Messages
+    /// in Sent with a date in the future count as scheduled even when this is false.
+    pub scheduled: bool,
 }
 
 /// A batch of changes in one mailbox.

@@ -345,6 +345,7 @@ fn to_meta(m: GMessage) -> Meta {
             size: m.size,
             raw: RawContent::Headers(block.into_bytes()),
             thread_key: m.thread_id,
+            scheduled: has("SCHEDULED"),
         },
         labels: m.label_ids,
     }
@@ -355,7 +356,7 @@ fn member(labels: &[String], mailbox: &str) -> bool {
     let has = |l: &str| labels.iter().any(|x| x == l);
     if mailbox == ALL_MAIL {
         // Everything that is not deleted, spam or something you wrote.
-        return !(has("TRASH") || has("SPAM") || has("SENT") || has("DRAFT"));
+        return !(has("TRASH") || has("SPAM") || has("SENT") || has("DRAFT") || has("SCHEDULED"));
     }
     has(mailbox)
 }

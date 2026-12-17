@@ -172,5 +172,7 @@ async fn scheduled(
             out.push(s);
         }
     }
+    out.extend(mael_store::provider_scheduled::list(&mut conn, &ctx.user_id).await?);
+    out.sort_by_key(|s| s.send_at.0);
     Ok(Json(out))
 }

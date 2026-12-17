@@ -35,6 +35,10 @@ pub struct ScheduledSend {
     pub state: SendState,
     /// Why it failed, when `state` is `failed`.
     pub error: Option<String>,
+    /// Scheduled with the provider's own "schedule send" (Gmail, Outlook): the provider sends it,
+    /// so it can be seen but not edited, cancelled or sent early from here.
+    #[serde(default)]
+    pub provider: bool,
 }
 
 /// One condition of a rule. A rule matches when all (or any, see `Rule::match_any`) hold.

@@ -553,6 +553,7 @@ fn remote_message(uid: u32, m: &FakeMessage) -> RemoteMessage {
         size: m.raw.len() as u64,
         raw: RawContent::Headers(header_block(&m.raw)),
         thread_key: None,
+        scheduled: false,
     }
 }
 

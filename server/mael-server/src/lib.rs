@@ -197,6 +197,11 @@ pub async fn serve(
         ),
         Err(e) => tracing::warn!(error = %e, "could not clean up draft copies"),
     }
+    match mael_sync::ingest::move_scheduled_out_of_sent(&state.store).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(count = n, "scheduled mail was moved out of Sent"),
+        Err(e) => tracing::warn!(error = %e, "could not move scheduled mail out of Sent"),
+    }
     match mael_sync::ingest::restore_missing_headers(&state.store, &state.blobs).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

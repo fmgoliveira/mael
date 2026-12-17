@@ -18,6 +18,7 @@
   function status(s: ScheduledSend): string {
     if (s.state === 'failed') return 'Could not be sent';
     if (s.state === 'sending') return 'Sending…';
+    if (s.provider) return `Sends ${whenText(s.send_at)} · scheduled with your mail provider`;
     return s.scheduled ? `Sends ${whenText(s.send_at)}` : 'Sending in a moment';
   }
 
@@ -55,14 +56,16 @@
               · {s.error}{/if}
           </span>
         </div>
-        <div class="acts">
-          <Button size="sm" variant="ghost" onclick={() => void edit(s)}>Edit</Button>
-          {#if s.state !== 'sending'}
-            <Button size="sm" onclick={() => void sendNow(s)}>
-              {s.state === 'failed' ? 'Retry' : 'Send now'}
-            </Button>
-          {/if}
-        </div>
+        {#if !s.provider}
+          <div class="acts">
+            <Button size="sm" variant="ghost" onclick={() => void edit(s)}>Edit</Button>
+            {#if s.state !== 'sending'}
+              <Button size="sm" onclick={() => void sendNow(s)}>
+                {s.state === 'failed' ? 'Retry' : 'Send now'}
+              </Button>
+            {/if}
+          </div>
+        {/if}
       </li>
     {/each}
   </ul>

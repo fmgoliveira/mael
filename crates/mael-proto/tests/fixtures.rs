@@ -165,6 +165,7 @@ fn changes() -> ChangesResponse {
                 scheduled: false,
                 state: SendState::Queued,
                 error: None,
+                provider: false,
             }],
             rules: vec![Rule {
                 id: "r1".into(),

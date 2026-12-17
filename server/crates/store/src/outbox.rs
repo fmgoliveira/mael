@@ -202,6 +202,7 @@ pub async fn scheduled_send(
         scheduled: o.scheduled,
         state: o.state,
         error: o.last_error.clone(),
+        provider: false,
     }))
 }
 
@@ -214,4 +215,14 @@ pub(crate) async fn scheduled_send_by_id(
         Some(o) => scheduled_send(conn, &o).await,
         None => Ok(None),
     }
+}
+
+/// Whether Mael queued a mail with this `Message-ID` (it sent the message itself).
+pub async fn is_own_message_id(conn: &mut SqliteConnection, message_id: &str) -> Result<bool> {
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM outbox WHERE msgid_header = ?1 LIMIT 1")
+            .bind(message_id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(found.is_some())
 }
