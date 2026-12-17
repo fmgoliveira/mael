@@ -24,6 +24,7 @@ mod migrate;
 pub mod oauth_state;
 pub mod oplog;
 pub mod outbox;
+pub mod provider_scheduled;
 pub mod push;
 pub mod rules;
 pub mod senders;

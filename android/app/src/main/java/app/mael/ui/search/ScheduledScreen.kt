@@ -104,7 +104,8 @@ fun ScheduledScreen(container: AppContainer, onBack: () -> Unit, onEdit: (draftI
                                 color = if (s.state == SendState.Failed) colors.danger else colors.inkSubtle,
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
+                        // Scheduled with Gmail or Outlook: they send it, there is nothing to edit here.
+                        if (!s.provider) Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
                             Button(
                                 "Edit",
                                 variant = ButtonVariant.Ghost,
@@ -152,6 +153,7 @@ private fun who(s: ScheduledSend) = s.draft.to.firstOrNull()?.display ?: s.draft
 private fun status(s: ScheduledSend): String = when {
     s.state == SendState.Failed -> "Could not be sent"
     s.state == SendState.Sending -> "Sending…"
+    s.provider -> "Sends ${whenText(s.sendAt)} · scheduled with your mail provider"
     s.scheduled -> "Sends ${whenText(s.sendAt)}"
     else -> "Sending in a moment"
 }

@@ -98,7 +98,12 @@ pub async fn changes_since(
             }
             ("outbox", true) => deletes.outbox.push(id),
             ("outbox", false) => {
-                if let Some(x) = crate::outbox::scheduled_send_by_id(conn, &id).await? {
+                let found = if id.starts_with(crate::provider_scheduled::ID_PREFIX) {
+                    crate::provider_scheduled::by_id(conn, &id).await?
+                } else {
+                    crate::outbox::scheduled_send_by_id(conn, &id).await?
+                };
+                if let Some(x) = found {
                     upserts.outbox.push(x);
                 }
             }

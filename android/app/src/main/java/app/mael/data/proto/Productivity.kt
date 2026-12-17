@@ -26,6 +26,8 @@ data class ScheduledSend(
     val scheduled: Boolean,
     val state: SendState,
     val error: String? = null,
+    /** Scheduled with the mail provider itself: shown read-only. */
+    val provider: Boolean = false,
 )
 
 @Serializable

@@ -432,6 +432,7 @@ fn to_remote(m: GMessage) -> RemoteMessage {
         size,
         raw: RawContent::Headers(block.into_bytes()),
         thread_key: m.conversation_id.filter(|c| !c.is_empty()),
+        scheduled: false,
     }
 }
 

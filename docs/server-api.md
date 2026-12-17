@@ -91,3 +91,14 @@ written together, so expect lower on real mail; add misses to
 - **Invitations.** `GET /messages/:id/body` has an `invite` field: `null`, or the first event of the message's `text/calendar` part (`method` request/cancel/reply/other, `title`, `start`/`end` as `{iso, time_zone, all_day}` exactly as the invitation wrote them (UTC ends in `Z`, otherwise wall-clock time in `time_zone`), `location`, `description`, `organizer`, `attendees` with their answers, `recurring`, `my_status`, `can_respond`). `can_respond` is true for a request addressed to one of the user's own addresses that the user did not send. Parser: `mael-mime::ical` (no calendar crate; recurrence is reported, not expanded).
 - `POST /messages/:id/rsvp {response: accepted|tentative|declined}` mails an iTIP `METHOD:REPLY` (RFC 5546) to the organizer from the address the invitation was sent to, as a `text/calendar; method=REPLY` attachment. Google Calendar and Exchange read it and update the organizer's calendar; there is no calendar API call for Outlook accounts. The answer is stored as the synced setting `rsvp.<message_id>` so every device shows it. 204 on success, 502 `rsvp_failed` when the provider refuses the mail, 404 for another user's message.
 - **Notification policy** (`mael-push::policy`, applied in `mael-sync::notify` before FCM; the Windows app applies the same rules to its toasts, `web/src/lib/notify/policy.ts`). Synced settings: `notify.categories` (array, default `["people","invitations"]`), `notify.muted_accounts` (array of account ids), `notify.vips` (array of lower-case addresses), `notify.quiet` (`{enabled, start_min, end_min, days, utc_offset_min}`: minutes after local midnight; `days` 0 = Monday, empty = every day; a window that ends before it starts runs past midnight and belongs to the day it starts on). Order: a VIP sender always notifies; otherwise the account must be on, the category on, and it must not be quiet time. The server has no time zone database, so clients store their current `utc_offset_min` and refresh it when it changes. Every skip is logged with its reason (`quiet hours`, `category turned off`, `notifications off for this account`).
+
+### Provider-scheduled mail
+
+Mail scheduled with Gmail's or Outlook's own "schedule send" is not stored as a message. While the
+provider holds it (Gmail `SCHEDULED` label; any Sent mail dated more than two minutes in the future,
+which is how Outlook shows it) it lives in `provider_scheduled` and is returned by
+`GET /api/v1/scheduled` and the `outbox` changes as a `ScheduledSend` with `provider: true`.
+These entries are read-only: neither provider's API can edit or cancel a scheduled send, so clients
+hide Edit / Send now. When the provider delivers the mail it syncs as ordinary Sent mail and the
+entry goes away. Mail Mael queued itself is never treated this way. Start-up moves mail stored by
+older versions (Sent, dated in the future) over once.

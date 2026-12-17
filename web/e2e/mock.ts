@@ -236,6 +236,7 @@ export class MockServer {
             scheduled: !!op.send_at && op.send_at > Date.now() + 10_000,
             state: 'queued',
             error: null,
+            provider: false,
           },
         ];
         this.libraryDirty = true;

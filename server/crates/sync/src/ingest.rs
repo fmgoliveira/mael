@@ -16,6 +16,7 @@ use mael_store::messages::{
     list_headerless_with_body, remove_placement, set_body_refs, set_thread_key, upsert_message,
     BodyRefs, MessageRecord, Placement,
 };
+use mael_store::provider_scheduled::{self, ProviderScheduled, ID_PREFIX};
 use mael_store::senders::{
     category_override, has_written_to, is_known_sender, sender_policy, SenderPolicy,
 };
@@ -197,6 +198,15 @@ pub async fn apply_delta_with_arrivals(
     // Provider copies of Mael drafts that may have been stored as messages before they were
     // linked: dropped in phase 2.
     let mut copies: Vec<String> = Vec::new();
+    // Mail the provider will send later: kept apart from messages (see `provider_scheduled`).
+    let mut held: Vec<ProviderScheduled> = Vec::new();
+    let mut delivered: Vec<String> = Vec::new();
+    let in_sent = {
+        let mut conn = ctx.store.pool().acquire().await?;
+        get_mailbox(&mut conn, &ctx.mailbox_id)
+            .await?
+            .is_some_and(|m| m.role == MailboxRole::Sent)
+    };
     for remote in delta.upserts {
         // A known copy of a Mael draft, by provider id (Gmail replaces the Message-ID).
         {
@@ -210,6 +220,31 @@ pub async fn apply_delta_with_arrivals(
             }
         }
         let parsed = parse(remote.raw.bytes());
+        // Mail Mael sent itself is never one the provider is holding.
+        let own = match parsed.headers.message_id.as_deref() {
+            Some(mid) if in_sent => {
+                let mut conn = ctx.store.pool().acquire().await?;
+                mael_store::outbox::is_own_message_id(&mut conn, mid).await?
+            }
+            _ => false,
+        };
+        if let Some(send_at) = scheduled_for(&remote, &parsed, in_sent).filter(|_| !own) {
+            held.push(ProviderScheduled {
+                id: format!(
+                    "{ID_PREFIX}{}",
+                    message_id_for(&ctx.account_id, &ctx.mailbox_id, &remote.remote_id)
+                ),
+                user_id: ctx.user_id.clone(),
+                account_id: ctx.account_id.clone(),
+                mailbox_id: ctx.mailbox_id.clone(),
+                remote_id: remote.remote_id,
+                send_at,
+                headers: parsed.headers,
+                snippet: parsed.snippet,
+            });
+            continue;
+        }
+        delivered.push(remote.remote_id.clone());
         // The provider-side copy of a Mael draft is the draft itself, not a message.
         if let Some(draft_id) = parsed
             .headers
@@ -396,6 +431,19 @@ pub async fn apply_delta_with_arrivals(
         }
         touched.insert(thread_id);
     }
+    for h in &held {
+        // Stored as a message before it was known to be scheduled: take it out of Sent.
+        if let Some(mid) = find_by_remote_id(&mut tx, &ctx.mailbox_id, &h.remote_id).await? {
+            if let Some(m) = get_message(&mut tx, &mid).await? {
+                touched.insert(m.thread_id);
+            }
+            remove_placement(&mut tx, &ctx.user_id, &mid, &ctx.mailbox_id).await?;
+        }
+        provider_scheduled::put(&mut tx, h).await?;
+    }
+    for remote_id in delivered.iter().chain(&delta.removed) {
+        provider_scheduled::remove(&mut tx, &ctx.mailbox_id, remote_id).await?;
+    }
     for remote_id in &copies {
         if let Some(mid) = find_by_remote_id(&mut tx, &ctx.mailbox_id, remote_id).await? {
             if let Some(m) = get_message(&mut tx, &mid).await? {
@@ -456,6 +504,75 @@ pub async fn apply_delta_with_arrivals(
     tx.commit().await?;
     ctx.store.announce().await;
     Ok((changed, removed, arrivals))
+}
+
+/// How long past its time a message may sit in Sent before it is taken for a scheduled one:
+/// clocks differ a little and providers stamp a mail with the moment it is handed over.
+const SCHEDULED_SLACK_MS: i64 = 120_000;
+
+/// When the provider will send this message, if it is a scheduled one: flagged by the provider
+/// (Gmail's `SCHEDULED` label), or sitting in Sent with a date in the future (Outlook).
+fn scheduled_for(remote: &RemoteMessage, parsed: &ParsedMessage, in_sent: bool) -> Option<i64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let at = parsed.headers.date.0.max(remote.internal_date);
+    if remote.scheduled {
+        return Some(at.max(now));
+    }
+    (in_sent && at > now + SCHEDULED_SLACK_MS).then_some(at)
+}
+
+/// Moves mail already stored as Sent with a date in the future over to Scheduled. Call at
+/// start-up: older versions stored provider-scheduled mail as ordinary sent mail. Returns how
+/// many were moved.
+pub async fn move_scheduled_out_of_sent(store: &Store) -> Result<usize, StoreError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let rows: Vec<(String, String, String, Option<String>)> = {
+        let mut conn = store.pool().acquire().await?;
+        mael_store::sqlx::query_as(
+            "SELECT m.id, mm.mailbox_id, mb.user_id, mm.remote_id
+             FROM message m
+             JOIN message_mailbox mm ON mm.message_id = m.id
+             JOIN mailbox mb ON mb.id = mm.mailbox_id AND mb.role = 'sent' AND mb.deleted = 0
+             WHERE m.deleted = 0 AND m.date > ?1
+               AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.msgid_header = m.msgid_header)",
+        )
+        .bind(now + SCHEDULED_SLACK_MS)
+        .fetch_all(&mut *conn)
+        .await?
+    };
+    let mut moved = 0;
+    let mut tx = store.begin().await?;
+    for (id, mailbox, user, remote) in rows {
+        let (Some(remote), Some(m)) = (remote, get_message(&mut tx, &id).await?) else {
+            continue;
+        };
+        provider_scheduled::put(
+            &mut tx,
+            &ProviderScheduled {
+                id: format!("{ID_PREFIX}{id}"),
+                user_id: user.clone(),
+                account_id: m.account_id.clone(),
+                mailbox_id: mailbox.clone(),
+                remote_id: remote,
+                send_at: m.headers.date.0,
+                headers: m.headers.clone(),
+                snippet: m.snippet.clone(),
+            },
+        )
+        .await?;
+        remove_placement(&mut tx, &user, &id, &mailbox).await?;
+        recompute_thread(&mut tx, &user, &m.thread_id).await?;
+        moved += 1;
+    }
+    tx.commit().await?;
+    if moved > 0 {
+        store.announce().await;
+    }
+    Ok(moved)
 }
 
 /// Gives every conversation created in this batch its Smart Inbox category.

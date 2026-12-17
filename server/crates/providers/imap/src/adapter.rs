@@ -628,6 +628,7 @@ fn remote_message(f: &Fetch) -> Option<RemoteMessage> {
         size: u64::from(f.size.unwrap_or(0)),
         raw: RawContent::Headers(f.header().unwrap_or_default().to_vec()),
         thread_key: None,
+        scheduled: false,
     })
 }
 

@@ -126,6 +126,7 @@ async fn a_flags_only_update_keeps_the_stored_headers() {
                 size: 0,
                 raw: RawContent::Headers(Vec::new()),
                 thread_key: None,
+                scheduled: false,
             }],
             removed: vec![],
         },

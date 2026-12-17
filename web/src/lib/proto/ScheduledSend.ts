@@ -36,4 +36,9 @@ state: SendState,
 /**
  * Why it failed, when `state` is `failed`.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * Scheduled with the provider's own "schedule send" (Gmail, Outlook): the provider sends it,
+ * so it can be seen but not edited, cancelled or sent early from here.
+ */
+provider: boolean, };

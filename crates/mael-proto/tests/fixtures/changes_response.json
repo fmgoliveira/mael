@@ -145,6 +145,7 @@
         },
         "error": null,
         "id": "q1",
+        "provider": false,
         "scheduled": false,
         "send_at": 1796000010000,
         "state": "queued"
