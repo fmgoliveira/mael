@@ -10,7 +10,7 @@
   Gmail, Microsoft 365 / Outlook and any IMAP account in one fast, calm, keyboard-first client.
 </p>
 
-https://github.com/user-attachments/assets/60bb6368-9e42-42f2-93b7-920e586c89ca
+https://github.com/user-attachments/assets/34da62c7-aaa2-4c23-bf89-3b688c2dac53
 
 Mael is a personal-scale replacement for Spark, inspired by Spark and Notion Mail and built to stay light on RAM and CPU. One small Rust server talks to your mail providers and keeps everything in sync; the web app, the Windows app and the Android app are thin, fast clients of that server.
 
