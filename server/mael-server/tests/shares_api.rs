@@ -537,6 +537,8 @@ async fn the_token_never_reaches_the_logs() {
         .with_max_level(tracing::Level::TRACE)
         .finish();
     let guard = tracing::subscriber::set_default(sub);
+    // Other tests in this process may have cached "nobody listens" for these call sites.
+    tracing::callsite::rebuild_interest_cache();
     let (s, _, _) = fetch(&app, public(&tok, "203.0.113.40", None)).await;
     assert_eq!(s, StatusCode::OK);
     let (s, _, _) = fetch(&app, public(&"B".repeat(43), "203.0.113.40", None)).await;

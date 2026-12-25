@@ -97,3 +97,41 @@ data class ComposeCheckResponse(val warnings: List<ComposeWarning> = emptyList()
 
 @Serializable
 data class TrustRecipient(val email: String)
+
+// Download links for large attachments (#120): /shares and /uploads/large.
+
+@Serializable
+data class ShareCreate(
+    @SerialName("upload_id") val uploadId: String,
+    @SerialName("expires_in_days") val expiresInDays: Int,
+    @SerialName("draft_id") val draftId: String? = null,
+)
+
+@Serializable
+data class ShareCreated(
+    val id: String,
+    val url: String,
+    val filename: String,
+    val size: Long,
+    @SerialName("expires_at") val expiresAt: Long,
+)
+
+@Serializable
+data class Share(
+    val id: String,
+    val filename: String,
+    val size: Long,
+    @SerialName("created_at") val createdAt: Long,
+    @SerialName("expires_at") val expiresAt: Long,
+    val revoked: Boolean,
+    val downloads: Long,
+)
+
+@Serializable
+data class ShareList(
+    val shares: List<Share> = emptyList(),
+    val used: Long,
+    val cap: Long,
+    @SerialName("max_file") val maxFile: Long,
+    val available: Boolean,
+)

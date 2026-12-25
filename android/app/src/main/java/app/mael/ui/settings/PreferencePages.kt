@@ -484,3 +484,82 @@ private fun seen(ts: Long?): String {
     if (System.currentTimeMillis() - ts < 90_000) return "Active now"
     return "Last active " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ts))
 }
+
+/** Web `SharedFiles.svelte`: when to offer a download link, its default expiry, and the links made so far. */
+@Composable
+internal fun SharedFilesPage(container: AppContainer, onBack: () -> Unit) {
+    val (synced, set) = rememberSynced(container)
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<app.mael.data.proto.ShareList?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick) {
+        runCatching { container.api.get("shares", app.mael.data.proto.ShareList.serializer()) }
+            .onSuccess { list = it; failed = false }
+            .onFailure { failed = true }
+    }
+    val fmt = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    SettingsScaffold(
+        "Shared files",
+        onBack,
+        hint = "Files over your size limit can be sent as a link to your Mael server instead of an attachment. Anyone with a link can download the file until it expires.",
+    ) {
+        SectionLabel("Links")
+        SettingsCard {
+            SettingsRow("Offer a link above", hint = "Total size of a message's attachments.", first = true, stacked = true) {
+                Dropdown(
+                    value = synced.shareThresholdMb,
+                    options = app.mael.ui.composer.THRESHOLD_CHOICES_MB.map { it to "$it MB" },
+                    label = "Offer a link above",
+                    onChange = { set("shareThresholdMb", JsonPrimitive(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SettingsRow("Expire after", stacked = true) {
+                Dropdown(
+                    value = synced.shareExpiryDays,
+                    options = app.mael.ui.composer.EXPIRY_DAYS.map { it to app.mael.ui.composer.expiryLabel(it) },
+                    label = "Link expiry",
+                    onChange = { set("shareExpiryDays", JsonPrimitive(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        SectionLabel("On your server")
+        val l = list
+        when {
+            failed -> Text("Couldn't load the list.", style = MaelTheme.type.label, color = MaelTheme.colors.inkMuted)
+            l == null -> Text("Loading…", style = MaelTheme.type.label, color = MaelTheme.colors.inkMuted)
+            !l.available -> Text(
+                "Links need a public address. Set MAEL_PUBLIC_URL on the server to turn them on.",
+                style = MaelTheme.type.label,
+                color = MaelTheme.colors.inkMuted,
+            )
+            else -> {
+                Text(
+                    "${app.mael.ui.composer.bytesText(l.used)} of ${app.mael.ui.composer.bytesText(l.cap)} used. Largest file ${app.mael.ui.composer.bytesText(l.maxFile)}.",
+                    style = MaelTheme.type.label,
+                    color = MaelTheme.colors.inkMuted,
+                    modifier = Modifier.padding(bottom = MaelSpacing.space2),
+                )
+                SettingsCard {
+                    if (l.shares.isEmpty()) SettingsRow("No files shared yet.", first = true)
+                    l.shares.forEachIndexed { i, sh ->
+                        val state = when {
+                            sh.revoked -> "Revoked"
+                            sh.expiresAt <= System.currentTimeMillis() -> "Expired"
+                            else -> "Until ${fmt.format(Date(sh.expiresAt))}"
+                        }
+                        SettingsRow(sh.filename, hint = "${app.mael.ui.composer.bytesText(sh.size)} · $state · ${sh.downloads} downloads", first = i == 0) {
+                            if (!sh.revoked && sh.expiresAt > System.currentTimeMillis()) {
+                                Button("Revoke", onClick = {
+                                    scope.launch { runCatching { container.api.delete("shares/${sh.id}") }; tick++ }
+                                }, size = ButtonSize.Sm)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

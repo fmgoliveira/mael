@@ -69,3 +69,10 @@ fun describe(w: ComposeWarning): Finding {
         )
     }
 }
+
+/** A link that dies before a scheduled message goes out. */
+fun expiringFinding(l: LinkedFile): Finding = Finding(
+    "expires-${l.filename}",
+    "The link to ${l.filename} stops working on ${java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(l.expiresAt))}, before this message is sent.",
+    "The person reading it would find a dead link. Make a new link with a longer expiry.",
+)

@@ -130,9 +130,11 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                 Fields(state, vm)
                 Column(Modifier.weight(1f).fillMaxWidth().panel(colors)) {
                     if (state.attachments.isNotEmpty() || state.uploading > 0) {
-                        Attachments(state, onRemove = vm::removeAttachment)
+                        Attachments(state, onRemove = vm::removeAttachment, onLink = { vm.linkAttachments(listOf(it)) })
                         Hairline(Modifier.fillMaxWidth().height(1.dp))
                     }
+                    LinkOffer(state, vm)
+                    if (state.links.isNotEmpty()) LinksList(state.links)
                     AndroidView(
                         factory = { ctx -> editorWebView(ctx, vm.bridge, vm.pictures) },
                         onRelease = { view ->
@@ -376,7 +378,7 @@ private fun Suggestions(field: TextFieldState, contacts: List<Contact>, shown: B
 }
 
 @Composable
-private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
+private fun Attachments(state: ComposerState, onRemove: (String) -> Unit, onLink: (String) -> Unit) {
     val colors = MaelTheme.colors
     Row(
         Modifier
@@ -402,6 +404,7 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = MaelSpacing.space1),
                 )
+                if (a.contentId == null) IconButton(MaelIcons.Link, "Send ${a.filename} as a link", onClick = { onLink(a.id) }, iconSize = 14.dp)
                 IconButton(MaelIcons.X, "Remove ${a.filename}", onClick = { onRemove(a.id) }, iconSize = 14.dp)
             }
         }
@@ -409,6 +412,63 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
             Text("Uploading ${state.uploading}…", style = MaelTheme.type.caption, color = colors.inkSubtle)
         }
     }
+}
+
+/** Suggests a download link when the attachments add up to more than the person's threshold (#120). */
+@Composable
+private fun LinkOffer(state: ComposerState, vm: ComposerViewModel) {
+    val total = attachedBytes(state.attachments)
+    if (state.linkDeclined || state.attachments.isEmpty() || total <= state.shareThresholdMb * 1024L * 1024) return
+    val colors = MaelTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2), verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+        Text(
+            "Send these files (${bytesText(total)}) as a link? Big attachments often bounce.",
+            style = MaelTheme.type.label,
+            color = colors.ink,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2), verticalAlignment = Alignment.CenterVertically) {
+            Text("It expires in", style = MaelTheme.type.caption, color = colors.inkMuted)
+            Dropdown(
+                value = state.linkDays,
+                options = EXPIRY_DAYS.map { it to expiryLabel(it) },
+                label = "Link expiry",
+                onChange = vm::setLinkDays,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+            Button("Send as link", onClick = { vm.linkAttachments() }, variant = ButtonVariant.Primary, size = ButtonSize.Sm)
+            Button("Keep as attachments", onClick = vm::declineLink, size = ButtonSize.Sm)
+        }
+        Text(
+            "Anyone with the link can download it. It only works while your Mael server is running.",
+            style = MaelTheme.type.caption,
+            color = colors.inkSubtle,
+        )
+    }
+    Hairline(Modifier.fillMaxWidth().height(1.dp))
+}
+
+/** Files already turned into links, with when each stops working. */
+@Composable
+private fun LinksList(links: List<LinkedFile>) {
+    val colors = MaelTheme.colors
+    val fmt = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2)) {
+        Text("Download links", style = MaelTheme.type.caption, color = colors.inkSubtle)
+        links.forEach { f ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                Icon(MaelIcons.Link, size = 14.dp, tint = colors.inkMuted)
+                Text(
+                    "${f.filename} · ${bytesText(f.size)} · until ${fmt.format(java.util.Date(f.expiresAt))}",
+                    style = MaelTheme.type.caption,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    Hairline(Modifier.fillMaxWidth().height(1.dp))
 }
 
 private data class Tool(val icon: ImageVector, val label: String, val command: EditorCommand, val activeKey: String?)
