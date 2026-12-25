@@ -73,6 +73,10 @@ export class MockServer {
   messages = new Map<string, Message>();
   bodies = new Map<string, MessageBody>();
   opsReceived: OpEnvelope[] = [];
+  uploads: { path: string; size: number }[] = [];
+  shareRequests: { upload_id: string; expires_in_days: number; draft_id: string }[] = [];
+  shares: Record<string, unknown>[] = [];
+  revoked: string[] = [];
   /** What POST /compose/check answers, and the requests it received. */
   warnings: Record<string, unknown>[] = [];
   checks: Record<string, unknown>[] = [];
@@ -389,6 +393,53 @@ export async function installMock(
     }
     if (path === '/drafts') return json(route, { drafts: [...server.drafts.values()] });
     if (path === '/signatures') return json(route, server.signatures);
+    if (path.startsWith('/uploads') && method === 'POST') {
+      const q = new URL(req.url()).searchParams;
+      const size = req.postDataBuffer()?.length ?? 0;
+      server.uploads.push({ path, size });
+      return json(
+        route,
+        {
+          id: `up${server.uploads.length}`,
+          filename: q.get('filename') ?? 'file',
+          mime: 'application/pdf',
+          size,
+          content_id: null,
+        },
+        201,
+      );
+    }
+    if (path === '/shares' && method === 'POST') {
+      const b = req.postDataJSON() as {
+        upload_id: string;
+        expires_in_days: number;
+        draft_id: string;
+      };
+      server.shareRequests.push(b);
+      return json(
+        route,
+        {
+          id: `s${server.shareRequests.length}`,
+          url: `https://mail.example.test/s/${'T'.repeat(43)}`,
+          filename: 'report.pdf',
+          size: 25 * 1024 * 1024,
+          expires_at: Date.now() + b.expires_in_days * 86_400_000,
+        },
+        201,
+      );
+    }
+    if (path === '/shares' && method === 'GET')
+      return json(route, {
+        shares: server.shares,
+        used: 25 * 1024 * 1024,
+        cap: 5 * 1024 ** 3,
+        max_file: 1024 ** 3,
+        available: true,
+      });
+    if (path.startsWith('/shares/') && method === 'DELETE') {
+      server.revoked.push(path.slice('/shares/'.length));
+      return route.fulfill({ status: 204 });
+    }
     if (path === '/compose/check' && method === 'POST') {
       server.checks.push(req.postDataJSON() as Record<string, unknown>);
       return json(route, { warnings: server.warnings });

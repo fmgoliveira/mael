@@ -91,17 +91,32 @@ export interface PreSendInput {
   to: string[];
   cc: string[];
   bcc: string[];
+  /** Files sent as download links: they are not attachments, and a talk of "attached" is about them. */
+  linked?: number;
+  /** Links that would be dead by the time a scheduled message goes out. */
+  expiring?: { filename: string; expires_at: number }[];
 }
 
 /** All findings for a message about to go out; an unreachable or slow server only means fewer checks. */
 export async function preSend(input: PreSendInput): Promise<Finding[]> {
   const out: Finding[] = [];
   const s = settings.value;
-  if (s.presendAttachment && forgottenAttachment(input.editorHtml, input.attachments)) {
+  if (
+    s.presendAttachment &&
+    !input.linked &&
+    forgottenAttachment(input.editorHtml, input.attachments)
+  ) {
     out.push({
       id: 'attachment',
       text: 'You mention an attachment, but nothing is attached.',
       why: 'Your message says “attached”, “enclosed” or “anexo”.',
+    });
+  }
+  for (const l of input.expiring ?? []) {
+    out.push({
+      id: `expires-${l.filename}`,
+      text: `The link to ${l.filename} stops working on ${new Date(l.expires_at).toLocaleDateString(undefined, { dateStyle: 'long' })}, before this message is sent.`,
+      why: 'The person reading it would find a dead link. Make a new link with a longer expiry.',
     });
   }
   if (s.presendAccount || s.presendRecipient) {

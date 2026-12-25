@@ -4,6 +4,8 @@
   import { mail } from '../sync/mail.svelte';
   import { library } from '../library/library.svelte';
   import { formatBytes } from '../format';
+  import { EXPIRY_DAYS, expiryLabel } from '../compose/links';
+  import { settings } from '../settings.svelte';
   import { viewport } from '../viewport.svelte';
   import Button from './Button.svelte';
   import { isDesktop } from '../platform';
@@ -251,6 +253,16 @@
             <li>
               <span class="fname">{a.filename}</span>
               <span class="fsize">{formatBytes(a.size)}</span>
+              {#if !a.content_id}
+                <button
+                  type="button"
+                  class="aslink"
+                  aria-label="Send {a.filename} as a link"
+                  onclick={() => void composer.linkAttachments(w.id, [a.id])}
+                >
+                  <Icon name="download" size={12} />Link
+                </button>
+              {/if}
               <button
                 type="button"
                 aria-label="Remove {a.filename}"
@@ -262,6 +274,47 @@
           {/each}
           {#if w.uploading}<li class="up" aria-live="polite">Uploading…</li>{/if}
         </ul>
+      {/if}
+
+      {#if w.links.length}
+        <ul class="files links" aria-label="Download links">
+          {#each w.links as l (l.id)}
+            <li>
+              <Icon name="download" size={12} />
+              <span class="fname">{l.filename}</span>
+              <span class="fsize">
+                link · {formatBytes(l.size)} · until {new Date(l.expires_at).toLocaleDateString()}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if !w.linkDeclined && composer.attachedBytes(w) > settings.value.shareThresholdMb * 1024 * 1024}
+        {@const n = w.attachments.filter((a) => !a.content_id)}
+        <div class="offer" role="group" aria-label="Send as link">
+          <span class="msg">
+            Send {n.length === 1 ? '1 file' : `${n.length} files`} ({formatBytes(
+              composer.attachedBytes(w),
+            )}) as a link? It expires in
+          </span>
+          <Dropdown
+            up
+            label="Link expiry"
+            value={String(w.linkDays)}
+            options={EXPIRY_DAYS.map((d) => ({ value: String(d), label: expiryLabel(d) }))}
+            onchange={(v) => (w.linkDays = Number(v))}
+          />
+          <Button size="sm" variant="primary" onclick={() => void composer.linkAttachments(w.id)}>
+            Send as link
+          </Button>
+          <Button size="sm" variant="ghost" onclick={() => (w.linkDeclined = true)}>
+            Keep as attachments
+          </Button>
+          <span class="note">
+            Anyone with the link can download it. It only works while your Mael server is running.
+          </span>
+        </div>
       {/if}
 
       <footer>
@@ -553,6 +606,29 @@
   .close {
     padding: var(--space-2);
     color: var(--ink-muted);
+  }
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 var(--space-4) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .offer .note {
+    flex-basis: 100%;
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+  .aslink {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: 12px;
   }
   .files {
     display: flex;

@@ -3,7 +3,7 @@ import type { Draft } from '../proto/Draft';
 import type { DraftAttachment } from '../proto/DraftAttachment';
 import type { ReplyIdentity } from '../proto/ReplyIdentity';
 import type { Template } from '../proto/Template';
-import { api } from '../api';
+import { ApiException, api } from '../api';
 import { library } from '../library/library.svelte';
 import { extractSignature } from '../library/signature';
 import { settings } from '../settings.svelte';
@@ -14,6 +14,8 @@ import { toasts } from '../toast.svelte';
 import { ui, type ComposeRequest } from '../ui.svelte';
 import { toPlainText } from '../editor/serialize';
 import { draftBody } from './body';
+import { DEFAULT_EXPIRY_DAYS, MAX_ATTACHMENT_BYTES, linksBlock, type LinkedFile } from './links';
+import type { ShareCreated } from '../proto/ShareCreated';
 import { preSend, trustRecipient, type Finding } from './presend';
 import { blanksFor, resolveTemplate, type Blank, type VarContext } from './template-vars';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
@@ -66,6 +68,12 @@ export interface ComposeWindow {
   sourceDraft: { threadId: string; messageId: string } | null;
   /** Remind me when nobody answered after this many days (null: no reminder). */
   remindDays: number | null;
+  /** Files that went out as download links from this window (their block is in the body). */
+  links: LinkedFile[];
+  /** Expiry chosen for the next link, in days. */
+  linkDays: number;
+  /** The person said no to the "send as link" suggestion. */
+  linkDeclined: boolean;
 }
 
 /** Window state is reactive; this class owns the autosave timers and the send/discard flow. */
@@ -127,6 +135,9 @@ class Composer {
       sending: false,
       sourceDraft: null,
       remindDays: null,
+      links: [],
+      linkDays: settings.value.shareExpiryDays || DEFAULT_EXPIRY_DAYS,
+      linkDeclined: false,
     };
     const identities = mail.identities;
     if (req.kind === 'new') {
@@ -297,20 +308,86 @@ class Composer {
     if (!w) return;
     for (const f of files) {
       w.uploading++;
+      // Over the size of a mail attachment: streamed to the server and sent as a link.
+      const large = f.size > MAX_ATTACHMENT_BYTES;
       try {
         const a = await api.upload<DraftAttachment>(
-          `/uploads?filename=${encodeURIComponent(f.name || 'file')}`,
+          `/uploads${large ? '/large' : ''}?filename=${encodeURIComponent(f.name || 'file')}`,
           f,
           f.type,
         );
-        w.attachments.push(a);
-        this.changed(id);
-      } catch {
-        toasts.show(`Could not upload ${f.name || 'the file'}.`, { tone: 'error' });
+        if (large) await this.makeLinks(id, [a], w.linkDays);
+        else {
+          w.attachments.push(a);
+          this.changed(id);
+        }
+      } catch (e) {
+        toasts.show(
+          e instanceof ApiException && e.status === 413
+            ? e.message
+            : `Could not upload ${f.name || 'the file'}.`,
+          { tone: 'error' },
+        );
       } finally {
         w.uploading--;
       }
     }
+  }
+
+  /** Attachments that are not inline pictures, and how much they add up to. */
+  attachedBytes(w: ComposeWindow): number {
+    return w.attachments.filter((a) => !a.content_id).reduce((n, a) => n + a.size, 0);
+  }
+
+  /** Turns attachments into download links and puts their block in the message. */
+  async makeLinks(id: string, files: DraftAttachment[], days: number): Promise<void> {
+    const w = this.get(id);
+    if (!w || !files.length) return;
+    const made: LinkedFile[] = [];
+    w.uploading++;
+    try {
+      for (const a of files) {
+        try {
+          const s = await api.post<ShareCreated>('/shares', {
+            upload_id: a.id,
+            expires_in_days: days,
+            draft_id: id,
+          });
+          made.push({
+            id: s.id,
+            filename: s.filename,
+            size: s.size,
+            url: s.url,
+            expires_at: s.expires_at,
+          });
+          w.attachments = w.attachments.filter((x) => x.id !== a.id);
+        } catch (e) {
+          toasts.show(
+            e instanceof ApiException && e.message
+              ? e.message
+              : `Could not make a link for ${a.filename}.`,
+            { tone: 'error' },
+          );
+        }
+      }
+    } finally {
+      w.uploading--;
+    }
+    if (!made.length) return;
+    w.links.push(...made);
+    w.editorHtml += linksBlock(
+      made,
+      typeof navigator === 'undefined' ? undefined : navigator.language,
+    );
+    this.changed(id);
+  }
+
+  /** "Send as link" for these attachments (all of them when `ids` is empty). */
+  async linkAttachments(id: string, ids: string[] = []): Promise<void> {
+    const w = this.get(id);
+    if (!w) return;
+    const files = w.attachments.filter((a) => !a.content_id && (!ids.length || ids.includes(a.id)));
+    await this.makeLinks(id, files, w.linkDays);
   }
 
   removeAttachment(id: string, attachmentId: string): void {
@@ -503,6 +580,8 @@ class Composer {
           to: w.to.map((a) => a.email),
           cc: w.cc.map((a) => a.email),
           bcc: w.bcc.map((a) => a.email),
+          linked: w.links.length,
+          expiring: at ? w.links.filter((l) => l.expires_at <= at) : [],
         });
         if (findings.length) {
           this.presend = { id, at, findings };

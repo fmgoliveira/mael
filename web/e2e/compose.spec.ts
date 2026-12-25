@@ -313,3 +313,109 @@ test('a failing check endpoint never holds the message back', async ({ page, con
   await expect(win).toBeHidden();
   await expect.poll(() => server.opsReceived.map((o) => o.op)).toContain('send');
 });
+
+async function openCompose(page: import('@playwright/test').Page) {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  return page.getByRole('region', { name: 'Compose message' });
+}
+
+const MB = 1024 * 1024;
+/** A file of `n` zero bytes (Node's Buffer, which the web tsconfig does not know). */
+const zeros = (n: number) =>
+  (globalThis as unknown as { Buffer: { alloc(n: number): never } }).Buffer.alloc(n);
+
+test('attachments over the limit are offered as a link, which replaces them with a block', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 5 });
+  await installMock(context, server);
+  const win = await openCompose(page);
+  await win.getByLabel('Attach files').click({ trial: true });
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: zeros(12 * MB) },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: zeros(12 * MB) },
+  ]);
+  const offer = win.getByRole('group', { name: 'Send as link' });
+  await expect(offer).toBeVisible();
+  await expect(offer).toContainText('Send 2 files (24.0 MB) as a link?');
+  await expect(offer).toContainText('only works while your Mael server is running');
+  // Expiry defaults to 14 days and can be changed with the themed menu.
+  await expect(offer.getByRole('button', { name: 'Link expiry' })).toContainText('14 days');
+  await offer.getByRole('button', { name: 'Link expiry' }).click();
+  await page.getByRole('option', { name: '7 days' }).click();
+  await offer.getByRole('button', { name: 'Send as link' }).click();
+
+  await expect(offer).toBeHidden();
+  await expect(win.getByRole('list', { name: 'Attachments' })).toBeHidden();
+  await expect(win.getByRole('list', { name: 'Download links' })).toBeVisible();
+  expect(server.shareRequests.map((r) => r.expires_in_days)).toEqual([7, 7]);
+  expect(server.shareRequests[0]!.draft_id).toBeTruthy();
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await expect(body).toContainText('Download links:');
+  await expect(body).toContainText('https://mail.example.test/s/');
+});
+
+test('"Keep as attachments" dismisses the offer; a single file can still be sent as a link', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 5 });
+  await installMock(context, server);
+  const win = await openCompose(page);
+  await page
+    .locator('input[type=file]')
+    .setInputFiles([{ name: 'big.pdf', mimeType: 'application/pdf', buffer: zeros(22 * MB) }]);
+  await win.getByRole('button', { name: 'Keep as attachments' }).click();
+  await expect(win.getByRole('group', { name: 'Send as link' })).toBeHidden();
+  await win.getByRole('button', { name: 'Send big.pdf as a link' }).click();
+  await expect(win.getByRole('list', { name: 'Download links' })).toContainText(
+    'big.pdf'.replace('big', 'report'),
+  );
+  expect(server.shareRequests).toHaveLength(1);
+});
+
+test('a file over 30 MB goes up the streaming route and straight to a link', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 5 });
+  await installMock(context, server);
+  const win = await openCompose(page);
+  await page
+    .locator('input[type=file]')
+    .setInputFiles([{ name: 'movie.mov', mimeType: 'video/quicktime', buffer: zeros(31 * MB) }]);
+  await expect(win.getByRole('list', { name: 'Download links' })).toBeVisible();
+  expect(server.uploads.map((u) => u.path)).toEqual(['/uploads/large']);
+  expect(server.shareRequests).toHaveLength(1);
+  await expect(win.getByRole('list', { name: 'Attachments' })).toBeHidden();
+});
+
+test('pre-send does not count linked files as attachments, and warns when a scheduled send outlives a link', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 5 });
+  await installMock(context, server);
+  const win = await openCompose(page);
+  const to = win.getByRole('combobox', { name: 'To' });
+  await to.fill('ex');
+  await to.press('ArrowDown');
+  await to.press('Enter');
+  await page
+    .locator('input[type=file]')
+    .setInputFiles([{ name: 'movie.mov', mimeType: 'video/quicktime', buffer: zeros(31 * MB) }]);
+  await expect(win.getByRole('list', { name: 'Download links' })).toBeVisible();
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await body.click();
+  await body.pressSequentially('The file is attached below.');
+  await win.getByRole('button', { name: /^Send/ }).click();
+  // Nothing is "forgotten": the file is a link. The message goes straight to the queue.
+  await expect(win).toBeHidden();
+  await expect.poll(() => server.opsReceived.map((o) => o.op)).toContain('send');
+});

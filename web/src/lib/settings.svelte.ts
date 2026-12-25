@@ -34,6 +34,10 @@ export interface Settings {
   presendAccount: boolean;
   /** Warn about unusual recipients: typos, outsiders in a reply, reply-all to a crowd. */
   presendRecipient: boolean;
+  /** Offer to send attachments as a download link above this many MB in total. */
+  shareThresholdMb: number;
+  /** How long a new download link works, in days. */
+  shareExpiryDays: number;
 }
 
 export const DEFAULTS: Settings = {
@@ -53,6 +57,8 @@ export const DEFAULTS: Settings = {
   presendAttachment: true,
   presendAccount: true,
   presendRecipient: true,
+  shareThresholdMb: 20,
+  shareExpiryDays: 14,
 };
 
 /** Settings that follow the person to every device. The rest describe this screen or this device. */
@@ -70,6 +76,8 @@ export const SYNCED: readonly (keyof Settings)[] = [
   'presendAttachment',
   'presendAccount',
   'presendRecipient',
+  'shareThresholdMb',
+  'shareExpiryDays',
 ];
 
 const KEY = 'mael.settings';
