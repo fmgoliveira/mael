@@ -5,6 +5,7 @@
   import { isDesktop } from '../platform';
   import { shellMenu } from '../platform/shellmenu.svelte';
   import { downloadAttachment, loadBody, saveAttachmentAs } from '../mail/bodies';
+  import { attachmentDrag as drag } from '../platform/drag.svelte';
   import { settings } from '../settings.svelte';
   import { mail } from '../sync/mail.svelte';
   import { ApiException } from '../api';
@@ -69,6 +70,9 @@
     const shown = names.slice(0, 3).join(', ');
     return names.length ? `to ${shown}${names.length > 3 ? ` +${names.length - 3}` : ''}` : '';
   });
+
+  /** Only the Windows app can start an OS drag; elsewhere the chip stays a plain button. */
+  const dragging = isDesktop();
 
   const files = $derived((body?.attachments ?? []).filter((a) => !a.inline));
 
@@ -274,6 +278,14 @@
             <li>
               <button
                 class="tile"
+                class:busy={dragging && drag.state[f.id] === 'preparing'}
+                draggable={dragging}
+                onpointerenter={() =>
+                  dragging && drag.hover(message.id, f.id, f.filename ?? 'attachment', f.size)}
+                onpointerdown={() =>
+                  dragging && drag.press(message.id, f.id, f.filename ?? 'attachment')}
+                ondragstart={(e) =>
+                  dragging && drag.dragStart(e, message.id, f.id, f.filename ?? 'attachment')}
                 onclick={() => downloadAttachment(message.id, f.id, f.filename ?? 'attachment')}
                 title="Download"
                 oncontextmenu={(e) => {
@@ -455,6 +467,10 @@
     background: var(--hover-fill);
     color: var(--ink-muted);
     transition: background-color var(--dur-instant) var(--ease-out);
+  }
+  .tile.busy {
+    cursor: progress;
+    opacity: 0.7;
   }
   .tile:hover {
     background: var(--active-fill);
