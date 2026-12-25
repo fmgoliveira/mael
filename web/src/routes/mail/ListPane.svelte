@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { ViewGroup } from '../../lib/proto/ViewGroup';
   import * as actions from '../../lib/actions';
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
@@ -116,6 +117,13 @@
   const layouts: { id: LayoutMode; label: string }[] = [
     { id: 'single', label: 'Single page' },
     { id: 'split', label: 'Split view' },
+  ];
+  const groupings: { id: ViewGroup; label: string }[] = [
+    { id: 'none', label: 'None' },
+    { id: 'date', label: 'Date' },
+    { id: 'sender', label: 'Sender' },
+    { id: 'label', label: 'Label' },
+    { id: 'category', label: 'Category' },
   ];
   let menuOpen = $state(false);
 
@@ -276,6 +284,21 @@
               </button>
             {/each}
           </div>
+          {#if saved}
+            <div class="cap t-caption">Group by</div>
+            <div class="seg" role="radiogroup" aria-label="Group by">
+              {#each groupings as g (g.id)}
+                <button
+                  role="radio"
+                  aria-checked={saved.group_by === g.id}
+                  class:on={saved.group_by === g.id}
+                  onclick={() => library.saveView({ ...saved, group_by: g.id })}
+                >
+                  {g.label}
+                </button>
+              {/each}
+            </div>
+          {/if}
           {#if view === 'all_inboxes'}
             <div class="cap t-caption">Smart Inbox</div>
             <div class="seg" role="radiogroup" aria-label="Smart Inbox">
@@ -362,7 +385,7 @@
       First-time senders wait here. Allow one to let their mail into your inbox, or block them.
     </p>
   {/if}
-  <SmartInbox {view} {threads} openId={threadId} />
+  <SmartInbox {view} {threads} openId={threadId} groupBy={saved?.group_by ?? 'none'} />
   {#if remote && search.more}
     <div class="more">
       <Button variant="ghost" size="sm" disabled={search.loadingMore} onclick={() => search.next()}>

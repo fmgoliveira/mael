@@ -1,12 +1,20 @@
 <script lang="ts">
   import type { Category } from '../proto/Category';
+  import type { ViewGroup } from '../proto/ViewGroup';
   import type { ThreadSummary } from '../proto/ThreadSummary';
   import * as actions from '../actions';
   import { list } from '../list.svelte';
   import { router } from '../router.svelte';
   import { settings } from '../settings.svelte';
   import { CATEGORIES } from '../store/model';
-  import { GROUP_TITLES, buildEntries, navigableIds, type Entry, type Group } from '../store/smart';
+  import {
+    GROUP_TITLES,
+    buildEntries,
+    buildGroupedEntries,
+    navigableIds,
+    type Entry,
+    type Group,
+  } from '../store/smart';
   import { mail } from '../sync/mail.svelte';
   import { ui } from '../ui.svelte';
   import CompactList from './CompactList.svelte';
@@ -16,20 +24,32 @@
   import MessageRow from './MessageRow.svelte';
   import SmartInboxTabs from './SmartInboxTabs.svelte';
 
-  let { view, threads, openId }: { view: string; threads: ThreadSummary[]; openId: string | null } =
-    $props();
+  let {
+    view,
+    threads,
+    openId,
+    groupBy = 'none',
+  }: {
+    view: string;
+    threads: ThreadSummary[];
+    openId: string | null;
+    /** A saved view's grouping; the inbox ignores it. */
+    groupBy?: ViewGroup;
+  } = $props();
 
   // Grouping only makes sense for the unified inbox; every other view is chronological.
   const mode = $derived(view === 'all_inboxes' ? settings.value.smartInbox : 'off');
   const density = $derived(settings.value.density);
   const entries = $derived(
-    buildEntries(threads, {
-      mode,
-      collapsed: settings.value.collapsedGroups,
-      hidden: settings.value.hiddenGroups,
-      tab: ui.inboxTab,
-      dates: view === 'all_inboxes' || view === 'inbox',
-    }),
+    mode === 'off' && groupBy !== 'none'
+      ? buildGroupedEntries(threads, groupBy, { mailbox: (id) => mail.mb.get(id) })
+      : buildEntries(threads, {
+          mode,
+          collapsed: settings.value.collapsedGroups,
+          hidden: settings.value.hiddenGroups,
+          tab: ui.inboxTab,
+          dates: view === 'all_inboxes' || view === 'inbox',
+        }),
   );
 
   $effect(() => {
@@ -269,7 +289,7 @@
   {entries}
   {density}
   label="Conversations"
-  resetKey="{view}|{mode}|{ui.inboxTab}"
+  resetKey="{view}|{mode}|{ui.inboxTab}|{groupBy}"
   noGhosts={() => Date.now() < quietUntil}
   scrollToKey={list.cursorId}
   activeKey={list.cursorId}
