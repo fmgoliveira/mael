@@ -193,6 +193,13 @@ async fn sync_mailbox_inner(
         Some(&new_cursor),
     )
     .await?;
+    mael_store::health::touch_mailbox_synced(
+        &mut *store.pool().acquire().await?,
+        &lm.id,
+        &account.id,
+        now_ms_local(),
+    )
+    .await?;
     refresh_mailbox_counts(store, &lm.id).await?;
     Ok((sink.changed, sink.removed, sink.arrivals))
 }
@@ -268,6 +275,7 @@ pub async fn sync_account(
             // later pass instead of failing this one (and retrying the whole batch in a loop).
             Err(e) if e.is_transient() => {
                 tracing::info!(account = %account.id, error = %e, "background bodies paused until the next pass");
+                record_if_rate_limited(store, &account.id, &e).await;
                 break;
             }
             Err(e) => return Err(e.into()),
@@ -393,4 +401,27 @@ pub async fn ensure_threading(
         "conversations re-threaded"
     );
     Ok(report.moved)
+}
+
+fn now_ms_local() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Remembers a throttling or quota error for the health page. Failures to record are ignored.
+pub(crate) async fn record_if_rate_limited(store: &Store, account_id: &str, e: &ProviderError) {
+    if !e.is_rate_limited() {
+        return;
+    }
+    if let Ok(mut conn) = store.pool().acquire().await {
+        let _ = mael_store::health::record_sync_event(
+            &mut conn,
+            account_id,
+            "rate_limited",
+            &e.to_string(),
+            now_ms_local(),
+        )
+        .await;
+    }
 }

@@ -111,6 +111,7 @@ fun InboxScreen(
     // Only a pull the person made shows the pull handle; automatic syncs stay invisible.
     val refreshing by vm.pulling.collectAsStateWithLifecycle()
     val offline by vm.offline.collectAsStateWithLifecycle()
+    val attention by container.attention.collectAsStateWithLifecycle()
     // Startup timing (adb `am start -W`, Play vitals): the app is usable once the first rows are drawn,
     // or the inbox is known to be empty. Reported once per activity.
     ReportDrawnWhen { state.entries.isNotEmpty() || state.loaded }
@@ -240,6 +241,7 @@ fun InboxScreen(
             scheduledCount = scheduledCount,
             onOpenView = onOpenView,
             onScheduled = onScheduled,
+            attention = attention,
         )
     }
 

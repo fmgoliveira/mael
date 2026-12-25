@@ -17,6 +17,7 @@ import app.mael.data.proto.Rule
 import app.mael.data.proto.RuleOrder
 import app.mael.data.proto.RuleTest
 import app.mael.data.proto.Signature
+import app.mael.data.proto.StatusResponse
 import app.mael.data.proto.Template
 import java.net.URLEncoder
 import kotlinx.serialization.builtins.ListSerializer
@@ -30,6 +31,9 @@ class SettingsRepository(private val api: ApiClient, private val afterChange: su
     private fun enc(id: String) = URLEncoder.encode(id, "UTF-8")
 
     private suspend fun <T> changing(block: suspend () -> T): T = block().also { runCatching { afterChange() } }
+
+    /** The server health page (`GET /status`). */
+    suspend fun status(): StatusResponse = api.get("status", StatusResponse.serializer())
 
     // Accounts
 

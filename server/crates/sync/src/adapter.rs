@@ -38,6 +38,18 @@ pub enum ProviderError {
 }
 
 impl ProviderError {
+    /// Whether the provider throttled us or reported an exhausted quota. The adapters report
+    /// both as `Offline` with the provider's wording, so this looks at the text.
+    pub fn is_rate_limited(&self) -> bool {
+        let ProviderError::Offline(m) = self else {
+            return false;
+        };
+        let m = m.to_ascii_lowercase();
+        ["rate limit", "429", "too many requests", "throttl", "quota"]
+            .iter()
+            .any(|k| m.contains(k))
+    }
+
     /// Whether the call is worth retrying later without any user action.
     pub fn is_transient(&self) -> bool {
         matches!(self, ProviderError::Offline(_) | ProviderError::Protocol(_))
@@ -469,5 +481,19 @@ mod photo_tests {
         assert!(RemotePhoto::sniff(vec![0x89, b'P', b'N', b'G', 0, 0, 0]).is_some());
         assert!(RemotePhoto::sniff(vec![0xFF; MAX_PHOTO_BYTES + 1]).is_none());
         assert!(RemotePhoto::sniff(Vec::new()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod rate_limit_tests {
+    use super::ProviderError;
+
+    #[test]
+    fn throttling_is_told_from_plain_outages() {
+        assert!(ProviderError::Offline("rate limited: slow down".into()).is_rate_limited());
+        assert!(ProviderError::Offline("429 Too Many Requests: x".into()).is_rate_limited());
+        assert!(ProviderError::Offline("ApplicationThrottled".into()).is_rate_limited());
+        assert!(!ProviderError::Offline("connection reset".into()).is_rate_limited());
+        assert!(!ProviderError::Auth("quota".into()).is_rate_limited());
     }
 }
