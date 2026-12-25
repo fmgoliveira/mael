@@ -193,7 +193,7 @@ async fn unknown_expired_and_revoked_links_look_the_same() {
         fetch(&app, public(&revoked, "203.0.113.3", None)).await,
         fetch(&app, public(&unknown, "203.0.113.3", None)).await,
         fetch(&app, public("short", "203.0.113.3", None)).await,
-        fetch(&app, public("..%2F..%2Fetc%2Fpasswd", "203.0.113.3", None)).await,
+        fetch(&app, public("..%2F..%2Fetc%2Fhosts", "203.0.113.3", None)).await,
     ];
     for (s, h, body) in &answers {
         assert_eq!(*s, StatusCode::NOT_FOUND);
