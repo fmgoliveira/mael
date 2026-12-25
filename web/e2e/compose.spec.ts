@@ -240,3 +240,76 @@ test('a template with blanks asks for them, then inserts', async ({ page, contex
   );
   await expect(win.getByLabel('Subject')).toHaveValue('Meeting Friday');
 });
+
+test('pre-send checks list findings; Go back keeps the window, Send anyway sends', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 5 });
+  server.warnings = [
+    {
+      kind: 'recipient_typo',
+      recipient: 'jhon@x.test',
+      other: 'john@x.test',
+      count: null,
+    },
+    { kind: 'recipient_reply_all', recipient: null, other: null, count: 12 },
+  ];
+  await installMock(context, server);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  const to = win.getByRole('combobox', { name: 'To' });
+  await to.fill('ex');
+  await to.press('ArrowDown');
+  await to.press('Enter');
+  const body = win.getByRole('textbox', { name: 'Message body' });
+  await body.click();
+  await body.pressSequentially('Please see the attached file.');
+
+  await win.getByRole('button', { name: /^Send/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Before you send' });
+  await expect(dialog).toBeVisible();
+  // The local check and both server findings are listed together; nothing has been sent yet.
+  await expect(
+    dialog.getByText('You mention an attachment, but nothing is attached.'),
+  ).toBeVisible();
+  await expect(dialog.getByText(/Did you mean john@x.test/)).toBeVisible();
+  await expect(dialog.getByText('This reply goes to 12 people.')).toBeVisible();
+  expect(server.opsReceived.map((o) => o.op)).not.toContain('send');
+  // "Go back" is the default action, so Enter cannot send a flagged message.
+  await expect(dialog.getByRole('button', { name: 'Go back' })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(win).toBeVisible();
+
+  await win.getByRole('button', { name: /^Send/ }).click();
+  await page.getByRole('button', { name: 'Send anyway' }).click();
+  await expect(win).toBeHidden();
+  await expect.poll(() => server.opsReceived.map((o) => o.op)).toContain('send');
+});
+
+test('a failing check endpoint never holds the message back', async ({ page, context }) => {
+  const server = new MockServer({ threads: 5 });
+  await installMock(context, server);
+  await context.route('**/api/v1/compose/check', (r) => r.abort());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  const to = win.getByRole('combobox', { name: 'To' });
+  await to.fill('ex');
+  await to.press('ArrowDown');
+  await to.press('Enter');
+  await win.getByRole('button', { name: /^Send/ }).click();
+  await expect(win).toBeHidden();
+  await expect.poll(() => server.opsReceived.map((o) => o.op)).toContain('send');
+});

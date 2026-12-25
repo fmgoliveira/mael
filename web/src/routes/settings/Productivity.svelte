@@ -7,6 +7,24 @@
     value: String(s),
     label: s === 0 ? 'Off' : `${s} seconds`,
   }));
+
+  const checks = [
+    {
+      key: 'presendAttachment',
+      name: 'Forgotten attachment',
+      sub: 'The text says “attached” or “anexo”, but no file is attached.',
+    },
+    {
+      key: 'presendAccount',
+      name: 'Wrong account',
+      sub: 'Replying from an address the mail was not sent to, or writing from an address the person has not heard from.',
+    },
+    {
+      key: 'presendRecipient',
+      name: 'Unusual recipient',
+      sub: 'A new address that looks like a typo, an outsider added to a reply, or a reply to more than ten people.',
+    },
+  ] as const;
 </script>
 
 <section>
@@ -33,6 +51,28 @@
         onchange={(v) => settings.setPref(UNDO_SECONDS, Number(v))}
       />
     </div>
+  </div>
+
+  <h3 class="s-label">Before sending</h3>
+  <p class="s-hint">
+    Mael asks you to double-check these. You can always send anyway, and a check that cannot run
+    never holds a message back.
+  </p>
+  <div class="s-card">
+    {#each checks as c (c.key)}
+      <div class="s-row">
+        <label class="grow" for="ps-{c.key}">
+          <div class="name">{c.name}</div>
+          <div class="sub">{c.sub}</div>
+        </label>
+        <input
+          id="ps-{c.key}"
+          type="checkbox"
+          checked={settings.value[c.key]}
+          onchange={(e) => settings.set(c.key, e.currentTarget.checked)}
+        />
+      </div>
+    {/each}
   </div>
 
   <h3 class="s-label">Gatekeeper</h3>

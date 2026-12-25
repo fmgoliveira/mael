@@ -12,6 +12,11 @@ import app.mael.AppContainer
 import app.mael.data.mail.Toast
 import app.mael.data.mail.Undoable
 import app.mael.data.proto.Address
+import app.mael.data.proto.ComposeCheckRequest
+import app.mael.data.proto.ComposeCheckResponse
+import app.mael.data.proto.ComposeKind
+import app.mael.data.proto.TrustRecipient
+import kotlinx.coroutines.withTimeoutOrNull
 import app.mael.data.proto.Draft
 import app.mael.data.proto.DraftAttachment
 import app.mael.data.proto.DraftList
@@ -52,6 +57,9 @@ private const val AUTOSAVE_MS = 2_000L
 
 enum class SaveStatus { Idle, Saving, Saved }
 
+/** What the pre-send checks found for a message that has not been queued yet. */
+data class PendingSend(val findings: List<Finding>, val at: Long?)
+
 /** A template and the blanks the person has to answer before it is inserted. */
 data class TemplateFill(val template: Template, val blanks: List<Blank>)
 
@@ -76,6 +84,8 @@ data class ComposerState(
     val remindDays: Int? = null,
     /** A template waiting for its blanks to be filled in. */
     val templateFill: TemplateFill? = null,
+    /** Findings of the pre-send checks, waiting for "Go back" or "Send anyway". */
+    val preSend: PendingSend? = null,
 ) {
     val identity: Identity? get() = identities.firstOrNull { it.id == identityId }
 }
@@ -124,6 +134,9 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
 
     private val draftId = route.draftId ?: UUID.randomUUID().toString()
     private var inReplyTo: String? = null
+
+    /** The message being forwarded (not saved in the draft: only the pre-send check needs it). */
+    private var forwardOf: String? = null
     private var quote: String? = null
     private var signatureId: String? = null
     private var signatureHtml = ""
@@ -308,6 +321,8 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             fill(cc, cc2)
             _state.update { it.copy(showCc = cc2.isNotEmpty()) }
             inReplyTo = m.id
+        } else {
+            forwardOf = m.id
         }
         quote = try {
             val body = c.mail.body(m.id)
@@ -483,13 +498,21 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
      * Queues the message. Without [at] it goes out after the undo window; with [at] (epoch ms) it waits for
      * that time. Undo takes it back into a draft either way.
      */
-    fun send(at: Long? = null, then: () -> Unit) {
+    fun send(at: Long? = null, then: () -> Unit, confirmed: Boolean = false) {
         val s = _state.value
         if (s.sending) return
         problem()?.let { p -> _state.update { it.copy(problem = p) }; return }
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             try {
+                if (!confirmed) {
+                    // Advice before the undo window starts; "Send anyway" comes back with `confirmed`.
+                    val findings = preSendFindings()
+                    if (findings.isNotEmpty()) {
+                        _state.update { it.copy(sending = false, preSend = PendingSend(findings, at)) }
+                        return@launch
+                    }
+                }
                 touched = true
                 autosave?.cancel()
                 val draft = toDraft()
@@ -508,6 +531,50 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             } catch (_: Exception) {
                 _state.update { it.copy(sending = false, problem = "Couldn't queue the message. It is saved as a draft.") }
             }
+        }
+    }
+
+    /** All findings for the message about to go out; a slow or unreachable server only means fewer checks. */
+    private suspend fun preSendFindings(): List<Finding> {
+        val out = mutableListOf<Finding>()
+        val s = _state.value
+        if (settings.presendAttachment && forgottenAttachment(bridge.getHtml(), s.attachments)) out += AttachmentFinding
+        if (settings.presendAccount || settings.presendRecipient) {
+            val request = ComposeCheckRequest(
+                identityId = s.identityId,
+                kind = when {
+                    inReplyTo != null -> ComposeKind.Reply
+                    forwardOf != null -> ComposeKind.Forward
+                    else -> ComposeKind.New
+                },
+                source = inReplyTo ?: forwardOf,
+                to = recipients(to).first.map { it.email },
+                cc = recipients(cc).first.map { it.email },
+                bcc = recipients(bcc).first.map { it.email },
+                checkAccount = settings.presendAccount,
+                checkRecipients = settings.presendRecipient,
+            )
+            val answer = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
+                runCatching { c.api.post("compose/check", request, ComposeCheckRequest.serializer(), ComposeCheckResponse.serializer()) }.getOrNull()
+            }
+            if (answer != null) out += answer.warnings.map(::describe)
+        }
+        return out
+    }
+
+    fun dismissPreSend() = _state.update { it.copy(preSend = null) }
+
+    /** "Don't warn about this recipient again": remembered on the server, and the finding goes away. */
+    fun trustRecipient(email: String, then: (PendingSend) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching { c.api.postIgnoring("compose/trust", TrustRecipient(email), TrustRecipient.serializer()) }.isSuccess
+            if (!ok) {
+                notices.tryEmit("Couldn't save that. Try again.")
+                return@launch
+            }
+            val p = _state.value.preSend ?: return@launch
+            val left = p.copy(findings = p.findings.filter { it.trust != email })
+            if (left.findings.isEmpty()) then(left) else _state.update { it.copy(preSend = left) }
         }
     }
 

@@ -4,6 +4,7 @@ mod accounts;
 mod auth;
 mod avatars;
 mod changes;
+mod compose;
 mod error;
 mod events;
 mod health;
@@ -86,6 +87,7 @@ pub fn router(state: AppState) -> Router {
         .merge(threads::routes())
         .merge(uploads::routes())
         .merge(library::routes())
+        .merge(compose::routes())
         .merge(productivity::routes())
         .merge(search::routes())
         .merge(avatars::routes())

@@ -10,6 +10,7 @@
   import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import SendMenu from './SendMenu.svelte';
+  import PreSendDialog from './PreSendDialog.svelte';
   import TemplateFillDialog from './TemplateFillDialog.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
@@ -337,6 +338,15 @@
       </div>
     {/each}
   </div>
+{/if}
+
+{#if composer.presend}
+  <PreSendDialog
+    findings={composer.presend.findings}
+    ontrust={(email) => void composer.trustFinding(email)}
+    onback={() => (composer.presend = null)}
+    onsend={() => composer.sendAnyway()}
+  />
 {/if}
 
 {#if composer.fill}

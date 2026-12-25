@@ -13,6 +13,7 @@ pub mod avatars;
 pub mod blobs;
 pub mod changes;
 mod codec;
+pub mod compose_check;
 pub mod contacts;
 pub mod drafts;
 pub mod images;

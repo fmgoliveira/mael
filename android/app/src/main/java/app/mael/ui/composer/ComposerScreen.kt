@@ -208,6 +208,14 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
             }
         }
     }
+    state.preSend?.let { p ->
+        PreSendDialog(
+            p,
+            onBack = vm::dismissPreSend,
+            onSend = { vm.send(p.at, onClose, confirmed = true) },
+            onTrust = { email -> vm.trustRecipient(email) { left -> vm.send(left.at, onClose, confirmed = true) } },
+        )
+    }
     state.templateFill?.let { f ->
         TemplateFillDialog(f, onInsert = { vm.insertTemplate(f.template, it) }, onDismiss = vm::cancelTemplateFill)
     }
@@ -637,4 +645,31 @@ private fun TemplateFillDialog(fill: TemplateFill, onInsert: (Map<String, String
         }
     }
     LaunchedEffect(fill) { runCatching { first.requestFocus() } }
+}
+
+/** Lists what the pre-send checks found; nothing here blocks, "Send anyway" always goes. */
+@Composable
+private fun PreSendDialog(pending: PendingSend, onBack: () -> Unit, onSend: () -> Unit, onTrust: (String) -> Unit) {
+    val colors = MaelTheme.colors
+    Dialog(
+        visible = true,
+        onDismiss = onBack,
+        title = "Before you send",
+        actions = {
+            Button("Send anyway", onClick = onSend, variant = ButtonVariant.Ghost)
+            Button("Go back", onClick = onBack, variant = ButtonVariant.Primary)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3)) {
+            for (f in pending.findings) {
+                Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
+                    Text(f.text, style = MaelTheme.type.body, color = colors.ink)
+                    Text(f.why, style = MaelTheme.type.label, color = colors.inkMuted)
+                    f.trust?.let { email ->
+                        Button("Don\u2019t warn about this recipient again", onClick = { onTrust(email) }, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+                    }
+                }
+            }
+        }
+    }
 }

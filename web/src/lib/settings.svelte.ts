@@ -28,6 +28,12 @@ export interface Settings {
   signatureDelimiter: boolean;
   /** Dark theme: remap the colours of simple styled mail (smart dark mode); designed mail stays on a light card. */
   darkMail: boolean;
+  /** Warn before sending when the text mentions an attachment and nothing is attached. */
+  presendAttachment: boolean;
+  /** Warn about sending from an address the other person has not heard from. */
+  presendAccount: boolean;
+  /** Warn about unusual recipients: typos, outsiders in a reply, reply-all to a crowd. */
+  presendRecipient: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -44,6 +50,9 @@ export const DEFAULTS: Settings = {
   signatureAbove: true,
   signatureDelimiter: false,
   darkMail: true,
+  presendAttachment: true,
+  presendAccount: true,
+  presendRecipient: true,
 };
 
 /** Settings that follow the person to every device. The rest describe this screen or this device. */
@@ -58,6 +67,9 @@ export const SYNCED: readonly (keyof Settings)[] = [
   'signatureAbove',
   'signatureDelimiter',
   'darkMail',
+  'presendAttachment',
+  'presendAccount',
+  'presendRecipient',
 ];
 
 const KEY = 'mael.settings';

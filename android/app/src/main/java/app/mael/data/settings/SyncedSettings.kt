@@ -24,6 +24,10 @@ data class SyncedSettings(
     val signatureAbove: Boolean = true,
     val signatureDelimiter: Boolean = false,
     val darkMail: Boolean = false,
+    /** Pre-send checks (#119): forgotten attachment, wrong account, unusual recipient. */
+    val presendAttachment: Boolean = true,
+    val presendAccount: Boolean = true,
+    val presendRecipient: Boolean = true,
     /** Seconds a sent message can be taken back (server preference, default 10). */
     val undoSeconds: Int = 10,
     /** Accounts whose Gatekeeper holds mail from new senders (server preference `gatekeeper.<account>`). */
@@ -58,6 +62,9 @@ data class SyncedSettings(
                 signatureAbove = map["signatureAbove"].bool() ?: d.signatureAbove,
                 signatureDelimiter = map["signatureDelimiter"].bool() ?: d.signatureDelimiter,
                 darkMail = map["darkMail"].bool() ?: d.darkMail,
+                presendAttachment = map["presendAttachment"].bool() ?: d.presendAttachment,
+                presendAccount = map["presendAccount"].bool() ?: d.presendAccount,
+                presendRecipient = map["presendRecipient"].bool() ?: d.presendRecipient,
                 undoSeconds = (map["undo_seconds"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: d.undoSeconds,
                 gatekeeper = map.filter { (k, v) -> k.startsWith(GATEKEEPER) && k != BLOCK_ACTION && v.bool() == true }
                     .keys.map { it.removePrefix(GATEKEEPER) }.toSet(),

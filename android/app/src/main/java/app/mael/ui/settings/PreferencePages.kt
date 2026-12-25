@@ -127,6 +127,18 @@ internal fun AppearancePage(container: AppContainer, onBack: () -> Unit) {
                 Toggle(synced.darkMail, { set("darkMail", JsonPrimitive(it)) }, "Dark mode for styled mail")
             }
         }
+        SectionLabel("Before sending")
+        SettingsCard {
+            SettingsRow("Forgotten attachment", hint = "The text says \u201cattached\u201d or \u201canexo\u201d, but no file is attached.", first = true) {
+                Toggle(synced.presendAttachment, { set("presendAttachment", JsonPrimitive(it)) }, "Warn about a forgotten attachment")
+            }
+            SettingsRow("Wrong account", hint = "Replying from an address the mail was not sent to, or writing from an address the person has not heard from.") {
+                Toggle(synced.presendAccount, { set("presendAccount", JsonPrimitive(it)) }, "Warn about the wrong account")
+            }
+            SettingsRow("Unusual recipient", hint = "A new address that looks like a typo, an outsider added to a reply, or a reply to more than ten people.") {
+                Toggle(synced.presendRecipient, { set("presendRecipient", JsonPrimitive(it)) }, "Warn about unusual recipients")
+            }
+        }
         SectionLabel("General")
         SettingsCard {
             SettingsRow("Theme", first = true, stacked = true) {

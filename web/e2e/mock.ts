@@ -73,6 +73,9 @@ export class MockServer {
   messages = new Map<string, Message>();
   bodies = new Map<string, MessageBody>();
   opsReceived: OpEnvelope[] = [];
+  /** What POST /compose/check answers, and the requests it received. */
+  warnings: Record<string, unknown>[] = [];
+  checks: Record<string, unknown>[] = [];
   templates: { id: string; name: string; subject: string | null; html: string }[] = [];
   seenOpIds = new Set<string>();
   sockets: { send: (m: string) => void }[] = [];
@@ -386,6 +389,11 @@ export async function installMock(
     }
     if (path === '/drafts') return json(route, { drafts: [...server.drafts.values()] });
     if (path === '/signatures') return json(route, server.signatures);
+    if (path === '/compose/check' && method === 'POST') {
+      server.checks.push(req.postDataJSON() as Record<string, unknown>);
+      return json(route, { warnings: server.warnings });
+    }
+    if (path === '/compose/trust' && method === 'POST') return route.fulfill({ status: 204 });
     if (path === '/templates') return json(route, server.templates);
     if (path === '/views') return json(route, []);
     if (path === '/scheduled') return json(route, server.scheduled);

@@ -14,6 +14,7 @@ import { toasts } from '../toast.svelte';
 import { ui, type ComposeRequest } from '../ui.svelte';
 import { toPlainText } from '../editor/serialize';
 import { draftBody } from './body';
+import { preSend, trustRecipient, type Finding } from './presend';
 import { blanksFor, resolveTemplate, type Blank, type VarContext } from './template-vars';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
 
@@ -47,6 +48,8 @@ export interface ComposeWindow {
   quote: string | null;
   quoteOpen: boolean;
   inReplyTo: string | null;
+  /** The message being forwarded (not saved in the draft: only the pre-send check needs it). */
+  forwardOf: string | null;
   /** Signature in use (a library id) and its HTML, kept outside the editor like the quote. */
   signatureId: string | null;
   signatureHtml: string;
@@ -70,6 +73,8 @@ class Composer {
   windows = $state<ComposeWindow[]>([]);
   /** A template waiting for the person to fill its blanks (the dialog in ComposeDock). */
   fill = $state<{ id: string; template: Template; blanks: Blank[] } | null>(null);
+  /** Findings of the pre-send checks waiting for "Go back" or "Send anyway" (the dialog in ComposeDock). */
+  presend = $state<{ id: string; at: number | null; findings: Finding[] } | null>(null);
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
@@ -111,6 +116,7 @@ class Composer {
       quote: null,
       quoteOpen: false,
       inReplyTo: null,
+      forwardOf: null,
       signatureId: null,
       signatureHtml: '',
       attachments: [],
@@ -229,6 +235,8 @@ class Composer {
       base.cc = r.cc;
       base.showCc = r.cc.length > 0;
       base.inReplyTo = m.id;
+    } else {
+      base.forwardOf = m.id;
     }
     try {
       const body = await loadBody(m.id);
@@ -479,11 +487,29 @@ class Composer {
    * Queues the message. Without `at` it goes out after the undo window; with `at` (epoch ms) it
    * waits for that time. Either way Undo takes it back into a draft and reopens the window.
    */
-  async send(id: string, at: number | null = null): Promise<boolean> {
+  async send(id: string, at: number | null = null, confirmed = false): Promise<boolean> {
     const w = this.get(id);
     if (!w || w.sending || this.problem(w)) return false;
     w.sending = true;
     try {
+      if (!confirmed) {
+        // Advice before the undo window starts; the dialog calls back with `confirmed`.
+        const findings = await preSend({
+          editorHtml: w.editorHtml,
+          attachments: w.attachments,
+          identityId: w.identityId,
+          kind: w.inReplyTo ? 'reply' : w.forwardOf ? 'forward' : 'new',
+          source: w.inReplyTo ?? w.forwardOf,
+          to: w.to.map((a) => a.email),
+          cc: w.cc.map((a) => a.email),
+          bcc: w.bcc.map((a) => a.email),
+        });
+        if (findings.length) {
+          this.presend = { id, at, findings };
+          w.sending = false;
+          return false;
+        }
+      }
       w.touched = true;
       clearTimeout(this.timers.get(id));
       const draft = await this.toDraft(w);
@@ -510,6 +536,28 @@ class Composer {
       toasts.show('Could not queue the message. It is saved as a draft.', { tone: 'error' });
       return false;
     }
+  }
+
+  /** "Send anyway" in the pre-send dialog. */
+  sendAnyway(): void {
+    const p = this.presend;
+    if (!p) return;
+    this.presend = null;
+    void this.send(p.id, p.at, true);
+  }
+
+  /** "Don't warn about this recipient again": remembered on the server, and the finding goes away. */
+  async trustFinding(email: string): Promise<void> {
+    const p = this.presend;
+    if (!p) return;
+    try {
+      await trustRecipient(email);
+    } catch {
+      toasts.show('Could not save that. Try again.', { tone: 'error' });
+      return;
+    }
+    p.findings = p.findings.filter((f) => f.trust !== email);
+    if (!p.findings.length) this.sendAnyway();
   }
 
   /** Undo for a send: the message is a draft again and its window opens. */
