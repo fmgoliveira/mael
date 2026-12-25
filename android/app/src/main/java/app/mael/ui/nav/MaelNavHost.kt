@@ -77,12 +77,12 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                 screen<Routes.Inbox> {
                     InboxScreen(
                         container = container,
-                        onOpenThread = { nav.navigate(Routes.Thread(it)) },
+                        onOpenThread = { SharedThreadTarget.id = it; nav.navigate(Routes.Thread(it)) },
                         onCompose = { nav.navigate(Routes.Composer()) },
                         onEditDraft = { nav.navigate(Routes.Composer(mode = "draft", draftId = it)) },
                         onSettings = { nav.navigate(Routes.Settings) },
                         onSearch = { nav.navigate(Routes.Search()) },
-                        onOpenView = { v -> nav.navigate(Routes.Search(v.filter, v.name, v.sort.name)) },
+                        onOpenView = { v -> nav.navigate(Routes.Search(v.filter, v.name, v.sort.name, v.groupBy.name)) },
                         onScheduled = { nav.navigate(Routes.Scheduled) },
                     )
                 }
@@ -92,8 +92,9 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                         initial = entry.toRoute<Routes.Search>().q,
                         title = entry.toRoute<Routes.Search>().title,
                         sort = entry.toRoute<Routes.Search>().sort,
+                        group = entry.toRoute<Routes.Search>().group,
                         onBack = { nav.popBackStack() },
-                        onOpenThread = { nav.navigate(Routes.Thread(it)) },
+                        onOpenThread = { SharedThreadTarget.id = it; nav.navigate(Routes.Thread(it)) },
                     )
                 }
                 screen<Routes.Scheduled> {
