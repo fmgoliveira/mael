@@ -237,6 +237,15 @@ private fun Results(
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     val colorOf = if (accounts.size > 1) accounts.associate { it.id to it.color } else emptyMap()
     val list = rememberLazyListState()
+    val entries = remember(s.results, sort, group, mailboxes) {
+        val sorted = when (sort) {
+            "DateAsc" -> s.results.sortedBy { it.lastDate }
+            "UnreadFirst" -> s.results.sortedWith(compareByDescending<app.mael.data.proto.ThreadSummary> { it.unread }.thenByDescending { it.lastDate })
+            else -> s.results
+        }
+        val by = app.mael.data.proto.ViewGroup.entries.firstOrNull { it.name == group } ?: app.mael.data.proto.ViewGroup.None
+        buildGroupedEntries(sorted, by, mailboxes.associateBy { it.id })
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
@@ -247,15 +256,6 @@ private fun Results(
         }
         if (s.answered && !s.loading && s.results.isEmpty()) {
             item("none") { Note("Nothing matches. Searching older mail may help.") }
-        }
-        val entries = remember(s.results, sort, group, mailboxes) {
-            val sorted = when (sort) {
-                "DateAsc" -> s.results.sortedBy { it.lastDate }
-                "UnreadFirst" -> s.results.sortedWith(compareByDescending<app.mael.data.proto.ThreadSummary> { it.unread }.thenByDescending { it.lastDate })
-                else -> s.results
-            }
-            val by = app.mael.data.proto.ViewGroup.entries.firstOrNull { it.name == group } ?: app.mael.data.proto.ViewGroup.None
-            buildGroupedEntries(sorted, by, mailboxes.associateBy { it.id })
         }
         items(entries, key = { it.key }) { e ->
             when (e) {
