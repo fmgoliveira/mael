@@ -333,6 +333,7 @@ fn record(t: &ThreadMsg, subject: &str, thread: &str) -> MessageRecord {
         }],
         subject_norm: t.subject_norm.clone(),
         reply_like: t.reply_like,
+        trackers: None,
     }
 }
 

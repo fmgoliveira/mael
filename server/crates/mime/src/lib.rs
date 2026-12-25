@@ -10,6 +10,7 @@ pub mod ical;
 mod parse;
 mod sanitize;
 mod snippet;
+pub mod trackers;
 
 pub use build::{
     build, build_draft, extract_data_images, html_to_plain, prepare_submission, BuildError,

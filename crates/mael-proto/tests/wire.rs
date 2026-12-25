@@ -421,6 +421,10 @@ fn core_types_round_trip() {
         snippet: "s".into(),
         has_attachments: false,
         size: 1234,
+        trackers: Some(vec![TrackerHit {
+            host: "t.example.com".into(),
+            kind: TrackerKind::Pixel,
+        }]),
     });
 }
 

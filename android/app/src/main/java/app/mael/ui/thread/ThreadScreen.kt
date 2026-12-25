@@ -468,6 +468,7 @@ private fun OpenContent(
             ) {
                 Text(if (details) "Hide details" else "Details", style = MaelTheme.type.caption, color = colors.inkSubtle)
             }
+            if (!message.flags.draft) TrackerChip(message.trackers, message.id)
             val look = (body as? BodyState.Ready)?.body?.let(::darkLook)
             if (colors.isDark && look != null && look != DarkLook.Plain) {
                 val isDark = if (look == DarkLook.OwnDark) !original else dark

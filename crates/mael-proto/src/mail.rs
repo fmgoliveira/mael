@@ -257,6 +257,29 @@ pub struct MessageHeaders {
     pub references: Vec<String>,
 }
 
+/// How a tracker was found in a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TrackerKind {
+    /// An image from a known tracking host.
+    Pixel,
+    /// A 1x1 or hidden image from any host.
+    Beacon,
+    /// A link through a known click-tracking redirector.
+    Link,
+}
+
+/// One known tracker found in a message. Only the host is kept, never the URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TrackerHit {
+    /// Host name of the tracker.
+    pub host: String,
+    /// How it was found.
+    pub kind: TrackerKind,
+}
+
 /// Per-message flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -294,6 +317,11 @@ pub struct Message {
     /// Size in bytes.
     #[ts(type = "number")]
     pub size: u64,
+    /// Known trackers found in the body. `None` until the body has been analysed (not cached
+    /// yet); empty when it was analysed and none were found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trackers: Option<Vec<TrackerHit>>,
 }
 
 /// A draft being composed. Saved with the `save_draft` op and synced to every device.

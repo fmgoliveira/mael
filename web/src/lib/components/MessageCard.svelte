@@ -15,6 +15,7 @@
   import LabelChip from './LabelChip.svelte';
   import MessageFrame from './MessageFrame.svelte';
   import SenderPopover from './SenderPopover.svelte';
+  import TrackerChip from './TrackerChip.svelte';
 
   let {
     message,
@@ -89,6 +90,7 @@
         <span class="t-heading">{displayName(from)}</span>
         {#if isDraft}<LabelChip text="Draft" tone="danger" />{/if}
         {#if expanded && from}<SenderPopover address={from} />{/if}
+        {#if expanded && !isDraft}<TrackerChip hits={message.trackers} />{/if}
       </div>
       {#if expanded}
         <div class="sub">{recipients}</div>

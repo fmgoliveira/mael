@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use mael_core::crypto::sha256_hex;
-use mael_mime::{parse, sanitize_html, ParsedMessage, SanitizeOptions};
-use mael_proto::{MailboxRole, MessageHeaders, Timestamp};
+use mael_mime::{parse, sanitize_html, trackers, ParsedMessage, SanitizeOptions};
+use mael_proto::{MailboxRole, MessageHeaders, Timestamp, TrackerHit};
 use mael_store::accounts::{get_account, list_identities};
 use mael_store::attachments::{replace_attachments, AttachmentRecord};
 use mael_store::blobs::BlobStore;
@@ -13,8 +13,8 @@ use mael_store::drafts::{claim_mirror, mirror_owner, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
-    list_headerless_with_body, remove_placement, set_body_refs, set_thread_key, upsert_message,
-    BodyRefs, MessageRecord, Placement,
+    list_headerless_with_body, list_unanalysed, remove_placement, set_body_refs, set_thread_key,
+    set_trackers, upsert_message, BodyRefs, MessageRecord, Placement,
 };
 use mael_store::provider_scheduled::{self, ProviderScheduled, ID_PREFIX};
 use mael_store::senders::{
@@ -83,6 +83,7 @@ fn store_err(e: impl std::fmt::Display) -> ProviderError {
 /// Blob hashes produced for a fully fetched message.
 struct StoredBody {
     refs: BodyRefs,
+    trackers: Vec<TrackerHit>,
     attachments: Vec<AttachmentRecord>,
 }
 
@@ -93,12 +94,13 @@ async fn put_body_blobs(
     parsed: &ParsedMessage,
 ) -> std::io::Result<StoredBody> {
     let raw_hash = blobs.put_bytes(raw).await?;
+    let mut found = Vec::new();
     let html_hash = match &parsed.html {
-        Some(h) => Some(
-            blobs
-                .put_bytes(sanitize_html(h, &SanitizeOptions { message_id }).as_bytes())
-                .await?,
-        ),
+        Some(h) => {
+            let clean = sanitize_html(h, &SanitizeOptions { message_id });
+            found = trackers::analyse(&clean);
+            Some(blobs.put_bytes(clean.as_bytes()).await?)
+        }
         None => None,
     };
     let text_hash = match &parsed.text {
@@ -120,6 +122,7 @@ async fn put_body_blobs(
         });
     }
     Ok(StoredBody {
+        trackers: found,
         refs: BodyRefs {
             raw: Some(raw_hash),
             html: html_hash,
@@ -169,6 +172,7 @@ fn to_record(
         }],
         subject_norm,
         reply_like,
+        trackers: None,
     }
 }
 
@@ -422,6 +426,7 @@ pub async fn apply_delta_with_arrivals(
                 .changed()
                 .then(|| changed += 1);
             set_body_refs(&mut tx, &p.id, &body.refs).await?;
+            set_trackers(&mut tx, &p.id, &body.trackers).await?;
             replace_attachments(&mut tx, &ctx.user_id, &p.id, &body.attachments).await?;
         } else if upsert_message(&mut tx, &record).await?.changed() {
             changed += 1;
@@ -647,11 +652,52 @@ pub async fn store_body(
     record.size = raw.len() as u64;
     upsert_message(&mut tx, &record).await?;
     set_body_refs(&mut tx, message_id, &body.refs).await?;
+    set_trackers(&mut tx, message_id, &body.trackers).await?;
     replace_attachments(&mut tx, user_id, message_id, &body.attachments).await?;
     recompute_thread(&mut tx, user_id, &record.thread_id).await?;
     tx.commit().await?;
     store.announce().await;
     Ok(())
+}
+
+/// Analyses cached bodies that predate tracker detection, in small batches that give the
+/// executor room between them. Returns how many messages were analysed. Run it in the background
+/// after start-up.
+pub async fn analyse_cached_trackers(
+    store: &Store,
+    blobs: &BlobStore,
+) -> Result<usize, StoreError> {
+    const BATCH: i64 = 50;
+    let mut total = 0;
+    loop {
+        let rows = {
+            let mut conn = store.pool().acquire().await?;
+            list_unanalysed(&mut conn, BATCH).await?
+        };
+        if rows.is_empty() {
+            break;
+        }
+        let n = rows.len();
+        let mut tx = store.begin().await?;
+        for (id, html_blob) in rows {
+            let hits = match blobs.get_bytes(&html_blob).await {
+                Ok(b) => trackers::analyse(&String::from_utf8_lossy(&b)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "a stored message body could not be read");
+                    Vec::new()
+                }
+            };
+            set_trackers(&mut tx, &id, &hits).await?;
+        }
+        tx.commit().await?;
+        total += n;
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    if total > 0 {
+        store.announce().await;
+    }
+    Ok(total)
 }
 
 /// Whether parsed headers carry nothing at all: no subject, sender, recipients or Message-ID.

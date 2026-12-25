@@ -56,6 +56,8 @@ pub struct MessageRecord {
     pub subject_norm: String,
     /// The subject carried a reply/forward prefix.
     pub reply_like: bool,
+    /// Known trackers in the body; `None` until the body has been analysed.
+    pub trackers: Option<Vec<mael_proto::TrackerHit>>,
 }
 
 impl MessageRecord {
@@ -75,6 +77,7 @@ impl MessageRecord {
             snippet: self.snippet.clone(),
             has_attachments: self.has_attachments,
             size: self.size,
+            trackers: self.trackers.clone(),
         }
     }
 }
@@ -133,6 +136,10 @@ async fn from_row(
         placements,
         subject_norm: r.get("subject_norm"),
         reply_like: r.get("reply_like"),
+        trackers: r
+            .get::<Option<&str>, _>("trackers")
+            .map(from_json)
+            .transpose()?,
         id,
     })
 }
@@ -897,4 +904,60 @@ pub async fn add_placement(
     .await?;
     touch(conn, "message", "message", user_id, message_id, false).await?;
     Ok(())
+}
+
+/// Stores the trackers found in a message body. Messages in a Sent mailbox and drafts are stored
+/// as "none" whatever was found, so no chip is shown on mail Francisco wrote. Clients are only
+/// told (modseq bump) when a message gains or changes hits.
+pub async fn set_trackers(
+    conn: &mut SqliteConnection,
+    id: &str,
+    hits: &[mael_proto::TrackerHit],
+) -> Result<()> {
+    let own: bool = sqlx::query_scalar(
+        "SELECT m.draft OR EXISTS (SELECT 1 FROM message_mailbox mm JOIN mailbox b ON b.id = mm.mailbox_id
+                                   WHERE mm.message_id = m.id AND b.role = 'sent')
+         FROM message m WHERE m.id = ?1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
+    let hits = if own { &[][..] } else { hits };
+    let json = to_json(&hits);
+    let before: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT trackers, user_id FROM message WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before, user_id)) = before else {
+        return Ok(());
+    };
+    if before.as_deref() == Some(json.as_str()) {
+        return Ok(());
+    }
+    sqlx::query("UPDATE message SET trackers = ?1 WHERE id = ?2")
+        .bind(&json)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    if !hits.is_empty() {
+        touch(conn, "message", "message", &user_id, id, false).await?;
+    }
+    Ok(())
+}
+
+/// Messages with a cached HTML body that has not been analysed for trackers yet, as
+/// `(message id, sanitized html blob)`, at most `limit`.
+pub async fn list_unanalysed(
+    conn: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, html_blob FROM message WHERE trackers IS NULL AND html_blob IS NOT NULL AND deleted = 0
+         ORDER BY id LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
 }

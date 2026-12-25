@@ -157,6 +157,17 @@ data class MessageFlags(
 )
 
 @Serializable
+enum class TrackerKind {
+    @SerialName("pixel") Pixel,
+    @SerialName("beacon") Beacon,
+    @SerialName("link") Link,
+}
+
+/** A known tracker found in a message body. Only the host is kept. */
+@Serializable
+data class TrackerHit(val host: String, val kind: TrackerKind)
+
+@Serializable
 data class Message(
     val id: MessageId,
     @SerialName("thread_id") val threadId: ThreadId,
@@ -167,6 +178,8 @@ data class Message(
     val snippet: String,
     @SerialName("has_attachments") val hasAttachments: Boolean,
     val size: Long,
+    /** Null until the body has been analysed; empty when no known tracker was found. */
+    val trackers: List<TrackerHit>? = null,
 )
 
 @Serializable

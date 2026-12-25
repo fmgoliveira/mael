@@ -72,6 +72,10 @@ fn message() -> Message {
         snippet: "Can you review the deck?".into(),
         has_attachments: true,
         size: 48_213,
+        trackers: Some(vec![TrackerHit {
+            host: "track.example.com".into(),
+            kind: TrackerKind::Pixel,
+        }]),
     }
 }
 

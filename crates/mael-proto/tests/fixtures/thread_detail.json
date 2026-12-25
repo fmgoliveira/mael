@@ -44,7 +44,13 @@
       ],
       "size": 48213,
       "snippet": "Can you review the deck?",
-      "thread_id": "t1"
+      "thread_id": "t1",
+      "trackers": [
+        {
+          "host": "track.example.com",
+          "kind": "pixel"
+        }
+      ]
     }
   ],
   "thread": {
