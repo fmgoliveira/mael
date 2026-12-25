@@ -131,7 +131,11 @@ mod tests {
         let root = Path::new("/tmp/mael-drag");
         let t = target(root, "../m", "a/b", "..\\..\\x.pdf");
         assert!(t.starts_with(root));
-        assert!(!t.to_string_lossy().contains(".."));
+        // Dots inside a name are harmless; what matters is that no component climbs out.
+        assert!(!t
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir)));
+        assert_eq!(t.strip_prefix(root).unwrap().components().count(), 3);
         assert!(target(root, "m", "1", "CON.txt").ends_with("attachment_CON.txt"));
     }
 
