@@ -48,9 +48,21 @@ What the example config does and why:
 | `proxy_http_version 1.1` + `Upgrade` / `Connection` headers on `/api/v1/events` | The live-update WebSocket |
 | `proxy_read_timeout 3600s` there | The socket idles for long periods; the default 60 s would drop it |
 | `client_max_body_size 50m` | Attachments |
+| `location = /api/v1/uploads/large` with `proxy_request_buffering off` and `client_max_body_size 1100m` | Large files for download links are streamed to disk, never held in memory (see below) |
+| `location /s/` with `access_log off` | Public download links; the secret is in the path |
 | `X-Forwarded-*` headers | Real client address and scheme |
 
 Check it end to end: `curl https://mail.example.com/api/v1/health`.
+
+### Download links for large attachments
+
+When a message's attachments add up to more than 20 MB (your setting), Mael offers to send them as a link to the file on your server instead. Anyone who has the address can download the file, with no sign-in, until it expires (1, 7, 14 or 30 days; 14 by default) or you revoke it under **Settings → Shared files**.
+
+- Set `MAEL_PUBLIC_URL` (for example `https://mail.example.com`): links are built from it, and none can be made without it.
+- `MAEL_SHARE_MAX_FILE` (default `1G`) is the largest file and `MAEL_SHARE_MAX_TOTAL` (default `5G`) is the most that live links may host together. Both take a size such as `500M` or `5G`. The server enforces them; the app only shows them.
+- Addresses are 256 random bits. Only their hash is stored, so the address cannot be shown again later: copy it when it is made. Unknown, expired and revoked links all answer with the same `404`, and an address that keeps asking for links that do not exist is slowed down (20 misses a minute).
+- Links only work while the server is running and reachable. Once a link expires or is revoked, an hourly sweep deletes the file, unless the same content is also a mail attachment, which is kept.
+- The `nginx.example.conf` blocks above must be in place: `/s/` has to reach Mael, and uploads of large files need `proxy_request_buffering off` and a body limit of at least `MAEL_SHARE_MAX_FILE`.
 
 ## 6. Backups
 

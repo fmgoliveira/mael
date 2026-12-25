@@ -74,6 +74,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0020_compose_check",
         include_str!("../migrations/0020_compose_check.sql"),
     ),
+    (
+        "0021_shared_file",
+        include_str!("../migrations/0021_shared_file.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {

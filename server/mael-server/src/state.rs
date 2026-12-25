@@ -40,4 +40,6 @@ pub struct AppState {
     pub img_allow_private: bool,
     /// Firebase sender; `None` when `MAEL_FCM_CREDENTIALS` is not set.
     pub push: Option<mael_push::FcmClient>,
+    /// Limits and rate limiter of the public download links.
+    pub shares: crate::shares::ShareConfig,
 }

@@ -28,6 +28,10 @@ pub fn routes() -> Router<AppState> {
             "/uploads",
             post(create).layer(DefaultBodyLimit::max(MAX_UPLOAD)),
         )
+        .route(
+            "/uploads/large",
+            post(create_large).layer(DefaultBodyLimit::disable()),
+        )
         .route("/uploads/{id}", get(show))
 }
 
@@ -118,6 +122,88 @@ async fn create(
             mime: rec.mime,
             size: rec.size,
             content_id: cid,
+        }),
+    ))
+}
+
+/// The body is streamed to disk, never held in memory, up to `MAEL_SHARE_MAX_FILE`. Files this big
+/// can only travel as a download link, so the answer is meant for `POST /shares`.
+async fn create_large(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthContext>,
+    Query(q): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<DraftAttachment>), ApiError> {
+    use futures_util::StreamExt;
+    use mael_store::blobs::PutError;
+    let too_large = |m: String| ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", m);
+    let max = state.shares.max_file;
+    let limit_text = format!("files over {} MB cannot be shared", max / 1_048_576);
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > max) {
+        return Err(too_large(limit_text));
+    }
+    // Refuse early when the storage cap could not take the file; `POST /shares` checks again.
+    if let Some(n) = declared {
+        let mut conn = state.store.pool().acquire().await?;
+        let used = mael_store::shares::used_bytes(&mut conn, &ctx.user_id, now_ms()).await?;
+        if used.saturating_add(n) > state.shares.max_total {
+            return Err(too_large(
+                "the server has no room left for shared files; revoke some links first".to_owned(),
+            ));
+        }
+    }
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or(v).trim().to_ascii_lowercase())
+        .filter(|v| v.contains('/') && v.len() <= 100)
+        .unwrap_or_else(|| "application/octet-stream".to_owned());
+    let mut pending = state.blobs.begin(max).await.map_err(ApiError::internal)?;
+    let mut stream = body.into_data_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(_) => {
+                pending.abort().await;
+                return Err(ApiError::bad_request("the upload was interrupted"));
+            }
+        };
+        match pending.write(&chunk).await {
+            Ok(()) => {}
+            Err(PutError::TooLarge) => return Err(too_large(limit_text)),
+            Err(PutError::Io(e)) => return Err(ApiError::internal(e)),
+        }
+    }
+    if pending.is_empty() {
+        pending.abort().await;
+        return Err(ApiError::bad_request("the file is empty"));
+    }
+    let size = pending.len();
+    let hash = pending.finish().await.map_err(ApiError::internal)?;
+    let rec = UploadRecord {
+        id: new_id(),
+        user_id: ctx.user_id.clone(),
+        filename: clean_filename(&q.filename),
+        mime,
+        size,
+        blob_hash: hash,
+        created_at: now_ms(),
+    };
+    let mut conn = state.store.pool().acquire().await?;
+    insert_upload(&mut conn, &rec).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DraftAttachment {
+            id: rec.id,
+            filename: rec.filename,
+            mime: rec.mime,
+            size: rec.size,
+            content_id: None,
         }),
     ))
 }

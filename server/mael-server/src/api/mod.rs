@@ -15,6 +15,8 @@ mod ops;
 mod productivity;
 mod push;
 mod search;
+pub mod share_public;
+mod shares;
 mod threads;
 mod uploads;
 
@@ -77,6 +79,7 @@ fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
 /// Routes in the protected group require a bearer token (see [`require_auth`]).
 pub fn router(state: AppState) -> Router {
     let trust_proxy = state.trust_proxy;
+    let state_for_public = state.clone();
     let cors = cors_layer(&state.cors_origins);
     let protected = Router::new()
         .merge(auth::protected_routes())
@@ -88,6 +91,7 @@ pub fn router(state: AppState) -> Router {
         .merge(uploads::routes())
         .merge(library::routes())
         .merge(compose::routes())
+        .merge(shares::routes())
         .merge(productivity::routes())
         .merge(search::routes())
         .merge(avatars::routes())
@@ -110,8 +114,11 @@ pub fn router(state: AppState) -> Router {
         None => v1,
     };
 
+    // The public download links live outside the API: no bearer token, their own limits.
+    let public = share_public::routes().with_state(state_for_public);
     Router::new()
         .nest("/api/v1", v1)
+        .merge(public)
         .fallback(crate::static_files::handler)
         .layer(middleware::from_fn_with_state(
             trust_proxy,
@@ -125,7 +132,10 @@ pub fn router(state: AppState) -> Router {
                     .get(&REQUEST_ID)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("-");
-                tracing::info_span!("request", method = %req.method(), path = %req.uri().path(), request_id = %id)
+                // A download link carries its secret in the path: never log it.
+                let path = req.uri().path();
+                let path = if path.starts_with("/s/") { "/s/[token]" } else { path };
+                tracing::info_span!("request", method = %req.method(), path = %path, request_id = %id)
             }),
         )
         .layer(PropagateRequestIdLayer::new(REQUEST_ID))

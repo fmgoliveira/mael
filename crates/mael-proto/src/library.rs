@@ -277,3 +277,76 @@ pub struct TrustRecipient {
     /// Address that stops raising unusual-recipient warnings.
     pub email: String,
 }
+
+/// Body of `POST /api/v1/shares`: turn an uploaded file into a download link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareCreate {
+    /// Upload id from `POST /api/v1/uploads` or `/uploads/large`.
+    pub upload_id: String,
+    /// How long the link works: 1, 7, 14 or 30 days.
+    pub expires_in_days: u32,
+    /// The draft the link is for. Links of a draft that is deleted unsent are revoked.
+    pub draft_id: Option<String>,
+}
+
+/// A new link. This is the only time the address is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareCreated {
+    /// Share id, for the list and for revoking.
+    pub id: String,
+    /// The public address.
+    pub url: String,
+    /// File name.
+    pub filename: String,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Expiry, unix ms.
+    #[ts(type = "number")]
+    pub expires_at: i64,
+}
+
+/// One entry of `GET /api/v1/shares`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Share {
+    /// Share id.
+    pub id: String,
+    /// File name.
+    pub filename: String,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Creation time, unix ms.
+    #[ts(type = "number")]
+    pub created_at: i64,
+    /// Expiry, unix ms.
+    #[ts(type = "number")]
+    pub expires_at: i64,
+    /// Whether the link was revoked.
+    pub revoked: bool,
+    /// How many times a download was started.
+    #[ts(type = "number")]
+    pub downloads: i64,
+}
+
+/// Response of `GET /api/v1/shares`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareList {
+    /// Links, newest first.
+    pub shares: Vec<Share>,
+    /// Bytes hosted by links that still work.
+    #[ts(type = "number")]
+    pub used: u64,
+    /// The most that may be hosted (`MAEL_SHARE_MAX_TOTAL`).
+    #[ts(type = "number")]
+    pub cap: u64,
+    /// The largest single file (`MAEL_SHARE_MAX_FILE`).
+    #[ts(type = "number")]
+    pub max_file: u64,
+    /// False when `MAEL_PUBLIC_URL` is not set, so no link can be made.
+    pub available: bool,
+}

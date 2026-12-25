@@ -41,6 +41,82 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 
+/// A blob being written piece by piece; see [`BlobStore::begin`].
+pub struct PendingBlob {
+    store: BlobStore,
+    tmp: PathBuf,
+    file: Option<File>,
+    hasher: Sha256,
+    len: u64,
+    max: u64,
+}
+
+/// Why a piece could not be added to a [`PendingBlob`].
+#[derive(Debug)]
+pub enum PutError {
+    /// More than the allowed number of bytes arrived (the partial file is already gone).
+    TooLarge,
+    /// The disk refused.
+    Io(io::Error),
+}
+
+impl PendingBlob {
+    /// Bytes written so far.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether nothing was written yet.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Appends a piece. On error the partial file is removed.
+    pub async fn write(&mut self, chunk: &[u8]) -> Result<(), PutError> {
+        if self.len + chunk.len() as u64 > self.max {
+            self.abort().await;
+            return Err(PutError::TooLarge);
+        }
+        let Some(file) = self.file.as_mut() else {
+            return Err(PutError::Io(io::Error::other("blob already closed")));
+        };
+        if let Err(e) = file.write_all(chunk).await {
+            self.abort().await;
+            return Err(PutError::Io(e));
+        }
+        self.hasher.update(chunk);
+        self.len += chunk.len() as u64;
+        Ok(())
+    }
+
+    /// Throws the partial file away (also what happens on any write error).
+    pub async fn abort(&mut self) {
+        self.file = None;
+        let _ = fs::remove_file(&self.tmp).await;
+    }
+
+    /// Moves the finished file into place; returns its hash.
+    pub async fn finish(mut self) -> io::Result<String> {
+        let Some(mut file) = self.file.take() else {
+            return Err(io::Error::other("blob already closed"));
+        };
+        file.flush().await?;
+        file.sync_all().await?;
+        drop(file);
+        let hash = hex(&self.hasher.clone().finalize());
+        let dest = self.store.path_of(&hash);
+        if fs::try_exists(&dest).await? {
+            fs::remove_file(&self.tmp).await?;
+            return Ok(hash);
+        }
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).await?;
+        }
+        fs::rename(&self.tmp, &dest).await?;
+        Ok(hash)
+    }
+}
+
 /// Whether `s` looks like a blob hash (64 lower-case hex characters). Guards against path tricks.
 pub fn is_valid_hash(s: &str) -> bool {
     s.len() == 64
@@ -99,6 +175,36 @@ impl BlobStore {
         // Rename is atomic and replaces an identical file if another put won the race.
         fs::rename(&tmp, &dest).await?;
         Ok(hash)
+    }
+
+    /// Starts a blob that arrives in pieces (a request body), refusing to grow past `max` bytes.
+    /// Nothing is visible in the store until [`PendingBlob::finish`].
+    pub async fn begin(&self, max: u64) -> io::Result<PendingBlob> {
+        let tmp = self
+            .root
+            .join("tmp")
+            .join(format!("{}.part", crate::new_id()));
+        let file = File::create(&tmp).await?;
+        Ok(PendingBlob {
+            store: self.clone(),
+            tmp,
+            file: Some(file),
+            hasher: Sha256::new(),
+            len: 0,
+            max,
+        })
+    }
+
+    /// Deletes a blob. Callers must have checked that nothing refers to it
+    /// ([`Store::blob_in_use`](crate::Store::blob_in_use)).
+    pub async fn remove(&self, hash: &str) -> io::Result<()> {
+        if !is_valid_hash(hash) {
+            return Ok(());
+        }
+        match fs::remove_file(self.path_of(hash)).await {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
     }
 
     /// Stores a byte slice; returns the content hash.

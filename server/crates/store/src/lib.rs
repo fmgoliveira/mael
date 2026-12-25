@@ -30,6 +30,7 @@ pub mod push;
 pub mod rules;
 pub mod senders;
 pub mod settings;
+pub mod shares;
 pub mod threads;
 pub mod uploads;
 
@@ -255,10 +256,28 @@ impl Store {
              UNION SELECT blob_hash FROM attachment WHERE blob_hash IS NOT NULL
              UNION SELECT mime_blob FROM outbox WHERE mime_blob IS NOT NULL AND deleted = 0
              UNION SELECT blob_hash FROM img_cache
-             UNION SELECT blob_hash FROM upload",
+             UNION SELECT blob_hash FROM upload
+             UNION SELECT blob_hash FROM shared_file",
         )
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    /// Whether any row still refers to this blob. The one check before a blob is deleted by hand.
+    pub async fn blob_in_use(&self, hash: &str) -> Result<bool> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT
+               (SELECT COUNT(*) FROM message WHERE deleted = 0 AND (raw_blob = ?1 OR html_blob = ?1 OR text_blob = ?1))
+             + (SELECT COUNT(*) FROM attachment WHERE blob_hash = ?1)
+             + (SELECT COUNT(*) FROM outbox WHERE deleted = 0 AND mime_blob = ?1)
+             + (SELECT COUNT(*) FROM img_cache WHERE blob_hash = ?1)
+             + (SELECT COUNT(*) FROM upload WHERE blob_hash = ?1)
+             + (SELECT COUNT(*) FROM shared_file WHERE blob_hash = ?1)",
+        )
+        .bind(hash)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(n > 0)
     }
 }
