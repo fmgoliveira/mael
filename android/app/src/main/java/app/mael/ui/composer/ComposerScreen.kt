@@ -31,6 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -204,6 +207,9 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                 Dropdown(state.remindDays, REMINDERS, "Remind me if nobody answers", vm::setRemind, up = true)
             }
         }
+    }
+    state.templateFill?.let { f ->
+        TemplateFillDialog(f, onInsert = { vm.insertTemplate(f.template, it) }, onDismiss = vm::cancelTemplateFill)
     }
     LinkDialog(
         visible = linking,
@@ -601,4 +607,34 @@ private fun LinkDialog(visible: Boolean, onApply: (String) -> Unit, onDismiss: (
         TextField(field, "Address", modifier = Modifier.widthIn(min = 240.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Text("Leave it empty to remove the link.", style = MaelTheme.type.label, color = MaelTheme.colors.inkSubtle)
     }
+}
+
+/** Asks for the blanks of a template before it is inserted: one field each, in order of appearance. */
+@Composable
+private fun TemplateFillDialog(fill: TemplateFill, onInsert: (Map<String, String>) -> Unit, onDismiss: () -> Unit) {
+    val fields = remember(fill) { fill.blanks.map { TextFieldState(it.default) } }
+    val first = remember { FocusRequester() }
+    fun submit() = onInsert(fill.blanks.indices.associate { fill.blanks[it].key to fields[it].text.toString() })
+    Dialog(
+        visible = true,
+        onDismiss = onDismiss,
+        title = "Fill in \u201c${fill.template.name}\u201d",
+        actions = {
+            Button("Cancel", onClick = onDismiss, variant = ButtonVariant.Ghost)
+            Button("Insert", onClick = ::submit, variant = ButtonVariant.Primary)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3)) {
+            fill.blanks.forEachIndexed { i, b ->
+                TextField(
+                    fields[i],
+                    b.label,
+                    modifier = Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onKeyboardAction = { submit() },
+                )
+            }
+        }
+    }
+    LaunchedEffect(fill) { runCatching { first.requestFocus() } }
 }

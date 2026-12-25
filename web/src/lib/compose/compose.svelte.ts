@@ -6,7 +6,6 @@ import type { Template } from '../proto/Template';
 import { api } from '../api';
 import { library } from '../library/library.svelte';
 import { extractSignature } from '../library/signature';
-import { fill } from '../library/templates';
 import { settings } from '../settings.svelte';
 import { whenText } from '../schedule';
 import { loadBody } from '../mail/bodies';
@@ -15,6 +14,7 @@ import { toasts } from '../toast.svelte';
 import { ui, type ComposeRequest } from '../ui.svelte';
 import { toPlainText } from '../editor/serialize';
 import { draftBody } from './body';
+import { blanksFor, resolveTemplate, type Blank, type VarContext } from './template-vars';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
 
 /** Plain text as editor paragraphs (a mailto: body). */
@@ -68,6 +68,8 @@ export interface ComposeWindow {
 /** Window state is reactive; this class owns the autosave timers and the send/discard flow. */
 class Composer {
   windows = $state<ComposeWindow[]>([]);
+  /** A template waiting for the person to fill its blanks (the dialog in ComposeDock). */
+  fill = $state<{ id: string; template: Template; blanks: Blank[] } | null>(null);
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
@@ -310,13 +312,38 @@ class Composer {
     this.changed(id);
   }
 
-  /** Inserts a template at the end of what was typed; its subject fills an empty subject. */
+  private templateContext(w: ComposeWindow): VarContext {
+    const me = mail.identities.find((i) => i.id === w.identityId);
+    return {
+      to: w.to[0] ? { name: w.to[0].name, email: w.to[0].email } : undefined,
+      me: me ? { name: me.name, email: me.email } : undefined,
+      subject: w.subject,
+      now: new Date(),
+      locale: typeof navigator === 'undefined' ? undefined : navigator.language,
+    };
+  }
+
+  /**
+   * Inserts a template at the end of what was typed; its subject fills an empty subject. Blanks the
+   * variables cannot answer (`{{?label}}`, an unknown recipient) open the fill dialog first.
+   */
   applyTemplate(id: string, t: Template): void {
     const w = this.get(id);
     if (!w) return;
-    const person = w.to[0] ? { name: w.to[0].name, email: w.to[0].email } : undefined;
-    w.editorHtml += fill(t.html, person, true);
-    if (t.subject && !w.subject.trim()) w.subject = fill(t.subject, person, false);
+    const subject = w.subject.trim() ? [] : [t.subject ?? ''];
+    const blanks = blanksFor([...subject, t.html], this.templateContext(w));
+    if (blanks.length) this.fill = { id, template: t, blanks };
+    else this.insertTemplate(id, t, {});
+  }
+
+  /** Inserts the template with the answers to its blanks. */
+  insertTemplate(id: string, t: Template, values: Record<string, string>): void {
+    const w = this.get(id);
+    if (!w) return;
+    this.fill = null;
+    const ctx = this.templateContext(w);
+    w.editorHtml += resolveTemplate(t.html, ctx, values, true);
+    if (t.subject && !w.subject.trim()) w.subject = resolveTemplate(t.subject, ctx, values, false);
     this.changed(id);
   }
 

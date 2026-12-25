@@ -52,6 +52,9 @@ private const val AUTOSAVE_MS = 2_000L
 
 enum class SaveStatus { Idle, Saving, Saved }
 
+/** A template and the blanks the person has to answer before it is inserted. */
+data class TemplateFill(val template: Template, val blanks: List<Blank>)
+
 data class ComposerState(
     val loading: Boolean = true,
     val title: String = "New message",
@@ -71,6 +74,8 @@ data class ComposerState(
     val templates: List<Template> = emptyList(),
     /** Remind me if nobody answers within this many days (null: no reminder). */
     val remindDays: Int? = null,
+    /** A template waiting for its blanks to be filled in. */
+    val templateFill: TemplateFill? = null,
 ) {
     val identity: Identity? get() = identities.firstOrNull { it.id == identityId }
 }
@@ -353,16 +358,38 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         }
     }
 
-    /** Adds a template's text after what is written, filled for the first recipient; its subject when there is none. */
+    private fun templateContext(): VarContext {
+        val me = _state.value.identity
+        return VarContext(
+            to = recipients(to).first.firstOrNull(),
+            me = me?.let { Address(it.name, it.email) },
+            subject = subject.text.toString(),
+        )
+    }
+
+    /**
+     * Adds a template's text after what is written; its subject when there is none. Blanks the variables
+     * cannot answer (`{{?label}}`, an unknown recipient) open the fill dialog first.
+     */
     fun applyTemplate(id: String) {
         val t = _state.value.templates.firstOrNull { it.id == id } ?: return
+        val texts = listOfNotNull(t.subject.takeIf { subject.text.isBlank() }, t.html)
+        val blanks = blanksFor(texts, templateContext())
+        if (blanks.isEmpty()) insertTemplate(t, emptyMap()) else _state.update { it.copy(templateFill = TemplateFill(t, blanks)) }
+    }
+
+    fun cancelTemplateFill() = _state.update { it.copy(templateFill = null) }
+
+    /** Inserts the template with the answers to its blanks. */
+    fun insertTemplate(t: Template, values: Map<String, String>) {
+        _state.update { it.copy(templateFill = null) }
         viewModelScope.launch {
-            val person = recipients(to).first.firstOrNull()
-            editorHtml = bridge.getHtml() + fillTemplate(t.html, person, html = true)
+            val ctx = templateContext()
+            editorHtml = bridge.getHtml() + resolveTemplate(t.html, ctx, values, html = true)
             editorEmpty = editorHtml.isBlank()
             bridge.setHtml(editorHtml)
             val s = t.subject
-            if (!s.isNullOrBlank() && subject.text.isBlank()) subject.setTextAndPlaceCursorAtEnd(fillTemplate(s, person, html = false))
+            if (!s.isNullOrBlank() && subject.text.isBlank()) subject.setTextAndPlaceCursorAtEnd(resolveTemplate(s, ctx, values, html = false))
             changed()
         }
     }

@@ -10,6 +10,7 @@
   import { desktop } from '../platform/desktop.svelte';
   import Dropdown from './Dropdown.svelte';
   import SendMenu from './SendMenu.svelte';
+  import TemplateFillDialog from './TemplateFillDialog.svelte';
   import Icon from './Icon.svelte';
   import RecipientField from './RecipientField.svelte';
   import { buildContacts, suggest } from '../compose/contacts';
@@ -336,6 +337,16 @@
       </div>
     {/each}
   </div>
+{/if}
+
+{#if composer.fill}
+  {@const f = composer.fill}
+  <TemplateFillDialog
+    name={f.template.name}
+    blanks={f.blanks}
+    onconfirm={(values) => composer.insertTemplate(f.id, f.template, values)}
+    oncancel={() => (composer.fill = null)}
+  />
 {/if}
 
 <style>

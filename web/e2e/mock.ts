@@ -73,6 +73,7 @@ export class MockServer {
   messages = new Map<string, Message>();
   bodies = new Map<string, MessageBody>();
   opsReceived: OpEnvelope[] = [];
+  templates: { id: string; name: string; subject: string | null; html: string }[] = [];
   seenOpIds = new Set<string>();
   sockets: { send: (m: string) => void }[] = [];
   refreshToken = 'r1';
@@ -385,7 +386,8 @@ export async function installMock(
     }
     if (path === '/drafts') return json(route, { drafts: [...server.drafts.values()] });
     if (path === '/signatures') return json(route, server.signatures);
-    if (path === '/templates' || path === '/views') return json(route, []);
+    if (path === '/templates') return json(route, server.templates);
+    if (path === '/views') return json(route, []);
     if (path === '/scheduled') return json(route, server.scheduled);
     if (path === '/rules' && method === 'GET') return json(route, server.rules);
     if (path === '/rules/order' && method === 'POST') {

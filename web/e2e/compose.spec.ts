@@ -191,3 +191,52 @@ test('editing a signature in place changes its text and keeps its tables, fonts 
   expect(saved).toContain('<font face="Courier New" color="#7f8c8d">Lead Architects</font>');
   expect(saved).toContain('border-left:2px solid #c0392b');
 });
+
+test('a template with blanks asks for them, then inserts', async ({ page, context }) => {
+  const mock = new MockServer({ threads: 5 });
+  mock.templates = [
+    {
+      id: 't1',
+      name: 'Meeting',
+      subject: 'Meeting {{?Day|Friday}}',
+      html: '<p>Hi {{first_name}}, see you {{?Day|Friday}} at {{?Place}}.</p>',
+    },
+  ];
+  await installMock(context, mock);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  const to = win.getByRole('combobox', { name: 'To' });
+  await to.fill('ex');
+  await to.press('ArrowDown');
+  await to.press('Enter');
+  await win.getByRole('button', { name: 'Insert template' }).click();
+  await page.getByRole('option', { name: 'Meeting' }).click();
+
+  const dialog = page.getByRole('dialog', { name: /Fill in/ });
+  await expect(dialog).toBeVisible();
+  // One field per blank, in order of appearance, the first focused; the default is prefilled.
+  await expect(dialog.getByRole('textbox')).toHaveCount(2);
+  await expect(dialog.getByLabel('Day')).toBeFocused();
+  await expect(dialog.getByLabel('Day')).toHaveValue('Friday');
+
+  // Esc cancels without inserting.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(win).toBeVisible();
+  await expect(win.getByRole('textbox', { name: 'Message body' })).not.toContainText('see you');
+
+  await win.getByRole('button', { name: 'Insert template' }).click();
+  await page.getByRole('option', { name: 'Meeting' }).click();
+  await dialog.getByLabel('Place').fill('the lobby');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(win.getByRole('textbox', { name: 'Message body' })).toContainText(
+    'see you Friday at the lobby.',
+  );
+  await expect(win.getByLabel('Subject')).toHaveValue('Meeting Friday');
+});
