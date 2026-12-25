@@ -4,6 +4,7 @@ import type { MailboxId } from "./MailboxId";
 import type { MessageFlags } from "./MessageFlags";
 import type { MessageHeaders } from "./MessageHeaders";
 import type { MessageId } from "./MessageId";
+import type { MessageWarning } from "./MessageWarning";
 import type { ThreadId } from "./ThreadId";
 import type { TrackerHit } from "./TrackerHit";
 
@@ -51,4 +52,9 @@ size: number,
  * Known trackers found in the body. `None` until the body has been analysed (not cached
  * yet); empty when it was analysed and none were found.
  */
-trackers?: Array<TrackerHit>, };
+trackers?: Array<TrackerHit>, 
+/**
+ * Reasons the message looks suspicious. `None` until it has been checked; empty when nothing
+ * looks wrong, the sender is trusted or the message is yours.
+ */
+warnings?: Array<MessageWarning>, };

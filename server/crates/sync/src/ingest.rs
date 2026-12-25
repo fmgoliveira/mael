@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use mael_core::crypto::sha256_hex;
+use mael_mime::phishing;
 use mael_mime::{parse, sanitize_html, trackers, ParsedMessage, SanitizeOptions};
 use mael_proto::{MailboxRole, MessageHeaders, Timestamp, TrackerHit};
 use mael_store::accounts::{get_account, list_identities};
@@ -13,12 +14,14 @@ use mael_store::drafts::{claim_mirror, mirror_owner, mirror_removed};
 use mael_store::mailboxes::get_mailbox;
 use mael_store::messages::{
     find_by_header_id, find_by_remote_id, find_pending_placement, get_body_refs, get_message,
-    list_headerless_with_body, list_unanalysed, remove_placement, set_body_refs, set_thread_key,
-    set_trackers, upsert_message, BodyRefs, MessageRecord, Placement,
+    is_own_message, list_headerless_with_body, list_unanalysed, list_unwarned, remove_placement,
+    set_body_refs, set_thread_key, set_trackers, set_warnings, upsert_message, BodyRefs,
+    MessageRecord, Placement,
 };
 use mael_store::provider_scheduled::{self, ProviderScheduled, ID_PREFIX};
 use mael_store::senders::{
-    category_override, has_written_to, is_known_sender, sender_policy, SenderPolicy,
+    category_override, has_written_to, is_known_sender, is_trusted_sender, known_domains,
+    sender_policy, SenderPolicy,
 };
 use mael_store::sqlx::SqliteConnection;
 use mael_store::threads::{get_thread, set_category, set_screened};
@@ -173,6 +176,7 @@ fn to_record(
         subject_norm,
         reply_like,
         trackers: None,
+        warnings: None,
     }
 }
 
@@ -427,6 +431,7 @@ pub async fn apply_delta_with_arrivals(
                 .then(|| changed += 1);
             set_body_refs(&mut tx, &p.id, &body.refs).await?;
             set_trackers(&mut tx, &p.id, &body.trackers).await?;
+            store_warnings(&mut tx, &ctx.user_id, &p.id, &p.parsed).await?;
             replace_attachments(&mut tx, &ctx.user_id, &p.id, &body.attachments).await?;
         } else if upsert_message(&mut tx, &record).await?.changed() {
             changed += 1;
@@ -653,11 +658,84 @@ pub async fn store_body(
     upsert_message(&mut tx, &record).await?;
     set_body_refs(&mut tx, message_id, &body.refs).await?;
     set_trackers(&mut tx, message_id, &body.trackers).await?;
+    store_warnings(&mut tx, user_id, message_id, &parsed).await?;
     replace_attachments(&mut tx, user_id, message_id, &body.attachments).await?;
     recompute_thread(&mut tx, user_id, &record.thread_id).await?;
     tx.commit().await?;
     store.announce().await;
     Ok(())
+}
+
+/// Checks a fully parsed message for phishing hints and stores them. Mail you wrote, mail from a
+/// trusted sender and mail without any headers get none: absence of evidence is never a warning.
+async fn store_warnings(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    message_id: &str,
+    parsed: &ParsedMessage,
+) -> Result<(), StoreError> {
+    let from = parsed.headers.from.first();
+    let skip = match from {
+        None => true,
+        Some(f) => {
+            headers_missing(&parsed.headers)
+                || is_own_message(conn, message_id).await?
+                || is_trusted_sender(conn, user_id, &f.email).await?
+        }
+    };
+    let warnings = if skip {
+        Vec::new()
+    } else {
+        let known = known_domains(conn, user_id).await?;
+        phishing::hints(
+            &phishing::Input {
+                from,
+                reply_to: &parsed.headers.reply_to,
+                is_list: parsed.list_id.is_some(),
+                auth: parsed.auth,
+            },
+            &known,
+        )
+    };
+    set_warnings(conn, message_id, &warnings).await
+}
+
+/// Checks cached messages that predate phishing hints, in small batches. Returns how many were
+/// checked. Run it in the background after start-up.
+pub async fn check_cached_warnings(store: &Store, blobs: &BlobStore) -> Result<usize, StoreError> {
+    const BATCH: i64 = 50;
+    let mut total = 0;
+    loop {
+        let rows = {
+            let mut conn = store.pool().acquire().await?;
+            list_unwarned(&mut conn, BATCH).await?
+        };
+        if rows.is_empty() {
+            break;
+        }
+        let n = rows.len();
+        let mut tx = store.begin().await?;
+        for (id, raw_blob) in rows {
+            let Some(user_id) = get_message(&mut tx, &id).await?.map(|m| m.user_id) else {
+                continue;
+            };
+            match blobs.get_bytes(&raw_blob).await {
+                Ok(raw) => store_warnings(&mut tx, &user_id, &id, &parse(&raw)).await?,
+                Err(e) => {
+                    tracing::warn!(error = %e, "a stored message body could not be read");
+                    set_warnings(&mut tx, &id, &[]).await?;
+                }
+            }
+        }
+        tx.commit().await?;
+        total += n;
+        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    if total > 0 {
+        store.announce().await;
+    }
+    Ok(total)
 }
 
 /// Analyses cached bodies that predate tracker detection, in small batches that give the

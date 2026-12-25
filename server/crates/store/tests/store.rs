@@ -109,6 +109,7 @@ fn message(id: &str, thread: &str, mailbox: &str, uid: i64) -> MessageRecord {
         subject_norm: "hello".into(),
         reply_like: false,
         trackers: None,
+        warnings: None,
     }
 }
 

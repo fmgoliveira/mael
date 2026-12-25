@@ -200,6 +200,7 @@ fun ThreadScreen(
                         onRetry = { vm.loadBody(m.id) },
                         onShowImages = { vm.showImages(m.id) },
                         onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
+                        onTrustWarnings = { m.headers.from.firstOrNull()?.let { vm.trustSenderWarnings(it.email) } },
                         onToggleDark = { vm.toggleDark(m) },
                         onReply = { mode -> reply(mode, m) },
                         onEditDraft = { onCompose(Routes.Composer("draft_message", threadId = m.threadId, messageId = m.id)) },
@@ -334,6 +335,7 @@ internal fun MessageCard(
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
     onReply: (String) -> Unit,
+    onTrustWarnings: () -> Unit = {},
     onEditDraft: () -> Unit = {},
     onDiscardDraft: () -> Unit = {},
     onRsvp: suspend (RsvpResponse) -> Unit = {},
@@ -397,7 +399,7 @@ internal fun MessageCard(
             }
         }
         if (open) {
-            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onToggleDark, onRsvp, onToast)
+            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onTrustWarnings, onToggleDark, onRsvp, onToast)
         }
     }
 }
@@ -445,6 +447,7 @@ private fun OpenContent(
     onRetry: () -> Unit,
     onShowImages: () -> Unit,
     onTrustSender: () -> Unit,
+    onTrustWarnings: () -> Unit,
     onToggleDark: () -> Unit,
     onRsvp: suspend (RsvpResponse) -> Unit,
     onToast: (String) -> Unit,
@@ -483,6 +486,7 @@ private fun OpenContent(
             }
         }
         if (details) Details(message)
+        if (!message.flags.draft) PhishingBanner(message.id, message.warnings, message.headers.from.isNotEmpty(), onTrustWarnings)
         when (body) {
             null, BodyState.Loading -> Skeleton(lines = 3, height = 14)
             is BodyState.Failed -> Banner(body.message, tone = app.mael.ui.components.BannerTone.Danger) {

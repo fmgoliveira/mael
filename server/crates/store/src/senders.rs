@@ -211,3 +211,64 @@ pub async fn screened_threads_from(
     .fetch_all(conn)
     .await?)
 }
+
+/// Whether the user trusts this sender: it never gets phishing hints.
+pub async fn is_trusted_sender(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<bool> {
+    let t: Option<i64> = sqlx::query_scalar(
+        "SELECT trusted FROM sender_policy WHERE user_id = ?1 AND email = ?2 AND deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .fetch_optional(conn)
+    .await?;
+    Ok(t.unwrap_or(0) != 0)
+}
+
+/// Marks a sender as trusted (keeps any Gatekeeper decision or category override it has).
+pub async fn set_trusted_sender(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO sender_policy (user_id, email, policy, trusted) VALUES (?1, ?2, 'none', 1)
+         ON CONFLICT(user_id, email) DO UPDATE SET trusted = 1, deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Most domains of known correspondents handed to the phishing check.
+pub const KNOWN_DOMAINS_MAX: usize = 500;
+
+/// Domains of the people the user has written to, most recent first (at most
+/// [`KNOWN_DOMAINS_MAX`]), lower-case host names.
+pub async fn known_domains(conn: &mut SqliteConnection, user_id: &str) -> Result<Vec<String>> {
+    let emails: Vec<String> = sqlx::query_scalar(
+        "SELECT lower(email) FROM contact WHERE user_id = ?1 AND deleted = 0 AND sent_count > 0
+         ORDER BY last_used DESC LIMIT ?2",
+    )
+    .bind(user_id)
+    .bind((KNOWN_DOMAINS_MAX * 3) as i64)
+    .fetch_all(conn)
+    .await?;
+    let mut out: Vec<String> = Vec::new();
+    for e in emails {
+        if let Some((_, d)) = e.rsplit_once('@') {
+            if !out.iter().any(|x| x == d) {
+                out.push(d.to_owned());
+            }
+        }
+        if out.len() >= KNOWN_DOMAINS_MAX {
+            break;
+        }
+    }
+    Ok(out)
+}

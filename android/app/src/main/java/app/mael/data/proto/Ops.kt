@@ -115,6 +115,9 @@ sealed interface Op {
     @Serializable @SerialName("allow_sender")
     data class AllowSender(val email: String) : Op
 
+    @Serializable @SerialName("trust_sender")
+    data class TrustSender(val email: String) : Op
+
     @Serializable @SerialName("unsubscribe")
     data class Unsubscribe(
         @SerialName("thread_id") val threadId: ThreadId,
@@ -203,5 +206,5 @@ val Op.threadIds: List<ThreadId>
         is Op.Remind -> threadIds
         is Op.Unsubscribe -> listOf(threadId)
         is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.DiscardDraftMessage, is Op.Send, is Op.CancelSend,
-        is Op.BlockSender, is Op.AllowSender, is Op.SetSetting -> emptyList()
+        is Op.BlockSender, is Op.AllowSender, is Op.TrustSender, is Op.SetSetting -> emptyList()
     }

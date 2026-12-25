@@ -155,6 +155,10 @@ email: string, } | { "op": "allow_sender",
 /**
  * Sender address.
  */
+email: string, } | { "op": "trust_sender", 
+/**
+ * Sender address.
+ */
 email: string, } | { "op": "unsubscribe", 
 /**
  * Thread containing the list mail.

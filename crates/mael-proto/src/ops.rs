@@ -149,6 +149,11 @@ pub enum Op {
         /// Sender address.
         email: String,
     },
+    /// Never show phishing warnings for this sender again; warnings already on its mail go away.
+    TrustSender {
+        /// Sender address.
+        email: String,
+    },
     /// Unsubscribe from a mailing list using its `List-Unsubscribe` header.
     Unsubscribe {
         /// Thread containing the list mail.

@@ -8,6 +8,7 @@
 mod build;
 pub mod ical;
 mod parse;
+pub mod phishing;
 mod sanitize;
 mod snippet;
 pub mod trackers;

@@ -14,6 +14,7 @@
   import InviteCard from './InviteCard.svelte';
   import LabelChip from './LabelChip.svelte';
   import MessageFrame from './MessageFrame.svelte';
+  import PhishingBanner from './PhishingBanner.svelte';
   import SenderPopover from './SenderPopover.svelte';
   import TrackerChip from './TrackerChip.svelte';
 
@@ -225,6 +226,12 @@
           <dd>{fullTime(message.headers.date)}</dd>
         </dl>
       {/if}
+
+      {#if !isDraft}<PhishingBanner
+          messageId={message.id}
+          warnings={message.warnings}
+          {from}
+        />{/if}
 
       {#if blocked > 0 && !showImages && !trusted}
         <div class="banner m-banner" role="status">

@@ -52,6 +52,22 @@ impl OpsEngine {
         Ok(())
     }
 
+    /// The `trust_sender` operation: the sender never gets phishing hints, and the hints already
+    /// on its mail go away on every device.
+    pub(crate) async fn trust_sender(&self, user_id: &str, email: &str) -> Result<(), Failure> {
+        let email = valid_email(email)?;
+        let mut tx = self.store.begin().await.map_err(db)?;
+        mael_store::senders::set_trusted_sender(&mut tx, user_id, &email)
+            .await
+            .map_err(db)?;
+        mael_store::messages::clear_warnings_from(&mut tx, user_id, &email)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
     /// The `block_sender` operation.
     pub(crate) async fn block_sender(
         &self,

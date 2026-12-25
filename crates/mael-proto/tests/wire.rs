@@ -117,6 +117,9 @@ fn all_ops() -> Vec<Op> {
         Op::AllowSender {
             email: "friend@example.com".into(),
         },
+        Op::TrustSender {
+            email: "friend@example.com".into(),
+        },
         Op::Unsubscribe {
             thread_id: ThreadId::new("t1"),
             mark_done: true,
@@ -154,6 +157,7 @@ fn all_ops() -> Vec<Op> {
             | Op::CancelSend { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
+            | Op::TrustSender { .. }
             | Op::Unsubscribe { .. }
             | Op::SetSetting { .. } => {}
         }
@@ -424,6 +428,10 @@ fn core_types_round_trip() {
         trackers: Some(vec![TrackerHit {
             host: "t.example.com".into(),
             kind: TrackerKind::Pixel,
+        }]),
+        warnings: Some(vec![MessageWarning {
+            kind: WarningKind::LookalikeDomain,
+            detail: Some("paypal.com".into()),
         }]),
     });
 }

@@ -184,6 +184,11 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         viewModelScope.launch { c.mail.setSetting("trustedImageSenders", JsonArray(next.sorted().map(::JsonPrimitive))) }
     }
 
+    /** Stop phishing warnings for this sender on every device (they are cleared by the server). */
+    fun trustSenderWarnings(email: String) {
+        viewModelScope.launch { c.mail.perform(Op.TrustSender(email)) }
+    }
+
     private fun current(): List<ThreadSummary> = listOfNotNull(state.value.thread)
 
     /** Actions that take the thread out of view: the Undo toast is handed to the inbox. */

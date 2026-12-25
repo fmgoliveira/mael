@@ -3,6 +3,7 @@
 use mael_proto::{Address, MessageHeaders, Timestamp};
 use mail_parser::{HeaderValue, MessageParser, MimeHeaders, PartType};
 
+use crate::phishing::{parse_auth, AuthResults};
 use crate::snippet::make_snippet;
 
 /// One attachment or inline part.
@@ -40,6 +41,9 @@ pub struct ParsedMessage {
     pub auto_submitted: Option<String>,
     /// `Precedence` value (`bulk`, `list`, `junk`).
     pub precedence: Option<String>,
+    /// SPF, DKIM and DMARC results from the topmost `Authentication-Results` header (the one
+    /// added by the provider that delivered the message); all `Unknown` when it is missing.
+    pub auth: AuthResults,
     /// Plain-text body.
     pub text: Option<String>,
     /// HTML body, unsanitized. Run it through [`crate::sanitize_html`] before storing or serving.
@@ -126,6 +130,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
             list_id: None,
             auto_submitted: None,
             precedence: None,
+            auth: AuthResults::default(),
             text: None,
             html: None,
             attachments: vec![],
@@ -236,6 +241,7 @@ pub fn parse(raw: &[u8]) -> ParsedMessage {
         list_id: raw_header(&msg, "List-Id"),
         auto_submitted: raw_header(&msg, "Auto-Submitted"),
         precedence: raw_header(&msg, "Precedence"),
+        auth: parse_auth(raw_header(&msg, "Authentication-Results").as_deref()),
         text,
         html,
         attachments,

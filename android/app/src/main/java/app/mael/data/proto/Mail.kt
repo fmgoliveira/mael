@@ -168,6 +168,18 @@ enum class TrackerKind {
 data class TrackerHit(val host: String, val kind: TrackerKind)
 
 @Serializable
+enum class WarningKind {
+    @SerialName("auth_failed") AuthFailed,
+    @SerialName("reply_to_mismatch") ReplyToMismatch,
+    @SerialName("lookalike_domain") LookalikeDomain,
+    @SerialName("display_name_spoof") DisplayNameSpoof,
+}
+
+/** Why a message looks suspicious. Advice only. */
+@Serializable
+data class MessageWarning(val kind: WarningKind, val detail: String? = null)
+
+@Serializable
 data class Message(
     val id: MessageId,
     @SerialName("thread_id") val threadId: ThreadId,
@@ -180,6 +192,8 @@ data class Message(
     val size: Long,
     /** Null until the body has been analysed; empty when no known tracker was found. */
     val trackers: List<TrackerHit>? = null,
+    /** Null until checked; empty when nothing looks wrong, the sender is trusted or it is yours. */
+    val warnings: List<MessageWarning>? = null,
 )
 
 @Serializable

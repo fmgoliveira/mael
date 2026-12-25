@@ -280,6 +280,32 @@ pub struct TrackerHit {
     pub kind: TrackerKind,
 }
 
+/// Why a message looks suspicious.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WarningKind {
+    /// SPF, DKIM or DMARC failed.
+    AuthFailed,
+    /// Replies go to another domain than the sender's.
+    ReplyToMismatch,
+    /// The sender's domain imitates one the user writes to.
+    LookalikeDomain,
+    /// The display name shows an address or domain that is not the sender's.
+    DisplayNameSpoof,
+}
+
+/// A reason to doubt a message. Advice only: Mael never blocks or moves mail because of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageWarning {
+    /// What looks wrong.
+    pub kind: WarningKind,
+    /// What the client names in its explanation: the failed checks, the other domain, the domain
+    /// imitated or the address claimed in the name.
+    pub detail: Option<String>,
+}
+
 /// Per-message flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -322,6 +348,11 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub trackers: Option<Vec<TrackerHit>>,
+    /// Reasons the message looks suspicious. `None` until it has been checked; empty when nothing
+    /// looks wrong, the sender is trusted or the message is yours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub warnings: Option<Vec<MessageWarning>>,
 }
 
 /// A draft being composed. Saved with the `save_draft` op and synced to every device.

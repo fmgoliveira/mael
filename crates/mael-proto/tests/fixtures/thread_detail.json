@@ -50,6 +50,12 @@
           "host": "track.example.com",
           "kind": "pixel"
         }
+      ],
+      "warnings": [
+        {
+          "detail": "DKIM",
+          "kind": "auth_failed"
+        }
       ]
     }
   ],

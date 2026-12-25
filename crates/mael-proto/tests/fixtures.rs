@@ -76,6 +76,10 @@ fn message() -> Message {
             host: "track.example.com".into(),
             kind: TrackerKind::Pixel,
         }]),
+        warnings: Some(vec![MessageWarning {
+            kind: WarningKind::AuthFailed,
+            detail: Some("DKIM".into()),
+        }]),
     }
 }
 
@@ -283,6 +287,9 @@ fn ops() -> OpsRequest {
             email: "spam@example.com".into(),
         },
         Op::AllowSender {
+            email: "friend@example.com".into(),
+        },
+        Op::TrustSender {
             email: "friend@example.com".into(),
         },
         Op::Unsubscribe {

@@ -193,13 +193,18 @@
       "op": "allow_sender"
     },
     {
+      "email": "friend@example.com",
       "id": "o21",
+      "op": "trust_sender"
+    },
+    {
+      "id": "o22",
       "mark_done": true,
       "op": "unsubscribe",
       "thread_id": "t1"
     },
     {
-      "id": "o22",
+      "id": "o23",
       "key": "density",
       "op": "set_setting",
       "value": {

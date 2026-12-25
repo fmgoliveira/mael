@@ -259,6 +259,12 @@ export async function allowSender(email: string): Promise<void> {
   ]);
 }
 
+/** Stop phishing warnings for a sender, on every device. Their current warnings go away. */
+export async function trustSender(email: string): Promise<void> {
+  await mail.dispatch({ op: 'trust_sender', email });
+  toasts.show(`Trusted ${email}. Mael will not warn about their mail.`);
+}
+
 /** Block a sender: their mail is moved to Spam (or Trash, see Settings → Gatekeeper). `threadIds` leave the list with them. */
 export async function blockSender(email: string, threadIds: string[] = []): Promise<void> {
   leave(threadIds);
