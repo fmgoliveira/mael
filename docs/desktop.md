@@ -87,6 +87,15 @@ identity and business verification), or a standard OV certificate from a CA (abo
 year; SmartScreen reputation builds slowly), or EV (about 250–500 USD a year; instant reputation,
 needs a hardware token). Not decided; it is a question for Francisco.
 
+## Dragging attachments out
+
+An attachment chip in a message can be dragged to Explorer, the desktop or another app. The page fetches the file when the
+pointer is over the chip (files up to 25 MB; bigger ones on the first press, with the chip shown busy meanwhile) and hands
+the bytes to `drag_prepare`, which writes `%TEMP%\mael-drag\<message>\<attachment>\<name>` (sanitised, with the web mark).
+`dragstart` calls `drag_start`, which starts the OS drag with the `drag` crate (Windows only). A drag that starts before the file
+is ready is cancelled with a "Preparing file, try again" toast, never waited for. Files older than an hour are deleted at
+start, the whole folder on exit. Browsers cannot do this: the attachment URL needs the session token.
+
 ## Memory budget
 
 Target: under 150 MB idle across the app and its WebView2 processes. `desktop.yml` starts the built
