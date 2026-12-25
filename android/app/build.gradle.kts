@@ -103,6 +103,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime)
+    // Home-screen widgets (Inbox, Unread count, Quick compose).
+    implementation(libs.androidx.glance.appwidget)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
