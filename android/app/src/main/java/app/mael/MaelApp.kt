@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import app.mael.data.proto.AttentionLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -122,7 +123,7 @@ class AppContainer(private val app: Application) {
     val pendingToast = MutableStateFlow<Toast?>(null)
 
     /** Worst level of the server's health summary; drives the dot beside Settings. */
-    val attention = MutableStateFlow(app.mael.data.proto.AttentionLevel.Ok)
+    val attention = MutableStateFlow(AttentionLevel.Ok)
 
     /** Asks the server for its health summary. Failures keep the last level (offline is not an alarm). */
     private fun refreshAttention() {
