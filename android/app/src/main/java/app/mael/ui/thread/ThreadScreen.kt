@@ -75,6 +75,7 @@ import app.mael.data.reader.darkLook
 import app.mael.ui.components.Avatar
 import app.mael.ui.components.Banner
 import app.mael.ui.components.Button
+import app.mael.ui.components.CodeChip
 import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.ButtonVariant
 import app.mael.ui.components.EmptyState
@@ -386,6 +387,7 @@ internal fun MessageCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (open) Text(fullTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)
+                if (message.code != null && !draft) CodeChip(message.code)
             }
             if (message.hasAttachments && !open) Icon(MaelIcons.Paperclip, size = 14.dp, tint = colors.inkSubtle, label = "Has attachments")
             if (!open) Text(listTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)

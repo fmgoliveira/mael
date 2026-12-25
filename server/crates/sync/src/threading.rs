@@ -443,6 +443,7 @@ pub async fn recompute_thread(
         reminder_at: existing.as_ref().and_then(|t| t.reminder_at),
         screened: existing.as_ref().is_some_and(|t| t.screened),
         muted: existing.as_ref().is_some_and(|t| t.muted),
+        code: existing.as_ref().and_then(|t| t.code.clone()),
     };
     upsert_thread(conn, &record).await?;
     Ok(Some(record))

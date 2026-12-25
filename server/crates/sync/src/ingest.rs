@@ -177,6 +177,7 @@ fn to_record(
         reply_like,
         trackers: None,
         warnings: None,
+        code: None,
     }
 }
 

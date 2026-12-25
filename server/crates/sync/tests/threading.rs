@@ -335,6 +335,7 @@ fn record(t: &ThreadMsg, subject: &str, thread: &str) -> MessageRecord {
         reply_like: t.reply_like,
         trackers: None,
         warnings: None,
+        code: None,
     }
 }
 

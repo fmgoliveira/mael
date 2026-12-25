@@ -263,6 +263,7 @@ fn changes_response_snapshot() {
                 wake_reason: None,
                 screened: false,
                 muted: false,
+                code: None,
             }],
             ..Upserts::default()
         },
@@ -433,6 +434,7 @@ fn core_types_round_trip() {
             kind: WarningKind::LookalikeDomain,
             detail: Some("paypal.com".into()),
         }]),
+        code: Some("482913".into()),
     });
 }
 

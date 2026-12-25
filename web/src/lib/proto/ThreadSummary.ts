@@ -83,4 +83,8 @@ screened: boolean,
 /**
  * Notifications are muted for this thread (by a rule).
  */
-muted: boolean, };
+muted: boolean, 
+/**
+ * The newest fresh one-time code of the conversation (see [`Message::code`]).
+ */
+code?: string, };

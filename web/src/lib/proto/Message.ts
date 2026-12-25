@@ -57,4 +57,9 @@ trackers?: Array<TrackerHit>,
  * Reasons the message looks suspicious. `None` until it has been checked; empty when nothing
  * looks wrong, the sender is trusted or the message is yours.
  */
-warnings?: Array<MessageWarning>, };
+warnings?: Array<MessageWarning>, 
+/**
+ * One-time login or verification code of a notification, for about 30 minutes after the
+ * message date. Clients copy it from here; it is never sent in push messages.
+ */
+code?: string, };

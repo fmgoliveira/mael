@@ -42,6 +42,7 @@ fn thread() -> ThreadSummary {
         wake_reason: Some(WakeReason::Snooze),
         screened: false,
         muted: true,
+        code: Some("482913".into()),
     }
 }
 
@@ -80,6 +81,7 @@ fn message() -> Message {
             kind: WarningKind::AuthFailed,
             detail: Some("DKIM".into()),
         }]),
+        code: Some("482913".into()),
     }
 }
 

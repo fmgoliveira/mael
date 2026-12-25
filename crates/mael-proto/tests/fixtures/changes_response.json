@@ -65,6 +65,7 @@
     "messages": [
       {
         "account_id": "a1",
+        "code": "482913",
         "flags": {
           "answered": true,
           "draft": false,
@@ -236,6 +237,7 @@
       {
         "account_id": "a1",
         "category": "people",
+        "code": "482913",
         "has_attachments": true,
         "id": "t1",
         "labels": [

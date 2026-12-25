@@ -49,6 +49,8 @@ pub struct ThreadRecord {
     pub screened: bool,
     /// Muted by a rule.
     pub muted: bool,
+    /// The newest fresh one-time code of the conversation.
+    pub code: Option<String>,
 }
 
 impl ThreadRecord {
@@ -78,6 +80,7 @@ impl ThreadRecord {
             wake_reason: self.wake_reason,
             screened: self.screened,
             muted: self.muted,
+            code: self.code.clone(),
         }
     }
 
@@ -104,6 +107,7 @@ impl ThreadRecord {
             reminder_at: r.get("reminder_at"),
             screened: r.get("screened"),
             muted: r.get("muted"),
+            code: r.get("code"),
         })
     }
 }

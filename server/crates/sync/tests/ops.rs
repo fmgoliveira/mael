@@ -3075,3 +3075,89 @@ async fn start_up_repair_drops_stored_copies_and_resyncs_drafts_once() {
     assert_eq!(e.ops.repair_draft_copies().await.unwrap(), 0);
     assert_eq!(draft_rows_in_drafts(&e).await, 1);
 }
+
+// ---- one-time codes ----
+
+fn code_mail(from: &str, subject: &str, body: &str, date: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: {subject}\r\nDate: {date}\r\nMessage-ID: <{subject}-{from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n{body}\r\n"
+    )
+    .into_bytes()
+}
+
+impl Env {
+    async fn code_of(&self, subject: &str) -> Option<String> {
+        mael_store::sqlx::query_scalar("SELECT code FROM message WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_code_in_a_fresh_notification_is_kept_for_thirty_minutes() {
+    let e = env().await;
+    // The first pass is the initial sync; only later passes are live arrivals.
+    e.sync().await;
+    // One minute before the test clock (2027-01-15 08:00 UTC).
+    let now = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Your sign-in code",
+            "Your verification code is 482913.",
+            now,
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Welcome aboard",
+            "Nothing numeric here.",
+            now,
+        ),
+        false,
+    );
+    // A person writing about codes gets none, and neither does an old notification.
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Ana <ana@friend.example>",
+            "Re: login",
+            "My verification code is 111222, funny.",
+            now,
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Old code",
+            "Your verification code is 999888.",
+            "Tue, 03 Dec 2024 10:00:00 +0000",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(
+        e.code_of("Your sign-in code").await.as_deref(),
+        Some("482913")
+    );
+    assert_eq!(e.code_of("Welcome aboard").await, None);
+    assert_eq!(e.code_of("Re: login").await, None);
+    assert_eq!(e.code_of("Old code").await, None);
+
+    // Twenty minutes later it is still there; after thirty it is gone from the database.
+    e.pass(20 * 60).await;
+    assert_eq!(
+        e.code_of("Your sign-in code").await.as_deref(),
+        Some("482913")
+    );
+    e.pass(11 * 60).await;
+    assert_eq!(e.code_of("Your sign-in code").await, None);
+}

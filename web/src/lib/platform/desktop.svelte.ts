@@ -5,6 +5,7 @@ import { mail } from '../sync/mail.svelte';
 import { isDesktop } from './index';
 import { parseMailto } from './mailto';
 import { toastsFor, type ToastRequest } from './notify';
+import { toastBodyWithCode } from '../mail/code';
 import { decide, policyFrom } from '../notify/policy';
 import { settings } from '../settings.svelte';
 import { invoke, listen } from './tauri';
@@ -80,7 +81,18 @@ class Desktop {
       return decide(policy, t.account_id, t.category, senders, now).notify;
     });
     const toasts: ToastRequest[] = toastsFor(allowed, (e) => mail.own.has(e.toLowerCase()));
-    for (const t of toasts) await invoke('toast_show', { toast: t }).catch(() => {});
+    for (const t of toasts) {
+      // A one-time code is shown in the toast so it can be read without opening the mail.
+      const code = await this.freshCode(t.thread_id);
+      const toast = code ? { ...t, body: toastBodyWithCode(t.body, code) } : t;
+      await invoke('toast_show', { toast }).catch(() => {});
+    }
+  }
+
+  /** The one-time code of a conversation's newest message, when it has one. */
+  private async freshCode(threadId: string): Promise<string | null> {
+    const messages = await mail.messagesOf(threadId).catch(() => []);
+    return [...messages].reverse().find((m) => m.code && !m.flags.draft)?.code ?? null;
   }
 
   private async toastAction(a: ToastAction): Promise<void> {

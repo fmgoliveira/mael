@@ -218,6 +218,10 @@ pub struct ThreadSummary {
     /// Notifications are muted for this thread (by a rule).
     #[serde(default)]
     pub muted: bool,
+    /// The newest fresh one-time code of the conversation (see [`Message::code`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
 }
 
 /// Why a thread returned to the top of the inbox.
@@ -353,6 +357,11 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub warnings: Option<Vec<MessageWarning>>,
+    /// One-time login or verification code of a notification, for about 30 minutes after the
+    /// message date. Clients copy it from here; it is never sent in push messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
 }
 
 /// A draft being composed. Saved with the `save_draft` op and synced to every device.

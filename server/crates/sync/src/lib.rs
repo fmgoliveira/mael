@@ -2,6 +2,7 @@
 
 pub mod adapter;
 pub mod categorize;
+pub mod codes;
 pub mod conformance;
 pub mod draft_mirror;
 pub mod engine;

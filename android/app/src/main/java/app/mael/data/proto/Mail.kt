@@ -132,6 +132,8 @@ data class ThreadSummary(
     @SerialName("wake_reason") val wakeReason: WakeReason? = null,
     val screened: Boolean = false,
     val muted: Boolean = false,
+    /** The newest fresh one-time code of the conversation. */
+    val code: String? = null,
 )
 
 @Serializable
@@ -194,6 +196,8 @@ data class Message(
     val trackers: List<TrackerHit>? = null,
     /** Null until checked; empty when nothing looks wrong, the sender is trusted or it is yours. */
     val warnings: List<MessageWarning>? = null,
+    /** One-time login code of a notification, for about 30 minutes after it arrived. */
+    val code: String? = null,
 )
 
 @Serializable

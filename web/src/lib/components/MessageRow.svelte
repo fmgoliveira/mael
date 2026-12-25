@@ -6,6 +6,7 @@
   import { mail } from '../sync/mail.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
+  import CodeChip from './CodeChip.svelte';
   import LabelChip from './LabelChip.svelte';
 
   let {
@@ -132,6 +133,7 @@
   {/if}
 
   <span class="end">
+    {#if thread.code}<CodeChip code={thread.code} />{/if}
     <time
       class="time"
       title={fullTime(thread.last_date)}

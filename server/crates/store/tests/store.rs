@@ -74,6 +74,7 @@ fn thread(id: &str, account: &str, last_date: i64) -> ThreadRecord {
         reminder_at: None,
         screened: false,
         muted: false,
+        code: None,
     }
 }
 
@@ -110,6 +111,7 @@ fn message(id: &str, thread: &str, mailbox: &str, uid: i64) -> MessageRecord {
         reply_like: false,
         trackers: None,
         warnings: None,
+        code: None,
     }
 }
 

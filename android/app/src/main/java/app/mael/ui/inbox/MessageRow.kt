@@ -43,6 +43,7 @@ import app.mael.data.proto.ThreadSummary
 import app.mael.data.proto.WakeReason
 import app.mael.data.settings.Density
 import app.mael.ui.components.Avatar
+import app.mael.ui.components.CodeChip
 import app.mael.ui.components.Icon
 import app.mael.ui.components.LabelChip
 import app.mael.ui.components.MaelIcons
@@ -238,10 +239,11 @@ private fun Marks(thread: ThreadSummary) {
     if (thread.hasAttachments) Icon(MaelIcons.Paperclip, size = 13.dp, tint = colors.inkSubtle, label = "Has attachments")
 }
 
-/** Snoozed until…, back from a snooze, or nobody answered (web `status`). */
+/** Snoozed until…, back from a snooze, or nobody answered (web `status`); a fresh one-time code to copy. */
 @Composable
 private fun Status(thread: ThreadSummary) {
     val colors = MaelTheme.colors
+    if (thread.code != null) CodeChip(thread.code)
     when {
         thread.snoozedUntil != null -> LabelChip("Until ${whenText(thread.snoozedUntil)}", colors.snoozeSoft, colors.snooze)
         thread.wakeReason == WakeReason.Reminder -> LabelChip("No reply yet", colors.accentSoft, colors.accentInk)

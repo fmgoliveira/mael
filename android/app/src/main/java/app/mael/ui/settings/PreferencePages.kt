@@ -341,7 +341,7 @@ private fun NotificationButtons(container: AppContainer) {
             val current = chosen.getOrNull(slot)
             val others = chosen.filterIndexed { i, _ -> i != slot }
             val options = listOf<Pair<NotifyAction?, String>>(null to "None") +
-                NotifyAction.entries.filter { it !in others }.map { it to it.label }
+                NotifyAction.choosable.filter { it !in others }.map { it to it.label }
             SettingsRow(
                 "Button ${slot + 1}",
                 first = slot == 0,

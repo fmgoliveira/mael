@@ -10,6 +10,7 @@
   import { ApiException } from '../api';
   import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
+  import CodeChip from './CodeChip.svelte';
   import Icon from './Icon.svelte';
   import InviteCard from './InviteCard.svelte';
   import LabelChip from './LabelChip.svelte';
@@ -92,6 +93,7 @@
         {#if isDraft}<LabelChip text="Draft" tone="danger" />{/if}
         {#if expanded && from}<SenderPopover address={from} />{/if}
         {#if expanded && !isDraft}<TrackerChip hits={message.trackers} />{/if}
+        {#if message.code && !isDraft}<CodeChip code={message.code} />{/if}
       </div>
       {#if expanded}
         <div class="sub">{recipients}</div>

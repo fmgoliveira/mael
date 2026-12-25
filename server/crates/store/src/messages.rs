@@ -60,6 +60,8 @@ pub struct MessageRecord {
     pub trackers: Option<Vec<mael_proto::TrackerHit>>,
     /// Phishing hints; `None` until the message has been checked.
     pub warnings: Option<Vec<mael_proto::MessageWarning>>,
+    /// One-time code found in the message, while it is still fresh.
+    pub code: Option<String>,
 }
 
 impl MessageRecord {
@@ -81,6 +83,7 @@ impl MessageRecord {
             size: self.size,
             trackers: self.trackers.clone(),
             warnings: self.warnings.clone(),
+            code: self.code.clone(),
         }
     }
 }
@@ -147,6 +150,7 @@ async fn from_row(
             .get::<Option<&str>, _>("warnings")
             .map(from_json)
             .transpose()?,
+        code: r.get("code"),
         id,
     })
 }
@@ -1039,4 +1043,48 @@ pub async fn clear_warnings_from(
         set_warnings(conn, &id, &[]).await?;
     }
     Ok(())
+}
+
+/// Sets or clears the one-time code of a message; clients are told when it changes.
+pub async fn set_code(conn: &mut SqliteConnection, id: &str, code: Option<&str>) -> Result<bool> {
+    let before: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT code, user_id FROM message WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before, user_id)) = before else {
+        return Ok(false);
+    };
+    if before.as_deref() == code {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE message SET code = ?1 WHERE id = ?2")
+        .bind(code)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    touch(conn, "message", "message", &user_id, id, false).await?;
+    // The conversation shows the newest fresh code of its messages.
+    let thread: Option<String> = sqlx::query_scalar("SELECT thread_id FROM message WHERE id = ?1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if let Some(thread) = thread {
+        let newest: Option<String> = sqlx::query_scalar(
+            "SELECT code FROM message WHERE thread_id = ?1 AND deleted = 0 AND code IS NOT NULL
+             ORDER BY date DESC, id LIMIT 1",
+        )
+        .bind(&thread)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let res = sqlx::query("UPDATE thread SET code = ?1 WHERE id = ?2 AND code IS NOT ?1")
+            .bind(&newest)
+            .bind(&thread)
+            .execute(&mut *conn)
+            .await?;
+        if res.rows_affected() > 0 {
+            touch(conn, "thread", "thread", &user_id, &thread, false).await?;
+        }
+    }
+    Ok(true)
 }
