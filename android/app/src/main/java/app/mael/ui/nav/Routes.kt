@@ -35,5 +35,8 @@ object Routes {
     /** Mail waiting to go out (web `ScheduledList`). */
     @Serializable data object Scheduled
 
+    /** The read-only agenda (today and tomorrow). */
+    @Serializable data object Agenda
+
     @Serializable data object Settings
 }

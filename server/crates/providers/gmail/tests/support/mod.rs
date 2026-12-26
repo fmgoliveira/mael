@@ -591,6 +591,7 @@ pub async fn adapter_for(fake: &Fake, tuning: Tuning) -> GmailAdapter {
             api: format!("{base}/gmail/v1/users/me"),
             upload: format!("{base}/upload/gmail/v1/users/me"),
             people: format!("{base}/people/v1"),
+            calendar: format!("{base}/calendar/v3"),
         },
         tuning,
     ))

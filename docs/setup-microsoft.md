@@ -45,6 +45,7 @@ You need the public HTTPS address of your Mael server (`MAEL_PUBLIC_URL`, for ex
 | `Mail.Send` | send mail |
 | `MailboxSettings.Read` | time zone and mailbox settings |
 | `Contacts.Read` | contact suggestions |
+| `Calendars.Read` | read-only agenda, invitation conflicts and free times (Mael never writes events) |
 | `User.ReadBasic.All` | pictures of colleagues in your organisation |
 | `User.Read` | your address and name |
 | `offline_access` | stay signed in (refresh token) |
@@ -53,6 +54,10 @@ You need the public HTTPS address of your Mael server (`MAEL_PUBLIC_URL`, for ex
 admin consent for your own personal account. For a **work or school** account, an administrator may have
 disabled user consent; in that case ask them to approve the app, or press **Grant admin consent** yourself
 if you are the administrator.
+
+> **Upgrading from a version without calendar?** Add `Calendars.Read` here, then in Mael open
+> **Settings → Accounts** and press **Reconnect to enable calendar** on each Microsoft account. Mail keeps
+> working until you do.
 
 ## 4. Give them to Mael
 

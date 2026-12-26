@@ -123,6 +123,9 @@ fun MailDrawer(
     scheduledCount: Int = 0,
     onOpenView: (app.mael.data.proto.View) -> Unit = {},
     onScheduled: () -> Unit = {},
+    /** At least one account shares its calendar (IMAP-only users get no Agenda entry). */
+    agendaEnabled: Boolean = false,
+    onAgenda: () -> Unit = {},
     attention: app.mael.data.proto.AttentionLevel = app.mael.data.proto.AttentionLevel.Ok,
 ) {
     val colors = MaelTheme.colors
@@ -189,6 +192,9 @@ fun MailDrawer(
             }
             if (scheduledCount > 0) {
                 DrawerRow("Scheduled", active = false, count = scheduledCount, onClick = { onClose(); onScheduled() }) { tint -> Icon(MaelIcons.Clock, size = 18.dp, tint = tint) }
+            }
+            if (agendaEnabled) {
+                DrawerRow("Agenda", active = false, onClick = { onClose(); onAgenda() }) { tint -> Icon(MaelIcons.Calendar, size = 18.dp, tint = tint) }
             }
             if (views.isNotEmpty()) {
                 SectionLabel("Views", Modifier.padding(start = MaelSpacing.space3, top = MaelSpacing.space5, bottom = MaelSpacing.space1))

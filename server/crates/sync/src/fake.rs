@@ -10,6 +10,9 @@ use mael_proto::{MailboxRole, MessageFlags};
 
 use crate::adapter::*;
 
+/// What the fake calendar answers: calendars with their events, or an error.
+pub type FakeCalendar = Result<Vec<(RemoteCalendar, Vec<RemoteEvent>)>, ProviderError>;
+
 #[derive(Debug, Clone)]
 struct FakeMessage {
     raw: Vec<u8>,
@@ -37,6 +40,8 @@ struct State {
     fail_send: Option<ProviderError>,
     fail_body: Option<ProviderError>,
     connects: u32,
+    /// What the calendar answers; `None` means the provider has no calendar.
+    calendar: Option<FakeCalendar>,
     /// Like Gmail: a stored draft gets a `Message-ID` of the provider's own.
     rewrite_draft_ids: bool,
 }
@@ -54,6 +59,11 @@ impl FakeServer {
         s.add_mailbox("INBOX", Some(MailboxRole::Inbox));
         s.add_mailbox("Sent", Some(MailboxRole::Sent));
         s
+    }
+
+    /// Gives the server a calendar with these contents, or makes it refuse access.
+    pub fn set_calendar(&self, calendar: Option<FakeCalendar>) {
+        self.lock().calendar = calendar;
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -236,7 +246,45 @@ fn parse_cursor(cursor: &str) -> Option<(u32, u64)> {
 }
 
 #[async_trait]
+impl CalendarSource for FakeAdapter {
+    async fn list_calendars(&mut self) -> ProviderResult<Vec<RemoteCalendar>> {
+        match self.server.lock().calendar.clone() {
+            Some(Ok(data)) => Ok(data.into_iter().map(|(c, _)| c).collect()),
+            Some(Err(e)) => Err(e),
+            None => Err(ProviderError::Unsupported),
+        }
+    }
+
+    async fn sync_events(
+        &mut self,
+        calendar: &RemoteCalendar,
+        window: CalendarWindow,
+    ) -> ProviderResult<Vec<RemoteEvent>> {
+        match self.server.lock().calendar.clone() {
+            Some(Ok(data)) => Ok(data
+                .into_iter()
+                .find(|(c, _)| c.remote_id == calendar.remote_id)
+                .map(|(_, ev)| ev)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.end_ms > window.from_ms && e.start_ms < window.to_ms)
+                .collect()),
+            Some(Err(e)) => Err(e),
+            None => Err(ProviderError::Unsupported),
+        }
+    }
+}
+
+#[async_trait]
 impl ProviderAdapter for FakeAdapter {
+    fn calendar(&mut self) -> Option<&mut dyn CalendarSource> {
+        if self.server.lock().calendar.is_some() {
+            Some(self)
+        } else {
+            None
+        }
+    }
+
     async fn connect(&mut self) -> ProviderResult<Capabilities> {
         let mut st = self.server.lock();
         if let Some(e) = st.fail_next.take() {

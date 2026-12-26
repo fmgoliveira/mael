@@ -15,6 +15,7 @@
   import SharedFiles from './SharedFiles.svelte';
   import Desktop from './Desktop.svelte';
   import Health from './Health.svelte';
+  import Calendar from './Calendar.svelte';
   import { health } from '../../lib/health.svelte';
   import { isDesktop } from '../../lib/platform';
 
@@ -29,6 +30,7 @@
     { id: 'cleanup', label: 'Newsletter cleanup', icon: 'newspaper' },
     { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
     { id: 'shared', label: 'Shared files', icon: 'download' },
+    { id: 'calendar', label: 'Calendar', icon: 'calendar' },
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
@@ -85,6 +87,7 @@
           {:else if current === 'cleanup'}<Cleanup />
           {:else if current === 'productivity'}<Productivity />
           {:else if current === 'shared'}<SharedFiles />
+          {:else if current === 'calendar'}<Calendar />
           {:else if current === 'notifications'}<Notifications />
           {:else if current === 'desktop'}<Desktop />
           {:else if current === 'health'}<Health />

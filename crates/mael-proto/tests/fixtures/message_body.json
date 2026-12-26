@@ -21,6 +21,7 @@
       }
     ],
     "can_respond": true,
+    "conflicts": [],
     "description": null,
     "end": {
       "all_day": false,

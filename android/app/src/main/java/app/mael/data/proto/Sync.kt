@@ -147,6 +147,8 @@ data class Invite(
     val recurring: Boolean,
     @SerialName("my_status") val myStatus: RsvpResponse? = null,
     @SerialName("can_respond") val canRespond: Boolean,
+    /** Busy events in the person's calendars that overlap this one (empty without calendar access). */
+    val conflicts: List<ConflictRef> = emptyList(),
 )
 
 /** `POST /api/v1/messages/{id}/rsvp`. */

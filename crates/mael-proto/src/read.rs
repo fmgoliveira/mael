@@ -141,6 +141,8 @@ pub struct Invite {
     pub my_status: Option<RsvpResponse>,
     /// The user can answer: a request addressed to one of their own addresses.
     pub can_respond: bool,
+    /// Events in the person's calendars that overlap this one (empty without calendar access).
+    pub conflicts: Vec<crate::ConflictRef>,
 }
 
 /// `POST /api/v1/messages/:id/rsvp`.

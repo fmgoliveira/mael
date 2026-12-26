@@ -16,6 +16,7 @@ import java.net.URLEncoder
 import app.mael.data.auth.AuthRepository
 import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
+import app.mael.data.proto.CalendarState
 import app.mael.data.db.RoomMailCache
 import app.mael.data.mail.Actions
 import app.mael.data.mail.Toast
@@ -140,6 +141,22 @@ class AppContainer(private val app: Application) {
         }
     }
 
+    /** Whether at least one account shares its calendar: the Agenda entry and "Insert availability" need it. */
+    val calendarEnabled = MutableStateFlow(false)
+
+    /** Accounts whose calendar still has to be enabled by reconnecting them (account ids). */
+    val calendarNeedsReconnect = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Asks the server which calendars are readable. Failures keep the last answer. */
+    fun refreshCalendar() {
+        scope.launch {
+            runCatching { settingsApi.agendaStatus() }.onSuccess { s ->
+                calendarEnabled.value = s.anyEnabled
+                calendarNeedsReconnect.value = s.accounts.filter { it.state == CalendarState.NeedsReconnect }.map { it.accountId }.toSet()
+            }
+        }
+    }
+
     @Volatile private var foreground = false
 
     @Volatile private var signedIn = false
@@ -170,6 +187,7 @@ class AppContainer(private val app: Application) {
                     if (foreground) engine.start()
                     push.onSignedIn()
                     refreshAttention()
+                    refreshCalendar()
                     engine.syncNow()
                     queue.settleSent()
                 }
@@ -182,6 +200,7 @@ class AppContainer(private val app: Application) {
                     engine.start()
                     queue.retryNow()
                     refreshAttention()
+                    refreshCalendar()
                     // Each return to the app re-sends the push token: cheap, and heals a lost registration.
                     push.onSignedIn()
                 }

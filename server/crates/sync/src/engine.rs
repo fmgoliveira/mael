@@ -215,6 +215,7 @@ pub async fn sync_account(
 ) -> Result<SyncReport, SyncError> {
     let mut report = SyncReport::default();
     crate::profile::refresh_profile(adapter, store, &account.user_id, &account.id).await;
+    crate::calendar::refresh_calendar(adapter, store, &account.user_id, &account.id).await;
     let remote = adapter.list_mailboxes().await?;
     let local = reconcile_mailboxes(store, account, &remote).await?;
 

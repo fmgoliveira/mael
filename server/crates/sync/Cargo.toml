@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
 mael-core.workspace = true
 mael-mime.workspace = true
 mael-proto.workspace = true

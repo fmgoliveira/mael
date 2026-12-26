@@ -1,6 +1,7 @@
 //! HTTP API, versioned under `/api/v1`.
 
 mod accounts;
+mod agenda;
 mod auth;
 mod avatars;
 mod changes;
@@ -86,6 +87,7 @@ pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .merge(auth::protected_routes())
         .merge(accounts::routes())
+        .merge(agenda::routes())
         .merge(ops::routes())
         .merge(oauth::routes())
         .merge(changes::routes())

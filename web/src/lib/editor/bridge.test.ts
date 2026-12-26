@@ -180,3 +180,25 @@ describe('editor bridge', () => {
     expect(events.length).toBe(count);
   });
 });
+
+describe('insertList', () => {
+  it('puts a line and a bullet list at the cursor', () => {
+    const { bridge, editor } = setup();
+    expect(
+      bridge.insertList("I'm free (Europe/Lisbon):", [
+        'Tue 12 Jan, 10:00–10:30',
+        'Wed 13 Jan, 11:00–11:30',
+      ]),
+    ).toBe(true);
+    const html = editor.getHTML();
+    expect(html).toContain("<p>I'm free (Europe/Lisbon):</p>");
+    expect(html.match(/<li>/g)).toHaveLength(2);
+    expect(html).toContain('Wed 13 Jan, 11:00–11:30');
+  });
+  it('refuses an empty list and keeps text as text', () => {
+    const { bridge, editor } = setup();
+    expect(bridge.insertList('Lead', [])).toBe(false);
+    expect(bridge.insertList('A', ['<b>x</b>'])).toBe(true);
+    expect(editor.getHTML()).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});

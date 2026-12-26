@@ -144,7 +144,7 @@ struct Created {
 
 /// The Graph adapter.
 pub struct GraphAdapter {
-    client: Client,
+    pub(crate) client: Client,
 }
 
 impl GraphAdapter {
@@ -871,6 +871,10 @@ impl ProviderAdapter for GraphAdapter {
             }
         }
         Ok(out)
+    }
+
+    fn calendar(&mut self) -> Option<&mut dyn CalendarSource> {
+        Some(self)
     }
 
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {

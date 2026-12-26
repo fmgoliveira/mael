@@ -5,6 +5,8 @@
   import { router } from '../router.svelte';
   import { settings } from '../settings.svelte';
   import { health } from '../health.svelte';
+  import { calendar } from '../calendar/calendar.svelte';
+  import { viewport } from '../viewport.svelte';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Brand from './Brand.svelte';
@@ -268,6 +270,19 @@
 
   <div class="spacer"></div>
   <div class="foot">
+    {#if calendar.enabled && viewport.layout === 'wide'}
+      <button
+        class="item"
+        class:active={calendar.panelOn}
+        aria-pressed={calendar.panelOn}
+        onclick={() => calendar.togglePanel()}
+        use:tipFor={rail ? { text: calendar.panelOn ? 'Hide agenda' : 'Show agenda' } : null}
+        aria-label={rail ? (calendar.panelOn ? 'Hide agenda' : 'Show agenda') : undefined}
+      >
+        <span class="ico"><Icon name="calendar" /></span>
+        {#if !rail}<span class="label">Agenda</span>{/if}
+      </button>
+    {/if}
     <button
       class="item"
       class:active={router.route.name === 'settings'}

@@ -110,6 +110,9 @@ const GOOGLE_SCOPES: &[&str] = &[
     "profile",
     "https://mail.google.com/",
     "https://www.googleapis.com/auth/contacts.readonly",
+    // Read-only calendar: events and the list of calendars (agenda, conflicts, free slots).
+    "https://www.googleapis.com/auth/calendar.events.readonly",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 ];
 
 const MICROSOFT_SCOPES: &[&str] = &[
@@ -122,6 +125,7 @@ const MICROSOFT_SCOPES: &[&str] = &[
     "https://graph.microsoft.com/Mail.Send",
     "https://graph.microsoft.com/MailboxSettings.Read",
     "https://graph.microsoft.com/Contacts.Read",
+    "https://graph.microsoft.com/Calendars.Read",
     "https://graph.microsoft.com/User.ReadBasic.All",
 ];
 
@@ -148,6 +152,17 @@ pub struct Tokens {
     pub refresh_token: Option<String>,
     /// Lifetime of the access token.
     pub expires_in: Duration,
+    /// Scopes the provider granted (space separated), when it says.
+    pub scope: Option<String>,
+}
+
+impl Tokens {
+    /// Whether the grant includes read access to the calendar. `None` when the provider did not
+    /// list the granted scopes.
+    pub fn grants_calendar(&self) -> Option<bool> {
+        let scope = self.scope.as_deref()?.to_ascii_lowercase();
+        Some(scope.contains("calendar.events.readonly") || scope.contains("calendars.read"))
+    }
 }
 
 impl std::fmt::Debug for Tokens {
@@ -193,6 +208,7 @@ struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: Option<u64>,
+    scope: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +373,7 @@ impl OAuthClient {
                 access_token: t.access_token,
                 refresh_token: t.refresh_token,
                 expires_in: Duration::from_secs(t.expires_in.unwrap_or(3600)),
+                scope: t.scope,
             });
         }
         let body: TokenErrorBody = res.json().await.unwrap_or(TokenErrorBody {

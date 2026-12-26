@@ -66,6 +66,7 @@ enum class SettingsPage(val label: String, val icon: ImageVector, val hint: Stri
     Appearance("Appearance", MaelIcons.Sliders, "Theme, density, Smart Inbox, reading"),
     Swipes("Swipe actions", MaelIcons.Rows, "What a swipe on a conversation does"),
     Notifications("Notifications", MaelIcons.Bell, "What notifies, VIPs, quiet hours"),
+    Calendar("Calendar", MaelIcons.Calendar, "Working hours for the free times you share"),
     Devices("Devices", MaelIcons.Smartphone, "Where you are signed in"),
     Health("Server health", MaelIcons.CheckCircle, "Sync status, errors, quotas and push delivery"),
 }
@@ -102,6 +103,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, start: SettingsP
             SettingsPage.Appearance -> AppearancePage(container) { page = null }
             SettingsPage.Swipes -> SwipesPage(container) { page = null }
             SettingsPage.Notifications -> NotificationsPage(container) { page = null }
+            SettingsPage.Calendar -> CalendarPage(container) { page = null }
             SettingsPage.Devices -> DevicesPage(container) { page = null }
             SettingsPage.Health -> HealthPage(container) { page = null }
         }

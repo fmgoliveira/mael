@@ -4,6 +4,7 @@
   import { api, ApiException } from '../api';
   import { displayName } from '../format';
   import { formatInviteTime } from '../mail/invite';
+  import { conflictLine } from '../calendar/conflicts';
   import { toasts } from '../toast.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -66,6 +67,10 @@
         {#if invite.attendees.length > 1}<span class="muted">
             · {invite.attendees.length} invited{going ? `, ${going} going` : ''}
           </span>{/if}
+      </div>{/if}
+    {#if invite.conflicts.length && !cancelled}<div class="line warn" role="note">
+        <Icon name="alert" size={14} />
+        <span>{conflictLine(invite.conflicts)}</span>
       </div>{/if}
     {#if invite.description}<p class="desc">{invite.description}</p>{/if}
 
@@ -147,6 +152,10 @@
   }
   .muted {
     color: var(--ink-muted);
+  }
+  .line.warn,
+  .line.warn :global(svg) {
+    color: var(--danger);
   }
   .desc {
     margin: var(--space-1) 0 0;

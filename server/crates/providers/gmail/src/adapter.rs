@@ -184,7 +184,7 @@ struct Meta {
 
 /// The Gmail adapter.
 pub struct GmailAdapter {
-    client: Client,
+    pub(crate) client: Client,
     cache: HashMap<String, (Instant, Option<Meta>)>,
 }
 
@@ -1037,6 +1037,10 @@ impl ProviderAdapter for GmailAdapter {
             }
         }
         Ok(out)
+    }
+
+    fn calendar(&mut self) -> Option<&mut dyn CalendarSource> {
+        Some(self)
     }
 
     async fn wait_for_changes(&mut self, timeout: Duration) -> ProviderResult<bool> {

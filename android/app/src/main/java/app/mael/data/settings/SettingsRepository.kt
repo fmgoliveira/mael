@@ -2,6 +2,9 @@ package app.mael.data.settings
 
 import app.mael.data.net.ApiClient
 import app.mael.data.proto.Account
+import app.mael.data.proto.Agenda
+import app.mael.data.proto.AgendaStatus
+import app.mael.data.proto.FreeSlots
 import app.mael.data.proto.AccountPatch
 import app.mael.data.proto.CleanupRequest
 import app.mael.data.proto.CleanupResponse
@@ -38,6 +41,18 @@ class SettingsRepository(private val api: ApiClient, private val afterChange: su
 
     /** The server health page (`GET /status`). */
     suspend fun status(): StatusResponse = api.get("status", StatusResponse.serializer())
+
+    // Calendar (read-only)
+
+    /** Which accounts share their calendar (`GET /agenda/status`). */
+    suspend fun agendaStatus(): AgendaStatus = api.get("agenda/status", AgendaStatus.serializer())
+
+    /** Events overlapping [fromMs, toMs) across the accounts (`GET /agenda`). */
+    suspend fun agenda(fromMs: Long, toMs: Long): Agenda = api.get("agenda?from=$fromMs&to=$toMs", Agenda.serializer())
+
+    /** Free slots inside working hours (`GET /agenda/free`). */
+    suspend fun freeSlots(days: Int, durationMin: Int, zone: String): FreeSlots =
+        api.get("agenda/free?days=$days&duration=$durationMin&limit=8&tz=${enc(zone)}", FreeSlots.serializer())
 
     // Accounts
 

@@ -84,6 +84,7 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                         onSearch = { nav.navigate(Routes.Search()) },
                         onOpenView = { v -> nav.navigate(Routes.Search(v.filter, v.name, v.sort.name, v.groupBy.name)) },
                         onScheduled = { nav.navigate(Routes.Scheduled) },
+                        onAgenda = { nav.navigate(Routes.Agenda) },
                     )
                 }
                 screen<Routes.Search> { entry ->
@@ -113,7 +114,15 @@ fun MaelNavHost(container: AppContainer, links: MutableStateFlow<Any?> = Mutable
                     )
                 }
                 screen<Routes.Composer> { entry ->
-                    ComposerScreen(container = container, route = entry.toRoute(), onClose = { nav.popBackStack() })
+                    ComposerScreen(
+                        container = container,
+                        route = entry.toRoute(),
+                        onClose = { nav.popBackStack() },
+                        onOpenSettings = { nav.navigate(Routes.Settings) },
+                    )
+                }
+                screen<Routes.Agenda> {
+                    app.mael.ui.agenda.AgendaScreen(container = container, onBack = { nav.popBackStack() })
                 }
                 screen<Routes.Settings> {
                     SettingsScreen(container = container, onBack = { nav.popBackStack() })
