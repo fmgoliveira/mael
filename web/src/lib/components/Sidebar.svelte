@@ -4,6 +4,8 @@
   import { mail } from '../sync/mail.svelte';
   import { router } from '../router.svelte';
   import { settings } from '../settings.svelte';
+  import { health } from '../health.svelte';
+  import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import Brand from './Brand.svelte';
   import type { IconName } from './icons';
@@ -103,6 +105,9 @@
 
   const foldersOf = (accountId: string) =>
     folderTree(mail.mailboxes.filter((m) => m.account_id === accountId && m.role !== 'snoozed'));
+
+  // The dot beside Settings follows the server's own summary.
+  onMount(() => health.watch(60_000));
 </script>
 
 <nav class="sidebar" class:rail aria-label="Mailboxes">
@@ -273,7 +278,14 @@
       use:tipFor={rail ? { text: 'Settings' } : null}
       aria-label={rail ? 'Settings' : undefined}
     >
-      <Icon name="sliders" />
+      <span class="ico">
+        <Icon name="sliders" />
+        {#if health.level !== 'ok'}<span
+            class="hdot {health.level}"
+            role="img"
+            aria-label="Server needs attention"
+          ></span>{/if}
+      </span>
       {#if !rail}<span class="label">Settings</span>{/if}
     </button>
     {#if !rail}
@@ -481,6 +493,22 @@
     margin: 0 4px;
     border-radius: var(--radius-pill);
     flex: none;
+  }
+  .ico {
+    position: relative;
+    display: inline-flex;
+  }
+  .hdot {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--snooze);
+  }
+  .hdot.error {
+    background: var(--danger);
   }
   .warn {
     color: var(--danger);

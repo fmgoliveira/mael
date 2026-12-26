@@ -42,6 +42,12 @@ fn from_row(r: &sqlx::sqlite::SqliteRow) -> JobRecord {
     }
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Creates a job, or replaces the one with the same `(kind, key)` (new time and payload, fresh
 /// attempt count).
 pub async fn put_job(
@@ -58,7 +64,7 @@ pub async fn put_job(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(kind, key) DO UPDATE SET run_at = excluded.run_at, payload = excluded.payload,
              user_id = excluded.user_id, attempts = 0, status = 'pending', locked_until = 0,
-             last_error = NULL",
+             last_error = NULL, last_error_at = NULL",
     )
     .bind(crate::new_id())
     .bind(user_id)
@@ -164,11 +170,13 @@ pub async fn retry_job(
     error: &str,
 ) -> Result<()> {
     sqlx::query(
-        "UPDATE job SET status = 'pending', run_at = ?2, locked_until = 0, last_error = ?3 WHERE id = ?1",
+        "UPDATE job SET status = 'pending', run_at = ?2, locked_until = 0, last_error = ?3,
+             last_error_at = ?4 WHERE id = ?1",
     )
     .bind(id)
     .bind(run_at)
     .bind(error)
+    .bind(now_ms())
     .execute(conn)
     .await?;
     Ok(())
@@ -177,10 +185,12 @@ pub async fn retry_job(
 /// Marks a job as failed for good; it is kept for inspection and never runs again.
 pub async fn fail_job(conn: &mut SqliteConnection, id: &str, error: &str) -> Result<()> {
     sqlx::query(
-        "UPDATE job SET status = 'failed', locked_until = 0, last_error = ?2 WHERE id = ?1",
+        "UPDATE job SET status = 'failed', locked_until = 0, last_error = ?2, last_error_at = ?3
+         WHERE id = ?1",
     )
     .bind(id)
     .bind(error)
+    .bind(now_ms())
     .execute(conn)
     .await?;
     Ok(())

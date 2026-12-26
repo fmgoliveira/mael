@@ -13,6 +13,8 @@
   import Signatures from './Signatures.svelte';
   import Templates from './Templates.svelte';
   import Desktop from './Desktop.svelte';
+  import Health from './Health.svelte';
+  import { health } from '../../lib/health.svelte';
   import { isDesktop } from '../../lib/platform';
 
   let { section }: { section: string } = $props();
@@ -28,6 +30,7 @@
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
+    { id: 'health', label: 'Server health', icon: 'check-circle' },
     ...(isDesktop() ? [{ id: 'desktop', label: 'Windows app', icon: 'monitor' as const }] : []),
   ];
   const backToMail = () => router.go({ name: 'mail', view: 'all_inboxes', threadId: null });
@@ -60,6 +63,10 @@
         onclick={() => router.go({ name: 'settings', section: sec.id })}
       >
         <Icon name={sec.icon} size={16} />{sec.label}
+        {#if sec.id === 'health' && health.level !== 'ok'}<span
+            class="hdot {health.level}"
+            aria-label="Needs attention"
+          ></span>{/if}
       </button>
     {/each}
   </nav>
@@ -77,6 +84,7 @@
           {:else if current === 'productivity'}<Productivity />
           {:else if current === 'notifications'}<Notifications />
           {:else if current === 'desktop'}<Desktop />
+          {:else if current === 'health'}<Health />
           {:else}<Devices />{/if}
         </div>
       </div>
@@ -85,6 +93,16 @@
 </div>
 
 <style>
+  .hdot {
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-radius: var(--radius-pill);
+    background: var(--snooze);
+  }
+  .hdot.error {
+    background: var(--danger);
+  }
   .settings {
     display: flex;
     height: 100%;

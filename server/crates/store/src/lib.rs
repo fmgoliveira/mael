@@ -15,6 +15,7 @@ pub mod changes;
 mod codec;
 pub mod contacts;
 pub mod drafts;
+pub mod health;
 pub mod images;
 pub mod jobs;
 pub mod library;

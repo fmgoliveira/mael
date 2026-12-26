@@ -325,6 +325,85 @@ fn ops() -> OpsRequest {
     }
 }
 
+fn status() -> StatusResponse {
+    let t = Timestamp(1_796_000_000_000);
+    StatusResponse {
+        attention: Attention {
+            level: AttentionLevel::Error,
+            reasons: vec![AttentionReason {
+                code: "auth_error".into(),
+                message: "Work needs to be reconnected.".into(),
+                account_id: Some(AccountId::new("a1")),
+            }],
+        },
+        server: ServerHealth {
+            version: "1.0.0".into(),
+            uptime_seconds: 3600,
+            db_bytes: 4096,
+            blob_bytes: None,
+            search_index_bytes: 1024,
+            message_count: 12,
+            public_host: Some("mail.example.com".into()),
+        },
+        accounts: vec![AccountHealth {
+            id: AccountId::new("a1"),
+            name: "Work".into(),
+            email: "me@work.example".into(),
+            provider: Provider::Gmail,
+            status: AccountStatus::AuthError,
+            status_detail: Some("Google rejected the token".into()),
+            last_synced_at: Some(t),
+            mailboxes: vec![MailboxSyncHealth {
+                name: "INBOX".into(),
+                role: MailboxRole::Inbox,
+                last_synced_at: Some(t),
+            }],
+            bodies_missing: 5,
+            backfill: BackfillState::Paused,
+            quota_events_24h: 1,
+            recent_quota_events: vec![SyncEventInfo {
+                kind: "rate_limited".into(),
+                detail: "rate limited".into(),
+                at: t,
+            }],
+        }],
+        jobs: JobsHealth {
+            by_kind: vec![JobKindHealth {
+                kind: "reminder".into(),
+                pending: 2,
+                retrying: 1,
+                failed: 0,
+            }],
+            oldest_due_age_seconds: 90,
+            recent_failures: vec![JobFailure {
+                kind: "reminder".into(),
+                error: "boom".into(),
+                at: t,
+                permanent: false,
+            }],
+        },
+        outbox: OutboxHealth {
+            pending: 0,
+            scheduled: 1,
+            failed: 0,
+        },
+        push: PushHealth {
+            fcm_configured: true,
+            devices: vec![PushDeviceHealth {
+                device: "Pixel".into(),
+                platform: "android".into(),
+                last_success_at: None,
+                last_failure_at: Some(t),
+                last_failure_reason: Some("FCM answered 500".into()),
+            }],
+            skipped_24h: vec![PushSkipCount {
+                reason: "muted".into(),
+                count: 3,
+            }],
+        },
+    }
+}
+
 fn fixtures() -> Vec<(&'static str, Value)> {
     fn v<T: Serialize>(value: T) -> Value {
         serde_json::to_value(value).unwrap()
@@ -433,6 +512,7 @@ fn fixtures() -> Vec<(&'static str, Value)> {
                 drafts: vec![draft()],
             }),
         ),
+        ("status_response", v(status())),
         (
             "token_pair",
             v(TokenPair {

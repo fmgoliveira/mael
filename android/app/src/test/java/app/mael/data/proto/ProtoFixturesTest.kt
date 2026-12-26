@@ -39,10 +39,17 @@ class ProtoFixturesTest {
     @Test fun `every fixture has a Kotlin check`() {
         val covered = setOf(
             "changes_response", "ops_request", "ops_response", "thread_page", "thread_detail",
-            "message_body", "server_events", "draft_list", "token_pair",
+            "message_body", "server_events", "draft_list", "token_pair", "status_response",
         )
         val files = dir.listFiles { f -> f.extension == "json" }!!.map { it.nameWithoutExtension }.toSet()
         assertEquals(files, covered)
+    }
+
+    @Test fun status() {
+        val s = check("status_response", StatusResponse.serializer())
+        assertEquals(AttentionLevel.Error, s.attention.level)
+        assertEquals(BackfillState.Paused, s.accounts.single().backfill)
+        assertEquals(null, s.server.blobBytes)
     }
 
     @Test fun changes() {

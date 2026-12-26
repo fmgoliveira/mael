@@ -178,6 +178,16 @@ impl OpsEngine {
                     reason,
                     "no push"
                 );
+                let _ = mael_store::health::record_push_event(
+                    &mut conn,
+                    None,
+                    mael_store::health::PushOutcome::Skipped,
+                    reason,
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as i64),
+                )
+                .await;
                 continue;
             }
             done.push(a.thread_id.as_str());

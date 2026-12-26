@@ -352,7 +352,16 @@ async fn run_session(
             &policy,
             bodies,
         )
-        .await?;
+        .await;
+        let report = match report {
+            Ok(r) => r,
+            Err(e) => {
+                if let SyncError::Provider(p) = &e {
+                    crate::engine::record_if_rate_limited(&inner.store, &account.id, p).await;
+                }
+                return Err(e.into());
+            }
+        };
         set_status(inner, &account.id, AccountStatus::Ok, None).await;
         if let Some(ops) = inner.ops.get() {
             ops.after_sync(account, report.arrivals.clone()).await;

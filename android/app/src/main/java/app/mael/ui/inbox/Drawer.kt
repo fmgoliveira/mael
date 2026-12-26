@@ -123,6 +123,7 @@ fun MailDrawer(
     scheduledCount: Int = 0,
     onOpenView: (app.mael.data.proto.View) -> Unit = {},
     onScheduled: () -> Unit = {},
+    attention: app.mael.data.proto.AttentionLevel = app.mael.data.proto.AttentionLevel.Ok,
 ) {
     val colors = MaelTheme.colors
     val reduced = MaelTheme.reducedMotion
@@ -203,7 +204,12 @@ fun MailDrawer(
                 }
             }
             Spacer(Modifier.height(MaelSpacing.space4))
-            DrawerRow("Settings", active = false, onClick = { onClose(); onSettings() }) { tint -> Icon(MaelIcons.Sliders, size = 18.dp, tint = tint) }
+            DrawerRow("Settings", active = false, onClick = { onClose(); onSettings() }, count = null) { tint ->
+                Box {
+                    Icon(MaelIcons.Sliders, size = 18.dp, tint = tint)
+                    app.mael.ui.settings.AttentionDot(attention, Modifier.align(Alignment.TopEnd))
+                }
+            }
             SyncStatus(online, syncing)
         }
     }
