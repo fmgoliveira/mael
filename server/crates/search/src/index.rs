@@ -168,7 +168,21 @@ impl SearchIndex {
         let (schema, f) = schema();
         let mmap = tantivy::directory::MmapDirectory::open(dir)
             .map_err(|e| SearchError::Index(e.to_string()))?;
-        let index = Index::open_or_create(mmap, schema)?;
+        let index = match Index::open_or_create(mmap, schema.clone()) {
+            Ok(index) => index,
+            // An index made by an older schema. It is derived data: start empty (with the state
+            // file that says what it holds gone too) and let the indexer's catch-up rebuild it.
+            // Any other error still surfaces.
+            Err(tantivy::TantivyError::SchemaError(why)) => {
+                tracing::warn!(reason = %why, "search index has an older schema; rebuilding it");
+                std::fs::remove_dir_all(dir).map_err(|e| SearchError::Index(e.to_string()))?;
+                std::fs::create_dir_all(dir).map_err(|e| SearchError::Index(e.to_string()))?;
+                let mmap = tantivy::directory::MmapDirectory::open(dir)
+                    .map_err(|e| SearchError::Index(e.to_string()))?;
+                Index::open_or_create(mmap, schema)?
+            }
+            Err(e) => return Err(e.into()),
+        };
         Self::finish(index, f)
     }
 
@@ -459,5 +473,31 @@ impl SearchIndex {
         let hits: Vec<Hit> = found.into_iter().skip(skip).take(want).collect();
         let next = more.then_some(skip + hits.len());
         Ok(ThreadPage { hits, next })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_index_with_an_older_schema_is_discarded_and_reopened_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index");
+        {
+            // What an older release left behind: another schema and a state file.
+            std::fs::create_dir_all(&path).unwrap();
+            let mut b = Schema::builder();
+            b.add_text_field("id", STRING | STORED);
+            let mmap = tantivy::directory::MmapDirectory::open(&path).unwrap();
+            Index::open_or_create(mmap, b.build()).unwrap();
+            std::fs::write(path.join("mael-state.json"), br#"{"schema":1,"modseq":9}"#).unwrap();
+        }
+        let index = SearchIndex::open(&path).unwrap();
+        assert!(index.is_empty());
+        assert!(!path.join("mael-state.json").exists());
+        // And it works like a new one.
+        drop(index);
+        SearchIndex::open(&path).unwrap();
     }
 }
