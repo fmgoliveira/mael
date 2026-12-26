@@ -8,6 +8,7 @@
 //! See `docs/PLAN.md` §4.2 (data model) and §4.3 (sync protocol).
 
 mod auth;
+mod cleanup;
 mod ids;
 mod library;
 mod mail;
@@ -17,6 +18,7 @@ mod read;
 mod sync;
 
 pub use auth::*;
+pub use cleanup::*;
 pub use ids::*;
 pub use library::*;
 pub use mail::*;
