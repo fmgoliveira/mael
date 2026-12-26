@@ -89,7 +89,7 @@ internal fun statusText(s: AccountStatus): String = when (s) {
 }
 
 /** Opens [url] in the browser (OAuth consent finishes there and returns to your server's page). */
-private fun android.content.Context.openUrl(url: String) =
+internal fun android.content.Context.openUrl(url: String) =
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
 /**

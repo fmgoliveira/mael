@@ -8,6 +8,7 @@ import type { Message } from '../src/lib/proto/Message';
 import type { MessageBody } from '../src/lib/proto/MessageBody';
 import type { Op } from '../src/lib/proto/Op';
 import type { OpEnvelope } from '../src/lib/proto/OpEnvelope';
+import type { StatusResponse } from '../src/lib/proto/StatusResponse';
 import type { ThreadSummary } from '../src/lib/proto/ThreadSummary';
 import { MailboxIndex, applyOp } from '../src/lib/store/model';
 
@@ -45,6 +46,38 @@ const subjects = [
 ];
 
 export class MockServer {
+  /** Answer of `GET /status`: healthy by default; tests change it. */
+  status: StatusResponse = {
+    attention: { level: 'ok', reasons: [] },
+    server: {
+      version: '1.0.0',
+      uptime_seconds: 86_400,
+      db_bytes: 1_048_576,
+      blob_bytes: 5_242_880,
+      search_index_bytes: 262_144,
+      message_count: 1234,
+      public_host: 'mail.example.com',
+    },
+    accounts: [
+      {
+        id: 'a1',
+        name: 'Personal',
+        email: 'me@example.com',
+        provider: 'imap',
+        status: 'ok',
+        status_detail: null,
+        last_synced_at: Date.now() - 120_000,
+        mailboxes: [{ name: 'INBOX', role: 'inbox', last_synced_at: Date.now() - 120_000 }],
+        bodies_missing: 0,
+        backfill: 'complete',
+        quota_events_24h: 0,
+        recent_quota_events: [],
+      },
+    ],
+    jobs: { by_kind: [], oldest_due_age_seconds: 0, recent_failures: [] },
+    outbox: { pending: 0, scheduled: 0, failed: 0 },
+    push: { fcm_configured: false, devices: [], skipped_24h: [] },
+  };
   state = 10;
   accounts: Account[] = [
     {
@@ -322,6 +355,7 @@ export async function installMock(
         },
       ]);
     }
+    if (path === '/status') return json(route, server.status);
     if (path === '/changes') {
       const since = Number(url.searchParams.get('since') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 500);

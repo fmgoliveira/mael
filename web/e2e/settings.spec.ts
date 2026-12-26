@@ -55,7 +55,7 @@ test('settings tabs stay on one row at phone width', async ({ page, context }) =
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/settings/appearance');
   const tabs = page.getByRole('navigation', { name: 'Settings' }).getByRole('button');
-  await expect(tabs).toHaveCount(10);
+  await expect(tabs).toHaveCount(11);
   const tops = await tabs.evaluateAll((els) =>
     els.map((e) => Math.round(e.getBoundingClientRect().top)),
   );
@@ -76,4 +76,44 @@ test('Esc leaves settings, but not while a field is being edited', async ({ page
   await page.getByRole('button', { name: 'Appearance' }).focus();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/mail\//);
+});
+
+test('server health page shows a problem and the dot beside Settings follows it', async ({
+  page,
+  context,
+}) => {
+  const server = await installMock(context, new MockServer({ threads: 4 }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const dot = page.getByRole('img', { name: 'Server needs attention' });
+  await page.goto('/mail/all_inboxes');
+  await expect(page.getByRole('button', { name: /^Settings/ })).toBeVisible();
+  await expect(dot).toHaveCount(0);
+
+  server.status = {
+    ...server.status,
+    attention: {
+      level: 'error',
+      reasons: [
+        { code: 'auth_error', message: 'Personal needs to be reconnected.', account_id: 'a1' },
+      ],
+    },
+    accounts: [
+      {
+        ...server.status.accounts[0]!,
+        status: 'auth_error',
+        status_detail: 'Sign-in rejected',
+        quota_events_24h: 2,
+      },
+    ],
+  };
+  // The sidebar polls; a reload stands in for the wait.
+  await page.reload();
+  await expect(dot).toBeVisible();
+  await page.goto('/settings/health');
+  await expect(page.getByRole('heading', { name: 'Server health' })).toBeVisible();
+  await expect(page.getByText('Something needs your attention')).toBeVisible();
+  await expect(page.getByText('Throttled 2 times in the last 24 h')).toBeVisible();
+  await page.getByRole('button', { name: 'Details for Personal' }).click();
+  await expect(page.getByText('Sign-in rejected')).toBeVisible();
+  await page.screenshot({ path: 'test-results/health-page.png' });
 });
