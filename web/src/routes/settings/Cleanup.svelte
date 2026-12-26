@@ -251,7 +251,7 @@
     {/if}
   {/if}
 
-  {#if chosen.length}
+  {#if chosen.length || asking}
     <div class="bar" role="region" aria-label="Actions for the selected senders">
       {#if asking}
         <p class="q" role="alert">{asking.text}</p>

@@ -15,7 +15,14 @@
     $props();
 
   let dismissedHere = $state(false);
-  const hidden = $derived(dismissedHere || isDismissed(messageId));
+  /** Set once the sender is trusted: the server clears the hints, but an open conversation does not reload. */
+  let trustedHere = $state(false);
+  const hidden = $derived(dismissedHere || trustedHere || isDismissed(messageId));
+
+  async function trust(email: string) {
+    await trustSender(email);
+    trustedHere = true;
+  }
 </script>
 
 {#if warnings && warnings.length && !hidden}
@@ -28,7 +35,7 @@
       </ul>
     </div>
     <div class="acts">
-      {#if from}<Button size="sm" onclick={() => void trustSender(from.email)}>
+      {#if from}<Button size="sm" onclick={() => void trust(from.email)}>
           Trust this sender
         </Button>{/if}
       <Button
