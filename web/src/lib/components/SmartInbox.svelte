@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Category } from '../proto/Category';
+  import type { ViewGroup } from '../proto/ViewGroup';
   import type { ThreadSummary } from '../proto/ThreadSummary';
   import * as actions from '../actions';
   import { list } from '../list.svelte';
@@ -11,6 +12,7 @@
     BUNDLE_TITLES,
     GROUP_TITLES,
     buildEntries,
+    buildGroupedEntries,
     bundleMembers,
     navigableIds,
     type Entry,
@@ -26,22 +28,34 @@
   import MessageRow from './MessageRow.svelte';
   import SmartInboxTabs from './SmartInboxTabs.svelte';
 
-  let { view, threads, openId }: { view: string; threads: ThreadSummary[]; openId: string | null } =
-    $props();
+  let {
+    view,
+    threads,
+    openId,
+    groupBy = 'none',
+  }: {
+    view: string;
+    threads: ThreadSummary[];
+    openId: string | null;
+    /** A saved view's grouping; the inbox ignores it. */
+    groupBy?: ViewGroup;
+  } = $props();
 
   // Grouping only makes sense for the unified inbox; every other view is chronological.
   const mode = $derived(view === 'all_inboxes' ? settings.value.smartInbox : 'off');
   const density = $derived(settings.value.density);
   const entries = $derived(
-    buildEntries(threads, {
-      mode,
-      collapsed: settings.value.collapsedGroups,
-      hidden: settings.value.hiddenGroups,
-      tab: ui.inboxTab,
-      dates: view === 'all_inboxes' || view === 'inbox',
-      bundlesOff: BUNDLES.filter((b) => !settings.bundleOn(b)),
-      expanded: ui.expandedBundles,
-    }),
+    mode === 'off' && groupBy !== 'none'
+      ? buildGroupedEntries(threads, groupBy, { mailbox: (id) => mail.mb.get(id) })
+      : buildEntries(threads, {
+          mode,
+          collapsed: settings.value.collapsedGroups,
+          hidden: settings.value.hiddenGroups,
+          tab: ui.inboxTab,
+          dates: view === 'all_inboxes' || view === 'inbox',
+          bundlesOff: BUNDLES.filter((b) => !settings.bundleOn(b)),
+          expanded: ui.expandedBundles,
+        }),
   );
 
   $effect(() => {
@@ -313,7 +327,7 @@
   {entries}
   {density}
   label="Conversations"
-  resetKey="{view}|{mode}|{ui.inboxTab}"
+  resetKey="{view}|{mode}|{ui.inboxTab}|{groupBy}"
   noGhosts={() => Date.now() < quietUntil}
   scrollToKey={list.cursorId}
   activeKey={list.cursorId}

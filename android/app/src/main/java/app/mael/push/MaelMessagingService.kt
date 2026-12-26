@@ -1,6 +1,7 @@
 package app.mael.push
 
 import app.mael.MaelApp
+import app.mael.widget.WidgetUpdater
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.runBlocking
@@ -17,6 +18,8 @@ class MaelMessagingService : FirebaseMessagingService() {
         val n = NewMail.parse(message.data) ?: return Unit.also { android.util.Log.w("MaelPush", "push ignored: not a new-mail message") }
         // handle() gives up on the fetch after 6 s and shows a plain notification; this is only a backstop.
         runBlocking { withTimeoutOrNull(LIMIT_MS) { push.handle(n) } }
+        // New mail is in the cache by now: redraw the widgets (debounced).
+        WidgetUpdater.request(applicationContext)
     }
 
     private companion object {

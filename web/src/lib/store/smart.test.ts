@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEntries,
   bundleMembers,
+  buildGroupedEntries,
   dayLabel,
   indexAt,
   layout,
@@ -280,5 +281,73 @@ describe('bundles', () => {
 
   it('stays flat when grouping is off (search, saved views)', () => {
     expect(shape({ mode: 'off' })).toEqual(['r1', 'd1', 'r2', 'x', 'p']);
+  });
+});
+
+describe('buildGroupedEntries', () => {
+  const titles = (e: ReturnType<typeof buildGroupedEntries>) =>
+    e.map((x) => (x.kind === 'day' ? `# ${x.title}` : x.kind === 'thread' ? x.thread.id : x.kind));
+
+  it('groups by sender in order of the newest thread', () => {
+    const t = [
+      thread('1', { last_date: 9, participants: [{ name: 'Ann', email: 'a@x.com' }] }),
+      thread('2', { last_date: 8, participants: [{ name: 'Bob', email: 'b@x.com' }] }),
+      thread('3', { last_date: 7, participants: [{ name: 'Ann', email: 'A@x.com' }] }),
+    ];
+    expect(titles(buildGroupedEntries(t, 'sender'))).toEqual(['# Ann', '1', '3', '# Bob', '2']);
+  });
+
+  it('groups by category in inbox order', () => {
+    const t = [
+      thread('1', { category: 'newsletters' }),
+      thread('2', { category: 'people' }),
+      thread('3', { category: 'newsletters' }),
+    ];
+    expect(titles(buildGroupedEntries(t, 'category'))).toEqual([
+      '# People',
+      '2',
+      '# Newsletters',
+      '1',
+      '3',
+    ]);
+  });
+
+  it('groups by label, preferring the ones the person made', () => {
+    const boxes: Record<string, { name: string; role: 'inbox' | 'custom' }> = {
+      i: { name: 'Inbox', role: 'inbox' },
+      w: { name: 'Work', role: 'custom' },
+    };
+    const t = [
+      thread('1', { labels: ['i', 'w'] }),
+      thread('2', { labels: ['i'] }),
+      thread('3', { labels: [] }),
+    ];
+    expect(titles(buildGroupedEntries(t, 'label', { mailbox: (id) => boxes[id] }))).toEqual([
+      '# Work',
+      '1',
+      '# Inbox',
+      '2',
+      '# No label',
+      '3',
+    ]);
+  });
+
+  it('groups by date and names older months', () => {
+    const now = new Date(2026, 11, 25, 12).getTime();
+    const t = [
+      thread('1', { last_date: now - 1000 }),
+      thread('2', { last_date: new Date(2026, 9, 3).getTime() }),
+      thread('3', { last_date: new Date(2025, 2, 3).getTime() }),
+    ];
+    const e = buildGroupedEntries(t, 'date', { now });
+    expect(e.filter((x) => x.kind === 'day').map((x) => (x as { title: string }).title)).toEqual([
+      'Today',
+      expect.stringMatching(/Oct/),
+      expect.stringMatching(/2025/),
+    ]);
+  });
+
+  it('keeps a flat list for none', () => {
+    expect(titles(buildGroupedEntries([thread('1'), thread('2')], 'none'))).toEqual(['1', '2']);
   });
 });

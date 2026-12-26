@@ -2,6 +2,9 @@ package app.mael.ui.inbox
 
 import app.mael.data.proto.Bundle
 import app.mael.data.proto.Category
+import app.mael.data.proto.Mailbox
+import app.mael.data.proto.MailboxRole
+import app.mael.data.proto.ViewGroup
 import app.mael.data.proto.ThreadSummary
 import java.time.DayOfWeek
 import java.time.Instant
@@ -73,9 +76,7 @@ sealed interface Entry {
     }
 
     /** A small date label ("Today", "Yesterday", "Monday", "Before") above the mail it covers (web `day`). */
-    data class Day(val title: String) : Entry {
-        override val key = "d:$title"
-    }
+    data class Day(val title: String, override val key: String = "d:$title") : Entry
 
     data class Thread(val thread: ThreadSummary) : Entry {
         override val key: String = thread.id
@@ -146,6 +147,58 @@ private fun pushThreads(out: MutableList<Entry>, list: List<ThreadSummary>, o: S
         out += row.copy(expanded = expanded)
         if (expanded) members.forEach { out += Entry.Thread(it) }
     }
+}
+
+/** The section a saved view puts a thread in when it groups by date: like the inbox, but older mail gets its month. */
+fun viewDayLabel(epochMs: Long, now: Instant, zone: ZoneId, locale: Locale, weekStart: DayOfWeek): String {
+    val label = dayLabel(epochMs, now, zone, locale, weekStart)
+    if (label != "Before") return label
+    val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+    val month = day.month.getDisplayName(TextStyle.FULL, locale)
+    return if (day.year == now.atZone(zone).year) month else "$month ${day.year}"
+}
+
+/**
+ * The flat list for a saved view that groups its (already sorted) threads: one label row per sender, label, date
+ * section or category, with the threads of each group below. Mirrors web `buildGroupedEntries`.
+ */
+fun buildGroupedEntries(
+    threads: List<ThreadSummary>,
+    by: ViewGroup,
+    mailboxes: Map<String, Mailbox> = emptyMap(),
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): List<Entry> {
+    if (by == ViewGroup.None) return threads.map { Entry.Thread(it) }
+    val weekStart = WeekFields.of(locale).firstDayOfWeek
+    val groups = LinkedHashMap<String, Pair<String, MutableList<ThreadSummary>>>()
+    for (t in threads) {
+        val (key, title) = when (by) {
+            ViewGroup.Date -> viewDayLabel(t.lastDate, now, zone, locale, weekStart).let { it to it }
+            ViewGroup.Sender -> {
+                val p = t.participants.firstOrNull()
+                val email = p?.email?.lowercase().orEmpty()
+                val name = p?.name?.trim()?.takeIf { it.isNotEmpty() } ?: p?.email ?: "Unknown sender"
+                email.ifEmpty { "unknown" } to name
+            }
+            ViewGroup.Category -> t.category.name to Group.of(t.category).title
+            else -> {
+                // Label: the first label the person made, else the first mailbox the thread is in.
+                val boxes = t.labels.mapNotNull { mailboxes[it] }
+                val m = boxes.firstOrNull { it.role == MailboxRole.Custom } ?: boxes.firstOrNull()
+                if (m == null) "none" to "No label" else "${m.role}:${m.name}" to m.name
+            }
+        }
+        groups.getOrPut(key) { title to mutableListOf() }.second += t
+    }
+    val ordered = if (by == ViewGroup.Category) groups.entries.sortedBy { e -> Category.entries.indexOfFirst { it.name == e.key } } else groups.entries.toList()
+    val out = mutableListOf<Entry>()
+    for ((key, g) in ordered) {
+        out += Entry.Day(g.first, "g:$by:$key")
+        g.second.forEach { out += Entry.Thread(it) }
+    }
+    return out
 }
 
 /** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */

@@ -120,14 +120,14 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
 /// Marks a file as coming from the internet, so Windows (SmartScreen, Office Protected View)
 /// treats it like a browser download.
 #[cfg(windows)]
-fn mark_of_the_web(path: &Path) {
+pub fn mark_of_the_web(path: &Path) {
     let mut ads = path.as_os_str().to_owned();
     ads.push(":Zone.Identifier");
     let _ = std::fs::write(ads, "[ZoneTransfer]\r\nZoneId=3\r\n");
 }
 
 #[cfg(not(windows))]
-fn mark_of_the_web(_: &Path) {}
+pub fn mark_of_the_web(_: &Path) {}
 
 /// Opens a file with its default app.
 fn open_path(path: &Path) -> std::io::Result<()> {

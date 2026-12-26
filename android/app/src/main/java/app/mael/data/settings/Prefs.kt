@@ -3,6 +3,7 @@ package app.mael.data.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,6 +26,8 @@ data class DevicePrefs(
     val lastServer: String? = null,
     /** The buttons on a new-mail notification, in order (at most three). */
     val notifyActions: List<NotifyAction> = NotifyAction.DEFAULT,
+    /** Home-screen widgets show only initials and counts, never senders or subjects. */
+    val hideWidgetContent: Boolean = false,
 )
 
 private val Context.prefsStore: DataStore<Preferences> by preferencesDataStore(name = "prefs")
@@ -45,6 +48,7 @@ class PrefsRepository(context: Context) {
             ),
             lastServer = p[LAST_SERVER],
             notifyActions = NotifyAction.parse(p[NOTIFY_ACTIONS]),
+            hideWidgetContent = p[HIDE_WIDGET_CONTENT] ?: d.hideWidgetContent,
         )
     }
 
@@ -73,6 +77,10 @@ class PrefsRepository(context: Context) {
         store.edit { it[NOTIFY_ACTIONS] = NotifyAction.format(actions) }
     }
 
+    suspend fun setHideWidgetContent(hide: Boolean) {
+        store.edit { it[HIDE_WIDGET_CONTENT] = hide }
+    }
+
     private fun Preferences.action(key: Preferences.Key<String>) =
         this[key]?.let { v -> SwipeAction.entries.firstOrNull { it.name == v } }
 
@@ -85,5 +93,6 @@ class PrefsRepository(context: Context) {
         val LEFT_SHORT = stringPreferencesKey("swipe.left_short")
         val LEFT_LONG = stringPreferencesKey("swipe.left_long")
         val NOTIFY_ACTIONS = stringPreferencesKey("notify.actions")
+        val HIDE_WIDGET_CONTENT = booleanPreferencesKey("widgets.hide_content")
     }
 }

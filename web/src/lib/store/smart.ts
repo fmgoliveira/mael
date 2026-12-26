@@ -2,6 +2,8 @@ import type { Bundle } from '../proto/Bundle';
 import type { Category } from '../proto/Category';
 import type { ThreadSummary } from '../proto/ThreadSummary';
 import type { Density, SmartInboxMode } from '../settings.svelte';
+import type { ViewGroup } from '../proto/ViewGroup';
+import type { Mailbox } from '../proto/Mailbox';
 
 /** Everything the list renders, flattened so a virtualizer can place it by index. */
 export type Entry =
@@ -207,6 +209,72 @@ function bundleGroups(
   for (const [b, l] of all) if (l.length < BUNDLE_MIN) all.delete(b);
   return all;
 }
+
+/** The section a saved view puts `t` in when it groups by date: like the inbox, but older mail gets its month. */
+export function viewDayLabel(epochMs: number, now: number, weekStart = 1): string {
+  const label = dayLabel(epochMs, now, weekStart);
+  if (label !== 'Before') return label;
+  const d = new Date(epochMs);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString(
+    undefined,
+    sameYear ? { month: 'long' } : { month: 'long', year: 'numeric' },
+  );
+}
+
+/**
+ * The flat list for a saved view that groups its (already sorted) threads: one label row per sender, label,
+ * date section or category, with the threads of each group below it. Groups appear in the order of their first thread,
+ * except categories, which keep the inbox order.
+ */
+export function buildGroupedEntries(
+  threads: readonly ThreadSummary[],
+  by: ViewGroup,
+  o: { now?: number; mailbox?: (id: string) => Pick<Mailbox, 'name' | 'role'> | undefined } = {},
+): Entry[] {
+  const out: Entry[] = [];
+  if (by === 'none') {
+    for (const t of threads) out.push({ kind: 'thread', key: t.id, thread: t });
+    return out;
+  }
+  const now = o.now ?? Date.now();
+  const weekStart = localeWeekStart();
+  const groups = new Map<string, { title: string; list: ThreadSummary[] }>();
+  const add = (key: string, title: string, t: ThreadSummary) => {
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { title, list: [] }));
+    g.list.push(t);
+  };
+  for (const t of threads) {
+    if (by === 'date') {
+      const label = viewDayLabel(t.last_date, now, weekStart);
+      add(label, label, t);
+    } else if (by === 'sender') {
+      const p = t.participants[0];
+      const email = (p?.email ?? '').toLowerCase();
+      add(email || 'unknown', p?.name?.trim() || p?.email || 'Unknown sender', t);
+    } else if (by === 'category') {
+      add(t.category, GROUP_TITLES[t.category], t);
+    } else {
+      // Label: the first label the person made, else the first mailbox the thread is in.
+      const boxes = t.labels.map((id) => o.mailbox?.(id)).filter((m) => !!m);
+      const m = boxes.find((b) => b.role === 'custom') ?? boxes[0];
+      add(m ? `${m.role}:${m.name}` : 'none', m ? m.name : 'No label', t);
+    }
+  }
+  const ordered = [...groups.entries()];
+  if (by === 'category')
+    ordered.sort(
+      (a, b) => CATEGORY_ORDER.indexOf(a[0] as Category) - CATEGORY_ORDER.indexOf(b[0] as Category),
+    );
+  for (const [key, g] of ordered) {
+    out.push({ kind: 'day', key: `g:${by}:${key}`, title: g.title });
+    for (const t of g.list) out.push({ kind: 'thread', key: t.id, thread: t });
+  }
+  return out;
+}
+
+const CATEGORY_ORDER: Category[] = ['people', 'invitations', 'notifications', 'newsletters'];
 
 /** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */
 export function stackSummary(threads: readonly ThreadSummary[]): string {

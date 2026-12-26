@@ -184,7 +184,7 @@ fun ThreadScreen(
                                 pinned = thread.pinned,
                                 snoozedUntil = thread.snoozedUntil,
                                 count = thread.messageCount,
-                                modifier = Modifier.sharedThread(thread.id),
+                                modifier = Modifier.sharedThread(thread.id, always = true),
                             )
                             NoteCard(threadId = thread.id, note = thread.note, onSave = vm::setNote)
                         }
