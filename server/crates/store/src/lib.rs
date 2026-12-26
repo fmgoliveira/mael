@@ -16,6 +16,7 @@ mod codec;
 pub mod compose_check;
 pub mod contacts;
 pub mod drafts;
+pub mod health;
 pub mod images;
 pub mod jobs;
 pub mod library;

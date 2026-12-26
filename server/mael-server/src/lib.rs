@@ -73,6 +73,7 @@ pub const INDEX_DIR: &str = "index";
 
 /// Opens the database and blob store under `config.data_dir` and builds the shared state.
 pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
+    api::status::mark_started();
     std::fs::create_dir_all(&config.data_dir).map_err(|e| {
         anyhow::anyhow!(
             "cannot create MAEL_DATA_DIR {}: {e}",

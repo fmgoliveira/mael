@@ -104,3 +104,13 @@ These entries are read-only: neither provider's API can edit or cancel a schedul
 hide Edit / Send now. When the provider delivers the mail it syncs as ordinary Sent mail and the
 entry goes away. Mail Mael queued itself is never treated this way. Start-up moves mail stored by
 older versions (Sent, dated in the future) over once.
+
+## Server health (`GET /status`)
+
+- `GET /health` stays public and unchanged (`{status, version}`, used by the Docker healthcheck). `GET /status` (bearer token) is the health page: `attention`, `server`, `accounts`, `jobs`, `outbox`, `push`. Types: `mael-proto::StatusResponse`. Never contains mail content, subjects, correspondents' addresses, tokens or secrets (a test greps the JSON).
+- `attention`: `{level: ok|warn|error, reasons[{code, message, account_id}]}`. `error`: `auth_error` (account must be reconnected), `outbox_failed`. `warn`: `account_offline`, `quota` (throttled in the last 24 h), `jobs_failing`, `push_failing` (a device's latest push failed within 24 h and no success since). Clients show a dot when the level is not `ok`.
+- `server`: version, uptime, database file size, blob directory size (walked at most every 10 minutes; a stale value is returned while a background walk refreshes it, so only the first call waits), search index size, message count, `MAEL_PUBLIC_URL` host only.
+- `accounts[]`: status and detail, last successful sync per mailbox (table `mailbox_sync`, set after each mailbox pass), `bodies_missing` (header-only messages in the 365-day window) and `backfill` (`complete`, `running`, `paused` when throttled within the last hour), throttling events of the last 24 h (table `sync_event`). Throttling is detected from the provider error text (`rate limit`, `429`, `too many requests`, `throttl`, `quota`) when the sync pass or the background body download fails.
+- `jobs`: counts by kind (pending, retrying, failed), age of the oldest overdue job, last 10 errors (200 characters, with time: column `job.last_error_at`). `outbox`: pending (undo window), scheduled, failed.
+- `push`: whether FCM is configured, per registered device the last success, last failure and its reason (table `push_event`), and mails not pushed in the last 24 h grouped by reason (`muted`, `quiet hours`, …).
+- `sync_event` and `push_event` keep 14 days (pruned on insert). Measured with 100,000 messages: 32 ms in a debug build.

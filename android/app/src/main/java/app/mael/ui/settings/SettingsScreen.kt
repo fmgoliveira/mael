@@ -66,6 +66,7 @@ enum class SettingsPage(val label: String, val icon: ImageVector, val hint: Stri
     Swipes("Swipe actions", MaelIcons.Rows, "What a swipe on a conversation does"),
     Notifications("Notifications", MaelIcons.Bell, "What notifies, VIPs, quiet hours"),
     Devices("Devices", MaelIcons.Smartphone, "Where you are signed in"),
+    Health("Server health", MaelIcons.CheckCircle, "Sync status, errors, quotas and push delivery"),
 }
 
 /**
@@ -100,6 +101,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, start: SettingsP
             SettingsPage.Swipes -> SwipesPage(container) { page = null }
             SettingsPage.Notifications -> NotificationsPage(container) { page = null }
             SettingsPage.Devices -> DevicesPage(container) { page = null }
+            SettingsPage.Health -> HealthPage(container) { page = null }
         }
     }
 }
@@ -108,6 +110,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, start: SettingsP
 private fun Hub(container: AppContainer, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
     val session by container.auth.session.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
+    val attention by container.attention.collectAsStateWithLifecycle()
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     SettingsScaffold(title = "Settings", back = "Back to mail", onBack = onBack) {
         SettingsCard {
@@ -118,7 +121,10 @@ private fun Hub(container: AppContainer, onBack: () -> Unit, onOpen: (SettingsPa
                     first = i == 0,
                     onClick = { onOpen(p) },
                     lead = { Icon(p.icon, size = 18.dp, tint = MaelTheme.colors.inkMuted) },
-                ) { Icon(MaelIcons.ChevronRight, size = 16.dp, tint = MaelTheme.colors.inkSubtle) }
+                ) {
+                    if (p == SettingsPage.Health) AttentionDot(attention, Modifier.padding(end = MaelSpacing.space2))
+                    Icon(MaelIcons.ChevronRight, size = 16.dp, tint = MaelTheme.colors.inkSubtle)
+                }
             }
         }
         SectionLabel("Signed in")

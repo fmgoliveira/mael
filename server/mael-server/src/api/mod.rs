@@ -17,6 +17,7 @@ mod push;
 mod search;
 pub mod share_public;
 mod shares;
+pub mod status;
 mod threads;
 mod uploads;
 
@@ -96,6 +97,7 @@ pub fn router(state: AppState) -> Router {
         .merge(search::routes())
         .merge(avatars::routes())
         .merge(push::routes())
+        .merge(status::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

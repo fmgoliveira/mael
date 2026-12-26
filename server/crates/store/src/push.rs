@@ -70,3 +70,18 @@ pub async fn has_push_token(conn: &mut SqliteConnection, device_id: &str) -> Res
         .await?;
     Ok(v.is_some())
 }
+
+/// `(device id, token)` of the user's devices that are still signed in.
+pub async fn list_push_targets(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+) -> Result<Vec<(String, String)>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.device_id, t.token FROM push_token t JOIN device d ON d.id = t.device_id
+         WHERE t.user_id = ?1 AND d.revoked_at IS NULL AND d.deleted = 0 ORDER BY t.device_id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows)
+}

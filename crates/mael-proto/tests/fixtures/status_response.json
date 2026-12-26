@@ -1,0 +1,91 @@
+{
+  "accounts": [
+    {
+      "backfill": "paused",
+      "bodies_missing": 5,
+      "email": "me@work.example",
+      "id": "a1",
+      "last_synced_at": 1796000000000,
+      "mailboxes": [
+        {
+          "last_synced_at": 1796000000000,
+          "name": "INBOX",
+          "role": "inbox"
+        }
+      ],
+      "name": "Work",
+      "provider": "gmail",
+      "quota_events_24h": 1,
+      "recent_quota_events": [
+        {
+          "at": 1796000000000,
+          "detail": "rate limited",
+          "kind": "rate_limited"
+        }
+      ],
+      "status": "auth_error",
+      "status_detail": "Google rejected the token"
+    }
+  ],
+  "attention": {
+    "level": "error",
+    "reasons": [
+      {
+        "account_id": "a1",
+        "code": "auth_error",
+        "message": "Work needs to be reconnected."
+      }
+    ]
+  },
+  "jobs": {
+    "by_kind": [
+      {
+        "failed": 0,
+        "kind": "reminder",
+        "pending": 2,
+        "retrying": 1
+      }
+    ],
+    "oldest_due_age_seconds": 90,
+    "recent_failures": [
+      {
+        "at": 1796000000000,
+        "error": "boom",
+        "kind": "reminder",
+        "permanent": false
+      }
+    ]
+  },
+  "outbox": {
+    "failed": 0,
+    "pending": 0,
+    "scheduled": 1
+  },
+  "push": {
+    "devices": [
+      {
+        "device": "Pixel",
+        "last_failure_at": 1796000000000,
+        "last_failure_reason": "FCM answered 500",
+        "last_success_at": null,
+        "platform": "android"
+      }
+    ],
+    "fcm_configured": true,
+    "skipped_24h": [
+      {
+        "count": 3,
+        "reason": "muted"
+      }
+    ]
+  },
+  "server": {
+    "blob_bytes": null,
+    "db_bytes": 4096,
+    "message_count": 12,
+    "public_host": "mail.example.com",
+    "search_index_bytes": 1024,
+    "uptime_seconds": 3600,
+    "version": "1.0.0"
+  }
+}
