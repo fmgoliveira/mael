@@ -141,10 +141,10 @@ internal fun CleanupPage(container: AppContainer, onBack: () -> Unit) {
             report?.let { r ->
                 Banner(r.text, Modifier.padding(bottom = MaelSpacing.space3), actions = {
                     if (r.trashed.isNotEmpty()) {
-                        val trashIds = mailboxes.filter { it.role == MailboxRole.Trash }.map { it.id }.toSet()
+                        val roles = mailboxes.associate { it.id to it.role }
                         Button("Undo", onClick = {
                             scope.launch {
-                                undoOps(r.trashed, trashIds).forEach { container.mail.perform(it) }
+                                undoOps(r.trashed, roles).forEach { container.mail.perform(it) }
                                 report = null
                                 load(false)
                             }

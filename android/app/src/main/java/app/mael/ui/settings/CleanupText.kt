@@ -3,6 +3,7 @@ package app.mael.ui.settings
 import app.mael.data.proto.CleanupResult
 import app.mael.data.proto.CleanupStep
 import app.mael.data.proto.MailboxId
+import app.mael.data.proto.MailboxRole
 import app.mael.data.proto.NewsletterSender
 import app.mael.data.proto.Op
 import app.mael.data.proto.TrashedThread
@@ -56,12 +57,20 @@ fun summarize(results: List<CleanupResult>): CleanupSummary {
 }
 
 /**
- * Operations that put trashed conversations back where they were: one `label` op per distinct set of
- * labels (at most 100 conversations each), taking the Trash label off again.
+ * Operations that put trashed conversations back where they were. A conversation's old labels are
+ * split: the folder it sat in (Inbox, or Archive) is restored with a `move`, because the server's
+ * `label` op refuses system mailboxes; its own labels come back with one `label` op. Conversations
+ * with the same labels share ops (at most 100 conversations each).
  */
-fun undoOps(trashed: List<TrashedThread>, trashIds: Set<MailboxId>): List<Op> =
+fun undoOps(trashed: List<TrashedThread>, roles: Map<MailboxId, MailboxRole>): List<Op> =
     trashed.groupBy { it.labels.sorted() }.flatMap { (labels, items) ->
-        items.map { it.id }.chunked(100).map { ids ->
-            Op.Label(ids, add = labels.filter { it !in trashIds }, remove = trashIds.toList())
+        val system = labels.filter { (roles[it] ?: MailboxRole.Custom) != MailboxRole.Custom }
+        val own = labels.filter { it !in system }
+        val folder = system.firstOrNull { roles[it] == MailboxRole.Inbox } ?: system.firstOrNull { roles[it] == MailboxRole.Archive }
+        items.map { it.id }.chunked(100).flatMap { ids ->
+            listOfNotNull(
+                folder?.let { Op.Move(ids, it) },
+                if (own.isEmpty()) null else Op.Label(ids, add = own, remove = emptyList()),
+            )
         }
     }
