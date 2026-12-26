@@ -1,8 +1,8 @@
 //! Sync engine for Mael: provider adapter trait, threading, categorizing, operations.
 
 pub mod adapter;
-pub mod calendar;
 pub mod bundles;
+pub mod calendar;
 pub mod categorize;
 pub mod cleanup;
 pub mod codes;
