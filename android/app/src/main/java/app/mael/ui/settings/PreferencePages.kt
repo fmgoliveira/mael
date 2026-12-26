@@ -42,6 +42,7 @@ import app.mael.ui.components.Seg
 import app.mael.ui.components.SettingsCard
 import app.mael.ui.components.SettingsRow
 import app.mael.ui.components.Toggle
+import app.mael.widget.WidgetUpdater
 import app.mael.ui.inbox.SmartInboxMode
 import app.mael.ui.inbox.SwipeAction
 import app.mael.ui.theme.MaelSpacing
@@ -137,6 +138,21 @@ internal fun AppearancePage(container: AppContainer, onBack: () -> Unit) {
             }
             SettingsRow("Unusual recipient", hint = "A new address that looks like a typo, an outsider added to a reply, or a reply to more than ten people.") {
                 Toggle(synced.presendRecipient, { set("presendRecipient", JsonPrimitive(it)) }, "Warn about unusual recipients")
+            }
+        }
+        SectionLabel("Widgets")
+        SettingsCard {
+            SettingsRow(
+                "Hide message content in widgets",
+                hint = "Home-screen widgets show only initials and the unread count, never senders or subjects.",
+                first = true,
+            ) {
+                Toggle(prefs.hideWidgetContent, {
+                    scope.launch {
+                        container.prefs.setHideWidgetContent(it)
+                        WidgetUpdater.request(container.appContext)
+                    }
+                }, "Hide message content in widgets")
             }
         }
         SectionLabel("General")

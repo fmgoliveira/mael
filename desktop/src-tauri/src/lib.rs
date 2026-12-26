@@ -6,6 +6,7 @@
 mod badge;
 mod desktop;
 mod downloads;
+mod dragout;
 mod links;
 mod notify;
 mod popout;
@@ -62,6 +63,7 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            dragout::clean_on_start();
             let prefs_path = app.path().app_config_dir()?.join("desktop.json");
             app.manage(AppState {
                 cache: RwLock::new(None),
@@ -145,6 +147,8 @@ pub fn run() {
             links::open_external,
             downloads::save_download,
             downloads::save_download_as,
+            dragout::drag_prepare,
+            dragout::drag_start,
             popout::open_popout,
             popout::close_window,
             popout::show_main,
@@ -157,6 +161,11 @@ pub fn run() {
             update::update_install,
             update::restart_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Mael");
+        .build(tauri::generate_context!())
+        .expect("error while building Mael")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                dragout::clean_on_exit();
+            }
+        });
 }

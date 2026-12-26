@@ -9,6 +9,9 @@ import app.mael.ui.composer.MAX_SHARED_TEXT
 import app.mael.ui.composer.isShareableUri
 import app.mael.ui.composer.parseMailto
 
+/** Opens a new empty message; sent by the Quick compose widget and the Inbox widget's compose icon. */
+const val ACTION_COMPOSE = "app.mael.action.COMPOSE"
+
 /**
  * The screen an intent asks for: a thread from a notification, or a prefilled composer for a share
  * (ACTION_SEND / SEND_MULTIPLE) or a `mailto:` link. Null for a plain launch. [ownPackage] keeps a
@@ -18,6 +21,8 @@ fun routeFor(intent: Intent?, ownPackage: String): Any? {
     if (intent == null) return null
     return when (intent.action) {
         Notifier.ACTION_OPEN -> intent.getStringExtra(Notifier.EXTRA_THREAD)?.let { Routes.Thread(it) }
+        // The widgets' compose button: an empty composer (the default identity is picked there).
+        ACTION_COMPOSE -> Routes.Composer()
         Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> intent.data?.toString()?.let(::parseMailto)
         Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareRoute(intent, ownPackage)
         else -> null

@@ -59,7 +59,7 @@ export async function loadInline(urls: string[]): Promise<Map<string, string>> {
   return out;
 }
 
-async function fetchAttachment(messageId: string, attachmentId: string): Promise<Blob> {
+export async function fetchAttachment(messageId: string, attachmentId: string): Promise<Blob> {
   return api.blob(
     `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
   );

@@ -84,4 +84,38 @@ class SmartInboxTest {
         val out = buildEntries(ts, SmartOptions(mode = SmartInboxMode.Off, dates = true, now = now, zone = zone, locale = locale))
         assertEquals(listOf("d:Today", "a", "b", "d:Yesterday", "c", "d:Before", "d"), out.map { it.key })
     }
+
+    private fun ana(id: String, date: Long, name: String, email: String, category: Category = Category.People, labels: List<String> = listOf("in")) =
+        thread(id, date = date, category = category, labels = labels).copy(participants = listOf(Address(name, email)))
+
+    @Test fun `a saved view groups by sender in order of the newest thread`() {
+        val ts = listOf(ana("1", 9, "Ann", "a@x"), ana("2", 8, "Bob", "b@x"), ana("3", 7, "Ann", "A@x"))
+        val out = buildGroupedEntries(ts, app.mael.data.proto.ViewGroup.Sender)
+        assertEquals(listOf("g:Sender:a@x", "1", "3", "g:Sender:b@x", "2"), out.map { it.key })
+        assertEquals("Ann", (out[0] as Entry.Day).title)
+    }
+
+    @Test fun `a saved view groups by category in inbox order`() {
+        val ts = listOf(ana("1", 9, "A", "a@x", Category.Newsletters), ana("2", 8, "B", "b@x"), ana("3", 7, "C", "c@x", Category.Newsletters))
+        val out = buildGroupedEntries(ts, app.mael.data.proto.ViewGroup.Category)
+        assertEquals(listOf("People", "2", "Newsletters", "1", "3"), out.map { (it as? Entry.Day)?.title ?: it.key })
+    }
+
+    @Test fun `a saved view groups by label and prefers the ones the person made`() {
+        fun box(id: String, name: String, role: app.mael.data.proto.MailboxRole) = id to app.mael.data.proto.Mailbox(id, "a1", name, role, null, 0, 0)
+        val boxes = mapOf(box("in", "Inbox", app.mael.data.proto.MailboxRole.Inbox), box("w", "Work", app.mael.data.proto.MailboxRole.Custom))
+        val ts = listOf(ana("1", 9, "A", "a@x", labels = listOf("in", "w")), ana("2", 8, "B", "b@x"), ana("3", 7, "C", "c@x", labels = emptyList()))
+        val out = buildGroupedEntries(ts, app.mael.data.proto.ViewGroup.Label, boxes)
+        assertEquals(listOf("Work", "1", "Inbox", "2", "No label", "3"), out.map { (it as? Entry.Day)?.title ?: it.key })
+    }
+
+    @Test fun `a saved view groups by date and names older months`() {
+        val ts = listOf(thread("a", date = at(9)), thread("b", date = at(1)), thread("c", date = java.time.ZonedDateTime.of(2025, 3, 3, 10, 0, 0, 0, zone).toInstant().toEpochMilli()))
+        val out = buildGroupedEntries(ts, app.mael.data.proto.ViewGroup.Date, now = now, zone = zone, locale = locale)
+        assertEquals(listOf("Today", "a", "December", "b", "March 2025", "c"), out.map { (it as? Entry.Day)?.title ?: it.key })
+    }
+
+    @Test fun `none keeps a flat list`() {
+        assertEquals(listOf("a", "b"), buildGroupedEntries(listOf(thread("a"), thread("b")), app.mael.data.proto.ViewGroup.None).map { it.key })
+    }
 }

@@ -18,6 +18,15 @@ Setup guide for a Windows PC: [`docs/android-setup.md`](../docs/android-setup.md
 
 `gradlew.bat` in PowerShell/cmd. CI runs the same in `.github/workflows/android.yml`.
 
+## Widgets
+
+Three Jetpack Glance widgets live in `app/src/main/java/app/mael/widget/`: **Inbox** (latest conversations, 4x2 and up),
+**Unread count** and **Quick compose**. They read only the local cache (`WidgetState.kt` maps threads to rows; unit-tested),
+redraw after a sync page, a push and sign-in/out (at most once per 15 s) and every 30 minutes through WorkManager. Each
+Inbox/Unread widget keeps its own account and mailbox choice (`WidgetConfigStore`). Taps reuse the notification deep link
+(`Notifier.ACTION_OPEN`) and `ACTION_COMPOSE`. Settings > Appearance > "Hide message content in widgets" removes senders
+and subjects.
+
 ## Layout
 
 - `app/src/main/java/app/mael/data/` – API client, auth (tokens encrypted with an Android Keystore key), proto types.

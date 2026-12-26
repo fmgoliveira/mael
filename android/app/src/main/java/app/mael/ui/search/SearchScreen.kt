@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import app.mael.ui.inbox.DayRow
+import app.mael.ui.inbox.Entry
+import app.mael.ui.inbox.buildGroupedEntries
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +73,7 @@ import app.mael.data.settings.DevicePrefs
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchScreen(container: AppContainer, initial: String, title: String = "", sort: String = "", onBack: () -> Unit, onOpenThread: (String) -> Unit) {
+fun SearchScreen(container: AppContainer, initial: String, title: String = "", sort: String = "", group: String = "", onBack: () -> Unit, onOpenThread: (String) -> Unit) {
     val vm: SearchViewModel = viewModel(key = "search:$initial") { SearchViewModel(container, initial) }
     val s by vm.state.collectAsStateWithLifecycle()
     val field = remember { TextFieldState() }
@@ -171,7 +174,7 @@ fun SearchScreen(container: AppContainer, initial: String, title: String = "", s
             when {
                 q.isEmpty() && suggestions.isEmpty() -> EmptyState("Search every account. Try from:, has:attachment, is:unread or after:2026-01-01.")
                 s.failed -> EmptyState("The search failed. Check the connection and try again.")
-                else -> Results(vm, s, sort, own, prefs, container, onOpenThread)
+                else -> Results(vm, s, sort, group, mailboxes, own, prefs, container, onOpenThread)
             }
             if (suggestions.isNotEmpty()) {
                 Column(
@@ -223,6 +226,8 @@ private fun Results(
     vm: SearchViewModel,
     s: SearchState,
     sort: String,
+    group: String,
+    mailboxes: List<Mailbox>,
     own: Set<String>,
     prefs: DevicePrefs,
     container: AppContainer,
@@ -232,6 +237,15 @@ private fun Results(
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     val colorOf = if (accounts.size > 1) accounts.associate { it.id to it.color } else emptyMap()
     val list = rememberLazyListState()
+    val entries = remember(s.results, sort, group, mailboxes) {
+        val sorted = when (sort) {
+            "DateAsc" -> s.results.sortedBy { it.lastDate }
+            "UnreadFirst" -> s.results.sortedWith(compareByDescending<app.mael.data.proto.ThreadSummary> { it.unread }.thenByDescending { it.lastDate })
+            else -> s.results
+        }
+        val by = app.mael.data.proto.ViewGroup.entries.firstOrNull { it.name == group } ?: app.mael.data.proto.ViewGroup.None
+        buildGroupedEntries(sorted, by, mailboxes.associateBy { it.id })
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
@@ -243,22 +257,21 @@ private fun Results(
         if (s.answered && !s.loading && s.results.isEmpty()) {
             item("none") { Note("Nothing matches. Searching older mail may help.") }
         }
-        val shown = when (sort) {
-            "DateAsc" -> s.results.sortedBy { it.lastDate }
-            "UnreadFirst" -> s.results.sortedWith(compareByDescending<app.mael.data.proto.ThreadSummary> { it.unread }.thenByDescending { it.lastDate })
-            else -> s.results
-        }
-        items(shown, key = { it.id }) { t ->
-            MessageRow(
-                thread = t,
-                density = prefs.density,
-                own = own,
-                accountColor = colorOf[t.accountId]?.let { colors.account(it - 1) },
-                selected = false,
-                onClick = { vm.opened(); onOpen(t.id) },
-                onLongClick = {},
-                modifier = Modifier.sharedThread(t.id),
-            )
+        items(entries, key = { it.key }) { e ->
+            when (e) {
+                is Entry.Day -> DayRow(e)
+                is Entry.Thread -> MessageRow(
+                    thread = e.thread,
+                    density = prefs.density,
+                    own = own,
+                    accountColor = colorOf[e.thread.accountId]?.let { colors.account(it - 1) },
+                    selected = false,
+                    onClick = { vm.opened(); onOpen(e.thread.id) },
+                    onLongClick = {},
+                    modifier = Modifier.sharedThread(e.thread.id),
+                )
+                else -> Unit
+            }
         }
         if (s.answered || s.results.isNotEmpty()) {
             item("foot") {

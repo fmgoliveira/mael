@@ -30,6 +30,7 @@ import app.mael.data.sync.SyncWorker
 import app.mael.push.Notifier
 import app.mael.push.PushManager
 import app.mael.ui.search.RecentSearches
+import app.mael.widget.WidgetUpdater
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,9 @@ import okhttp3.OkHttpClient
 
 /** Process-wide objects, built once (manual dependency injection). */
 class AppContainer(private val app: Application) {
+    /** The application context, for code that needs one (widgets). */
+    val appContext: android.content.Context get() = app
+
     /** Lives as long as the process. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -76,7 +80,11 @@ class AppContainer(private val app: Application) {
             scope = scope,
             accessToken = { auth.accessToken() },
             onRevoked = { auth.logout() },
-            onPage = { mail.refreshDrafts() },
+            onPage = {
+                mail.refreshDrafts()
+                // Home-screen widgets follow the cache (debounced to one redraw per 15 s).
+                WidgetUpdater.request(app)
+            },
         )
     }
 
@@ -136,6 +144,8 @@ class AppContainer(private val app: Application) {
                     SyncWorker.cancelAll(app)
                     cache.clearAll()
                     avatars.clear()
+                    // Widgets drop their mail at once and offer "Sign in to Mael".
+                    WidgetUpdater.request(app)
                 } else {
                     if (cache.meta(OWNER) != deviceId) {
                         cache.clearAll()
@@ -144,6 +154,7 @@ class AppContainer(private val app: Application) {
                     }
                     signedIn = true
                     SyncWorker.schedulePeriodic(app)
+                    WidgetUpdater.scheduleFallback(app)
                     queue.init()
                     if (foreground) engine.start()
                     push.onSignedIn()
