@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mael</string>
+    <string name="widget_inbox_description">Your latest conversations</string>
+    <string name="widget_unread_description">How many conversations are unread</string>
+    <string name="widget_compose_description">Start a new message</string>
 </resources>

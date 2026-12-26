@@ -60,6 +60,32 @@
             android:name=".push.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Home-screen widgets (Jetpack Glance): Inbox, Unread count, Quick compose. -->
+        <receiver android:name=".widget.InboxWidgetReceiver" android:exported="true" android:label="Mael Inbox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_inbox_info" />
+        </receiver>
+        <receiver android:name=".widget.UnreadWidgetReceiver" android:exported="true" android:label="Mael Unread">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_unread_info" />
+        </receiver>
+        <receiver android:name=".widget.ComposeWidgetReceiver" android:exported="true" android:label="Mael Compose">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_compose_info" />
+        </receiver>
+        <!-- Which account and mailbox a widget shows; opened by the launcher when a widget is added. -->
+        <activity android:name=".widget.WidgetConfigActivity" android:exported="true" android:theme="@style/Theme.Mael">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Hands downloaded attachments (cache/attachments only) to the app the person picks. -->
         <provider
             android:name="androidx.core.content.FileProvider"
