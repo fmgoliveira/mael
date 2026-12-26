@@ -1,5 +1,6 @@
 package app.mael.ui.inbox
 
+import app.mael.data.proto.Bundle
 import app.mael.data.proto.Category
 import app.mael.data.proto.ThreadSummary
 import java.time.DayOfWeek
@@ -53,6 +54,19 @@ sealed interface Entry {
         override val key = "s:${group.key}"
     }
 
+    /** Two or more automated conversations of one bundle: one row (web `bundle`). The key doubles as the row id. */
+    data class BundleRow(
+        val bundle: Bundle,
+        val summary: String,
+        val count: Int,
+        val unread: Int,
+        val date: Long,
+        val expanded: Boolean,
+        val ids: List<String>,
+    ) : Entry {
+        override val key = "b:${bundle.name.lowercase()}"
+    }
+
     /** The "Inbox" label between the bundles and the people mail below them. */
     data class Section(val title: String) : Entry {
         override val key = "sec:${title.lowercase()}"
@@ -75,6 +89,10 @@ data class SmartOptions(
     val tab: Category = Category.People,
     /** Put date labels between the dated threads. */
     val dates: Boolean = false,
+    /** Bundles the user switched off: their conversations stay normal rows. */
+    val bundlesOff: Set<Bundle> = emptySet(),
+    /** Bundle row keys (`b:receipts`) currently opened. */
+    val expandedBundles: Set<String> = emptySet(),
     val now: Instant = Instant.now(),
     val zone: ZoneId = ZoneId.systemDefault(),
     val locale: Locale = Locale.getDefault(),
@@ -94,16 +112,39 @@ fun dayLabel(epochMs: Long, now: Instant, zone: ZoneId, locale: Locale, weekStar
     return if (diff <= sinceWeekStart) day.dayOfWeek.getDisplayName(TextStyle.FULL, locale) else "Before"
 }
 
-private fun pushThreads(out: MutableList<Entry>, list: List<ThreadSummary>, o: SmartOptions) {
+/** A bundle needs at least this many conversations to become a row. */
+const val BUNDLE_MIN = 2
+
+/** The conversations of each bundle that has enough of them and is switched on, newest first. */
+private fun bundleGroups(list: List<ThreadSummary>, o: SmartOptions): Map<Bundle, List<ThreadSummary>> =
+    list.filter { it.bundle != null && it.bundle !in o.bundlesOff }
+        .groupBy { it.bundle!! }
+        .filterValues { it.size >= BUNDLE_MIN }
+
+private fun pushThreads(out: MutableList<Entry>, list: List<ThreadSummary>, o: SmartOptions, bundled: Boolean = false) {
     val weekStart = WeekFields.of(o.locale).firstDayOfWeek
+    val groups = if (bundled) bundleGroups(list, o) else emptyMap()
+    val placed = HashSet<Bundle>()
     var last = ""
     for (t in list) {
+        val b = t.bundle?.takeIf { it in groups }
+        if (b != null && b in placed) continue
         if (o.dates) {
             val label = dayLabel(t.lastDate, o.now, o.zone, o.locale, weekStart)
             if (label != last) out += Entry.Day(label)
             last = label
         }
-        out += Entry.Thread(t)
+        if (b == null) {
+            out += Entry.Thread(t)
+            continue
+        }
+        // The bundle sits where its newest conversation would; opened, its conversations follow.
+        placed += b
+        val members = groups.getValue(b)
+        val row = Entry.BundleRow(b, stackSummary(members), members.size, members.count { it.unread }, members.first().lastDate, false, members.map { it.id })
+        val expanded = row.key in o.expandedBundles
+        out += row.copy(expanded = expanded)
+        if (expanded) members.forEach { out += Entry.Thread(it) }
     }
 }
 
@@ -135,7 +176,7 @@ fun buildEntries(threads: List<ThreadSummary>, o: SmartOptions): List<Entry> {
     val out = mutableListOf<Entry>()
     if (o.mode == SmartInboxMode.Tabs) {
         pushGroup(out, Group.Pinned, pinned, o, header = false)
-        pushThreads(out, byCat[o.tab].orEmpty(), o)
+        pushThreads(out, byCat[o.tab].orEmpty(), o, bundled = o.tab == Category.Notifications)
         return out
     }
     pushGroup(out, Group.Pinned, pinned, o, header = false)
@@ -163,5 +204,5 @@ private fun pushGroup(out: MutableList<Entry>, group: Group, list: List<ThreadSu
         out += Entry.Stack(group, stackSummary(list), list.size, unread, list.map { it.id })
         return
     }
-    list.forEach { out += Entry.Thread(it) }
+    pushThreads(out, list, o.copy(dates = false), bundled = group == Group.Notifications)
 }

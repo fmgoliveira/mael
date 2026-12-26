@@ -90,6 +90,24 @@ data class Mailbox(
     @SerialName("total_count") val totalCount: Int,
 )
 
+/** A bundle of repetitive automated mail the inbox collapses into one row (Notifications only). */
+@Serializable
+enum class Bundle(val title: String, val settingKey: String) {
+    @SerialName("receipts") Receipts("Receipts", "bundles.receipts"),
+    @SerialName("deliveries") Deliveries("Deliveries", "bundles.deliveries"),
+    @SerialName("dev") Dev("Code & dev", "bundles.dev"),
+}
+
+/** What the user decided about one sender's bundling. */
+@Serializable
+enum class BundleChoice {
+    @SerialName("auto") Auto,
+    @SerialName("never") Never,
+    @SerialName("receipts") Receipts,
+    @SerialName("deliveries") Deliveries,
+    @SerialName("dev") Dev,
+}
+
 /** Smart Inbox category. */
 @Serializable
 enum class Category {
@@ -136,6 +154,8 @@ data class ThreadSummary(
     val code: String? = null,
     /** Your private note on the conversation (never sent to anyone). */
     val note: String? = null,
+    /** The bundle this conversation belongs to; two or more of one bundle show as one row. */
+    val bundle: Bundle? = null,
 )
 
 @Serializable

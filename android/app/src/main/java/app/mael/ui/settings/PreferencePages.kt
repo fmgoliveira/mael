@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mael.AppContainer
 import app.mael.push.NotifyAction
+import app.mael.data.proto.Bundle
 import app.mael.data.proto.Device
 import app.mael.data.proto.Platform
 import app.mael.data.proto.PushStatus
@@ -211,6 +212,29 @@ internal fun SendingPage(container: AppContainer, onBack: () -> Unit) {
             accounts.forEachIndexed { i, a ->
                 SettingsRow(a.name, hint = a.email, first = i == 0) {
                     Toggle(a.id in synced.gatekeeper, { set(SyncedSettings.GATEKEEPER + a.id, JsonPrimitive(it)) }, "Gatekeeper for ${a.name}")
+                }
+            }
+        }
+        SectionLabel("Bundles")
+        Text(
+            "Two or more automated conversations of the same kind in the Notifications category collapse into one row. " +
+                "Swipe a bundle to mark all of it done; Undo brings it back. Nothing changes at your mail provider.",
+            style = MaelTheme.type.label,
+            color = MaelTheme.colors.inkMuted,
+            modifier = Modifier.padding(bottom = MaelSpacing.space2),
+        )
+        SettingsCard {
+            Bundle.entries.forEachIndexed { i, b ->
+                SettingsRow(
+                    b.title,
+                    hint = when (b) {
+                        Bundle.Receipts -> "Receipts, invoices and payment confirmations"
+                        Bundle.Deliveries -> "Shipping and delivery updates"
+                        Bundle.Dev -> "GitHub, GitLab, CI and package registries"
+                    },
+                    first = i == 0,
+                ) {
+                    Toggle(b !in synced.bundlesOff, { set(b.settingKey, JsonPrimitive(it)) }, "Bundle ${b.title}")
                 }
             }
         }

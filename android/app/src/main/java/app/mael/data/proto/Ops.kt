@@ -113,6 +113,10 @@ sealed interface Op {
         val text: String,
     ) : Op
 
+    /** Choose how conversations from a sender are bundled (`Auto` forgets the choice). */
+    @Serializable @SerialName("set_bundle")
+    data class SetBundle(val email: String, val choice: BundleChoice) : Op
+
     @Serializable @SerialName("cancel_send")
     data class CancelSend(@SerialName("draft_id") val draftId: DraftId) : Op
 
@@ -214,5 +218,5 @@ val Op.threadIds: List<ThreadId>
         is Op.Unsubscribe -> listOf(threadId)
         is Op.SetNote -> listOf(threadId)
         is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.DiscardDraftMessage, is Op.Send, is Op.CancelSend,
-        is Op.BlockSender, is Op.AllowSender, is Op.TrustSender, is Op.SetSetting -> emptyList()
+        is Op.BlockSender, is Op.AllowSender, is Op.TrustSender, is Op.SetBundle, is Op.SetSetting -> emptyList()
     }

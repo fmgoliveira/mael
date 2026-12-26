@@ -6,6 +6,9 @@ import app.mael.ui.components.ToastHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
+import app.mael.data.proto.Bundle
+import app.mael.data.proto.BundleChoice
+import app.mael.data.proto.Category
 import app.mael.data.proto.Op
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -235,6 +238,14 @@ fun ThreadScreen(
         MenuItem("Move to…", onClick = { more = false; picking = PickerKind.Move }, icon = MaelIcons.Folder)
         MenuItem("Labels…", onClick = { more = false; picking = PickerKind.Label }, icon = MaelIcons.Tag)
         MenuItem("Mark as unread", onClick = { more = false; vm.markUnread(onBack) }, icon = MaelIcons.Mail)
+        val sender = thread?.participants?.firstOrNull()?.email
+        if (thread?.category == Category.Notifications && sender != null) {
+            MenuItem("Never bundle this sender", onClick = { more = false; vm.setBundle(sender, BundleChoice.Never) }, icon = MaelIcons.X)
+            Bundle.entries.filter { it != thread?.bundle }.forEach { b ->
+                val choice = BundleChoice.entries.first { it.name == b.name }
+                MenuItem("Always bundle in ${b.title}", onClick = { more = false; vm.setBundle(sender, choice) }, icon = MaelIcons.Layers)
+            }
+        }
         MenuItem("Delete", onClick = { more = false; vm.trash(onBack) }, icon = MaelIcons.Trash, danger = true)
     }
     val kind = picking

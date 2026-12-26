@@ -1,5 +1,6 @@
 package app.mael.data.settings
 
+import app.mael.data.proto.Bundle
 import app.mael.data.proto.Setting
 import app.mael.ui.inbox.SmartInboxMode
 import kotlinx.serialization.json.JsonArray
@@ -34,6 +35,8 @@ data class SyncedSettings(
     val notifyCategories: Set<String>? = null,
     /** What notifies (server preferences `notify.*`): categories, muted accounts, VIPs, quiet hours. */
     val notify: NotifyPolicy = NotifyPolicy(),
+    /** Bundles switched off (server preference `bundles.<name>` = false); they show as normal rows. */
+    val bundlesOff: Set<Bundle> = emptySet(),
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -64,6 +67,7 @@ data class SyncedSettings(
                 blockToTrash = map[BLOCK_ACTION].string() == "trash",
                 notifyCategories = map[NOTIFY_CATEGORIES].strings(),
                 notify = NotifyPolicy.from(map),
+                bundlesOff = Bundle.entries.filter { map[it.settingKey].bool() == false }.toSet(),
             )
         }
 
