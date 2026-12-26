@@ -361,13 +361,9 @@ pub async fn newsletter_senders(
                 (SELECT json_extract(x.from_addrs, '$[0].name') FROM message x
                   WHERE x.thread_id = m.thread_id AND x.deleted = 0 ORDER BY x.date DESC LIMIT 1),
                 COUNT(*), COALESCE(SUM(m.seen), 0), MAX(m.date), MIN(m.date),
-                (SELECT COUNT(*) FROM thread t2
-                  WHERE t2.user_id = ?1 AND t2.deleted = 0
-                    AND EXISTS (SELECT 1 FROM message m2 WHERE m2.thread_id = t2.id AND m2.deleted = 0
-                                  AND instr(lower(m2.from_addrs),
-                                            '\"email\":\"' || lower(json_extract(m.from_addrs, '$[0].email')) || '\"') > 0)
-                    AND NOT EXISTS (SELECT 1 FROM mailbox b WHERE b.role IN ('trash', 'spam') AND b.deleted = 0
-                                      AND instr(t2.labels, '\"' || b.id || '\"') > 0))
+                COUNT(DISTINCT CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM mailbox b WHERE b.role IN ('trash', 'spam') AND b.deleted = 0
+                      AND instr(t.labels, '\"' || b.id || '\"') > 0) THEN m.thread_id END)
          FROM message m JOIN thread t ON t.id = m.thread_id
          WHERE t.user_id = ?1 AND t.deleted = 0 AND t.category = 'newsletters'
            AND m.deleted = 0 AND m.draft = 0
@@ -380,6 +376,28 @@ pub async fn newsletter_senders(
     .bind(q.account_id.as_deref())
     .fetch_all(&mut *conn)
     .await?;
+    // `conversations` is what a move to Trash touches, whatever the window: count it over all time.
+    let all_time: std::collections::HashMap<String, i64> = if q.since.is_some() {
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT lower(json_extract(m.from_addrs, '$[0].email')) AS email,
+                    COUNT(DISTINCT CASE WHEN NOT EXISTS (
+                        SELECT 1 FROM mailbox b WHERE b.role IN ('trash', 'spam') AND b.deleted = 0
+                          AND instr(t.labels, '\"' || b.id || '\"') > 0) THEN m.thread_id END)
+             FROM message m JOIN thread t ON t.id = m.thread_id
+             WHERE t.user_id = ?1 AND t.deleted = 0 AND t.category = 'newsletters'
+               AND m.deleted = 0 AND m.draft = 0 AND (?2 IS NULL OR m.account_id = ?2)
+               AND json_extract(m.from_addrs, '$[0].email') IS NOT NULL
+             GROUP BY email",
+        )
+        .bind(user_id)
+        .bind(q.account_id.as_deref())
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect()
+    } else {
+        Default::default()
+    };
     let written: std::collections::HashSet<String> = if q.include_people {
         Default::default()
     } else {
@@ -417,13 +435,13 @@ pub async fn newsletter_senders(
             |(email, name, received, read, last_received, first_received, conversations)| {
                 NewsletterRow {
                     unsubscribed_at: policies.get(&email).copied(),
+                    conversations: all_time.get(&email).copied().unwrap_or(conversations),
                     email,
                     name: name.filter(|n| !n.trim().is_empty()),
                     received,
                     read,
                     last_received,
                     first_received,
-                    conversations,
                 }
             },
         )
