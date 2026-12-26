@@ -46,6 +46,36 @@ pub struct Config {
     pub ms_tenant: String,
     /// Firebase service-account key file for push (`MAEL_FCM_CREDENTIALS`). Push is off when unset.
     pub fcm_credentials: Option<PathBuf>,
+    /// Largest file that can be shared by link (`MAEL_SHARE_MAX_FILE`, bytes, default 1 GB).
+    pub share_max_file: u64,
+    /// Most the links that still work may host in total (`MAEL_SHARE_MAX_TOTAL`, bytes, default 5 GB).
+    pub share_max_total: u64,
+}
+
+/// Default of `MAEL_SHARE_MAX_FILE`.
+pub const DEFAULT_SHARE_MAX_FILE: u64 = 1024 * 1024 * 1024;
+/// Default of `MAEL_SHARE_MAX_TOTAL`.
+pub const DEFAULT_SHARE_MAX_TOTAL: u64 = 5 * 1024 * 1024 * 1024;
+
+/// Parses a size such as `5368709120`, `500M` or `5G` (powers of 1024).
+fn parse_size(var: &'static str, v: &str) -> Result<u64, ConfigError> {
+    let t = v.trim();
+    let (digits, mult) = match t.chars().last() {
+        Some('k' | 'K') => (&t[..t.len() - 1], 1024),
+        Some('m' | 'M') => (&t[..t.len() - 1], 1024 * 1024),
+        Some('g' | 'G') => (&t[..t.len() - 1], 1024 * 1024 * 1024),
+        _ => (t, 1),
+    };
+    digits
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(mult))
+        .filter(|n| *n > 0)
+        .ok_or_else(|| ConfigError::Invalid {
+            var,
+            reason: format!("`{v}` is not a size like 500M or 5G"),
+        })
 }
 
 /// A configuration problem, phrased for the operator.
@@ -180,6 +210,14 @@ impl Config {
             fcm_credentials: get("MAEL_FCM_CREDENTIALS")
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from),
+            share_max_file: match get("MAEL_SHARE_MAX_FILE") {
+                Some(v) => parse_size("MAEL_SHARE_MAX_FILE", &v)?,
+                None => DEFAULT_SHARE_MAX_FILE,
+            },
+            share_max_total: match get("MAEL_SHARE_MAX_TOTAL") {
+                Some(v) => parse_size("MAEL_SHARE_MAX_TOTAL", &v)?,
+                None => DEFAULT_SHARE_MAX_TOTAL,
+            },
         })
     }
 }
@@ -275,6 +313,27 @@ mod tests {
         assert!(cfg(&[key, ("MAEL_TRUST_PROXY", "maybe")]).is_err());
         assert!(cfg(&[key, ("MAEL_LOG_FORMAT", "xml")]).is_err());
         assert!(cfg(&[key, ("MAEL_PUBLIC_URL", "mail.example.com")]).is_err());
+    }
+
+    #[test]
+    fn share_limits_have_defaults_and_take_sizes() {
+        let c = cfg(&[("MAEL_MASTER_KEY", KEY)]).unwrap();
+        assert_eq!(c.share_max_file, 1024 * 1024 * 1024);
+        assert_eq!(c.share_max_total, 5 * 1024 * 1024 * 1024);
+        let c = cfg(&[
+            ("MAEL_MASTER_KEY", KEY),
+            ("MAEL_SHARE_MAX_FILE", "500M"),
+            ("MAEL_SHARE_MAX_TOTAL", "2g"),
+        ])
+        .unwrap();
+        assert_eq!(c.share_max_file, 500 * 1024 * 1024);
+        assert_eq!(c.share_max_total, 2 * 1024 * 1024 * 1024);
+        for bad in ["0", "-1", "abc", "5T"] {
+            assert!(
+                cfg(&[("MAEL_MASTER_KEY", KEY), ("MAEL_SHARE_MAX_FILE", bad)]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

@@ -72,6 +72,14 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("0020_health", include_str!("../migrations/0020_health.sql")),
     (
+        "0021_compose_check",
+        include_str!("../migrations/0021_compose_check.sql"),
+    ),
+    (
+        "0022_shared_file",
+        include_str!("../migrations/0022_shared_file.sql"),
+    ),
+    (
         "0023_trackers",
         include_str!("../migrations/0023_trackers.sql"),
     ),

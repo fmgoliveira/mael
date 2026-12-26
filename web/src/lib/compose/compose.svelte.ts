@@ -3,10 +3,9 @@ import type { Draft } from '../proto/Draft';
 import type { DraftAttachment } from '../proto/DraftAttachment';
 import type { ReplyIdentity } from '../proto/ReplyIdentity';
 import type { Template } from '../proto/Template';
-import { api } from '../api';
+import { ApiException, api } from '../api';
 import { library } from '../library/library.svelte';
 import { extractSignature } from '../library/signature';
-import { fill } from '../library/templates';
 import { settings } from '../settings.svelte';
 import { whenText } from '../schedule';
 import { loadBody } from '../mail/bodies';
@@ -15,6 +14,10 @@ import { toasts } from '../toast.svelte';
 import { ui, type ComposeRequest } from '../ui.svelte';
 import { toPlainText } from '../editor/serialize';
 import { draftBody } from './body';
+import { DEFAULT_EXPIRY_DAYS, MAX_ATTACHMENT_BYTES, linksBlock, type LinkedFile } from './links';
+import type { ShareCreated } from '../proto/ShareCreated';
+import { preSend, trustRecipient, type Finding } from './presend';
+import { blanksFor, resolveTemplate, type Blank, type VarContext } from './template-vars';
 import { pickIdentity, prefixedSubject, quoteHtml, replyRecipients } from './recipients';
 
 /** Plain text as editor paragraphs (a mailto: body). */
@@ -47,6 +50,8 @@ export interface ComposeWindow {
   quote: string | null;
   quoteOpen: boolean;
   inReplyTo: string | null;
+  /** The message being forwarded (not saved in the draft: only the pre-send check needs it). */
+  forwardOf: string | null;
   /** Signature in use (a library id) and its HTML, kept outside the editor like the quote. */
   signatureId: string | null;
   signatureHtml: string;
@@ -63,11 +68,21 @@ export interface ComposeWindow {
   sourceDraft: { threadId: string; messageId: string } | null;
   /** Remind me when nobody answered after this many days (null: no reminder). */
   remindDays: number | null;
+  /** Files that went out as download links from this window (their block is in the body). */
+  links: LinkedFile[];
+  /** Expiry chosen for the next link, in days. */
+  linkDays: number;
+  /** The person said no to the "send as link" suggestion. */
+  linkDeclined: boolean;
 }
 
 /** Window state is reactive; this class owns the autosave timers and the send/discard flow. */
 class Composer {
   windows = $state<ComposeWindow[]>([]);
+  /** A template waiting for the person to fill its blanks (the dialog in ComposeDock). */
+  fill = $state<{ id: string; template: Template; blanks: Blank[] } | null>(null);
+  /** Findings of the pre-send checks waiting for "Go back" or "Send anyway" (the dialog in ComposeDock). */
+  presend = $state<{ id: string; at: number | null; findings: Finding[] } | null>(null);
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor() {
@@ -109,6 +124,7 @@ class Composer {
       quote: null,
       quoteOpen: false,
       inReplyTo: null,
+      forwardOf: null,
       signatureId: null,
       signatureHtml: '',
       attachments: [],
@@ -119,6 +135,9 @@ class Composer {
       sending: false,
       sourceDraft: null,
       remindDays: null,
+      links: [],
+      linkDays: settings.value.shareExpiryDays || DEFAULT_EXPIRY_DAYS,
+      linkDeclined: false,
     };
     const identities = mail.identities;
     if (req.kind === 'new') {
@@ -227,6 +246,8 @@ class Composer {
       base.cc = r.cc;
       base.showCc = r.cc.length > 0;
       base.inReplyTo = m.id;
+    } else {
+      base.forwardOf = m.id;
     }
     try {
       const body = await loadBody(m.id);
@@ -287,20 +308,86 @@ class Composer {
     if (!w) return;
     for (const f of files) {
       w.uploading++;
+      // Over the size of a mail attachment: streamed to the server and sent as a link.
+      const large = f.size > MAX_ATTACHMENT_BYTES;
       try {
         const a = await api.upload<DraftAttachment>(
-          `/uploads?filename=${encodeURIComponent(f.name || 'file')}`,
+          `/uploads${large ? '/large' : ''}?filename=${encodeURIComponent(f.name || 'file')}`,
           f,
           f.type,
         );
-        w.attachments.push(a);
-        this.changed(id);
-      } catch {
-        toasts.show(`Could not upload ${f.name || 'the file'}.`, { tone: 'error' });
+        if (large) await this.makeLinks(id, [a], w.linkDays);
+        else {
+          w.attachments.push(a);
+          this.changed(id);
+        }
+      } catch (e) {
+        toasts.show(
+          e instanceof ApiException && e.status === 413
+            ? e.message
+            : `Could not upload ${f.name || 'the file'}.`,
+          { tone: 'error' },
+        );
       } finally {
         w.uploading--;
       }
     }
+  }
+
+  /** Attachments that are not inline pictures, and how much they add up to. */
+  attachedBytes(w: ComposeWindow): number {
+    return w.attachments.filter((a) => !a.content_id).reduce((n, a) => n + a.size, 0);
+  }
+
+  /** Turns attachments into download links and puts their block in the message. */
+  async makeLinks(id: string, files: DraftAttachment[], days: number): Promise<void> {
+    const w = this.get(id);
+    if (!w || !files.length) return;
+    const made: LinkedFile[] = [];
+    w.uploading++;
+    try {
+      for (const a of files) {
+        try {
+          const s = await api.post<ShareCreated>('/shares', {
+            upload_id: a.id,
+            expires_in_days: days,
+            draft_id: id,
+          });
+          made.push({
+            id: s.id,
+            filename: s.filename,
+            size: s.size,
+            url: s.url,
+            expires_at: s.expires_at,
+          });
+          w.attachments = w.attachments.filter((x) => x.id !== a.id);
+        } catch (e) {
+          toasts.show(
+            e instanceof ApiException && e.message
+              ? e.message
+              : `Could not make a link for ${a.filename}.`,
+            { tone: 'error' },
+          );
+        }
+      }
+    } finally {
+      w.uploading--;
+    }
+    if (!made.length) return;
+    w.links.push(...made);
+    w.editorHtml += linksBlock(
+      made,
+      typeof navigator === 'undefined' ? undefined : navigator.language,
+    );
+    this.changed(id);
+  }
+
+  /** "Send as link" for these attachments (all of them when `ids` is empty). */
+  async linkAttachments(id: string, ids: string[] = []): Promise<void> {
+    const w = this.get(id);
+    if (!w) return;
+    const files = w.attachments.filter((a) => !a.content_id && (!ids.length || ids.includes(a.id)));
+    await this.makeLinks(id, files, w.linkDays);
   }
 
   removeAttachment(id: string, attachmentId: string): void {
@@ -310,13 +397,38 @@ class Composer {
     this.changed(id);
   }
 
-  /** Inserts a template at the end of what was typed; its subject fills an empty subject. */
+  private templateContext(w: ComposeWindow): VarContext {
+    const me = mail.identities.find((i) => i.id === w.identityId);
+    return {
+      to: w.to[0] ? { name: w.to[0].name, email: w.to[0].email } : undefined,
+      me: me ? { name: me.name, email: me.email } : undefined,
+      subject: w.subject,
+      now: new Date(),
+      locale: typeof navigator === 'undefined' ? undefined : navigator.language,
+    };
+  }
+
+  /**
+   * Inserts a template at the end of what was typed; its subject fills an empty subject. Blanks the
+   * variables cannot answer (`{{?label}}`, an unknown recipient) open the fill dialog first.
+   */
   applyTemplate(id: string, t: Template): void {
     const w = this.get(id);
     if (!w) return;
-    const person = w.to[0] ? { name: w.to[0].name, email: w.to[0].email } : undefined;
-    w.editorHtml += fill(t.html, person, true);
-    if (t.subject && !w.subject.trim()) w.subject = fill(t.subject, person, false);
+    const subject = w.subject.trim() ? [] : [t.subject ?? ''];
+    const blanks = blanksFor([...subject, t.html], this.templateContext(w));
+    if (blanks.length) this.fill = { id, template: t, blanks };
+    else this.insertTemplate(id, t, {});
+  }
+
+  /** Inserts the template with the answers to its blanks. */
+  insertTemplate(id: string, t: Template, values: Record<string, string>): void {
+    const w = this.get(id);
+    if (!w) return;
+    this.fill = null;
+    const ctx = this.templateContext(w);
+    w.editorHtml += resolveTemplate(t.html, ctx, values, true);
+    if (t.subject && !w.subject.trim()) w.subject = resolveTemplate(t.subject, ctx, values, false);
     this.changed(id);
   }
 
@@ -452,11 +564,31 @@ class Composer {
    * Queues the message. Without `at` it goes out after the undo window; with `at` (epoch ms) it
    * waits for that time. Either way Undo takes it back into a draft and reopens the window.
    */
-  async send(id: string, at: number | null = null): Promise<boolean> {
+  async send(id: string, at: number | null = null, confirmed = false): Promise<boolean> {
     const w = this.get(id);
     if (!w || w.sending || this.problem(w)) return false;
     w.sending = true;
     try {
+      if (!confirmed) {
+        // Advice before the undo window starts; the dialog calls back with `confirmed`.
+        const findings = await preSend({
+          editorHtml: w.editorHtml,
+          attachments: w.attachments,
+          identityId: w.identityId,
+          kind: w.inReplyTo ? 'reply' : w.forwardOf ? 'forward' : 'new',
+          source: w.inReplyTo ?? w.forwardOf,
+          to: w.to.map((a) => a.email),
+          cc: w.cc.map((a) => a.email),
+          bcc: w.bcc.map((a) => a.email),
+          linked: w.links.length,
+          expiring: at ? w.links.filter((l) => l.expires_at <= at) : [],
+        });
+        if (findings.length) {
+          this.presend = { id, at, findings };
+          w.sending = false;
+          return false;
+        }
+      }
       w.touched = true;
       clearTimeout(this.timers.get(id));
       const draft = await this.toDraft(w);
@@ -483,6 +615,28 @@ class Composer {
       toasts.show('Could not queue the message. It is saved as a draft.', { tone: 'error' });
       return false;
     }
+  }
+
+  /** "Send anyway" in the pre-send dialog. */
+  sendAnyway(): void {
+    const p = this.presend;
+    if (!p) return;
+    this.presend = null;
+    void this.send(p.id, p.at, true);
+  }
+
+  /** "Don't warn about this recipient again": remembered on the server, and the finding goes away. */
+  async trustFinding(email: string): Promise<void> {
+    const p = this.presend;
+    if (!p) return;
+    try {
+      await trustRecipient(email);
+    } catch {
+      toasts.show('Could not save that. Try again.', { tone: 'error' });
+      return;
+    }
+    p.findings = p.findings.filter((f) => f.trust !== email);
+    if (!p.findings.length) this.sendAnyway();
   }
 
   /** Undo for a send: the message is a draft again and its window opens. */

@@ -12,6 +12,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.source
 
 /**
  * JSON calls to `/api/v1/…` on the signed-in server. [http] adds the bearer token and refreshes it
@@ -62,6 +63,27 @@ class ApiClient(
     /** Uploads a raw body (a draft attachment): the media type goes in `Content-Type`. */
     suspend fun <T> upload(path: String, bytes: ByteArray, mime: String, serializer: KSerializer<T>): T =
         call(Request.Builder().url(url(path)).post(bytes.toRequestBody(mime.toMediaTypeOrNull())), serializer)
+
+    /**
+     * Uploads a big file from a stream, so it is never held in memory ([length] -1 when unknown).
+     * For `uploads/large`, whose files can only be shared as a link.
+     */
+    suspend fun <T> uploadStream(
+        path: String,
+        length: Long,
+        mime: String,
+        open: () -> java.io.InputStream,
+        serializer: KSerializer<T>,
+    ): T {
+        val body = object : RequestBody() {
+            override fun contentType() = mime.toMediaTypeOrNull()
+            override fun contentLength() = length
+            override fun writeTo(sink: okio.BufferedSink) {
+                open().use { sink.writeAll(it.source()) }
+            }
+        }
+        return call(Request.Builder().url(url(path)).post(body), serializer)
+    }
 
     /** Raw bytes of a download (attachments, images), with the response's media type. */
     suspend fun bytes(path: String): Pair<ByteArray, String?> = withContext(Dispatchers.IO) {

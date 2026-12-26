@@ -1,0 +1,135 @@
+{
+  "_note": "Shared by web/src/lib/compose/template-vars.test.ts and android TemplateVarsTest.kt. Edit both resolvers together.",
+  "cases": [
+    {
+      "name": "recipient built-ins",
+      "text": "Hi {{first_name}}, ({{name}}, {{email}})",
+      "html": false,
+      "ctx": { "to": { "name": "Ann Lee", "email": "ann@x.test" } },
+      "blanks": [],
+      "out": "Hi Ann, (Ann Lee, ann@x.test)"
+    },
+    {
+      "name": "surname first and address fallback",
+      "text": "{{first_name}}",
+      "html": false,
+      "ctx": { "to": { "name": "Lee, Ann", "email": "a@x" } },
+      "blanks": [],
+      "out": "Ann"
+    },
+    {
+      "name": "no recipient becomes a blank",
+      "text": "Hi {{first_name}}",
+      "html": false,
+      "ctx": {},
+      "blanks": [{ "key": "first_name", "label": "First name", "default": "" }],
+      "values": { "first_name": "Bo" },
+      "out": "Hi Bo"
+    },
+    {
+      "name": "legacy single braces",
+      "text": "Hi {first_name} {nope} {email}",
+      "html": false,
+      "ctx": { "to": { "name": "Ann Lee", "email": "ann@x.test" } },
+      "blanks": [],
+      "out": "Hi Ann {nope} ann@x.test"
+    },
+    {
+      "name": "identity and subject",
+      "text": "{{my_name}} <{{my_email}}> re {{subject}}",
+      "html": false,
+      "ctx": {
+        "me": { "name": "Fran", "email": "f@x.test" },
+        "subject": "Plan"
+      },
+      "blanks": [],
+      "out": "Fran <f@x.test> re Plan"
+    },
+    {
+      "name": "dates in the user's locale and zone",
+      "text": "{{date}} | {{today}} | {{weekday}} | {{time}}",
+      "html": false,
+      "ctx": {
+        "now": "2026-12-25T23:30:00Z",
+        "locale": "en-GB",
+        "timeZone": "Europe/Lisbon"
+      },
+      "blanks": [],
+      "out": "25 December 2026 | 25/12/2026 | Friday | 23:30"
+    },
+    {
+      "name": "zone moves the date",
+      "text": "{{today}} {{time}}",
+      "html": false,
+      "ctx": {
+        "now": "2026-12-25T23:30:00Z",
+        "locale": "en-GB",
+        "timeZone": "Asia/Tokyo"
+      },
+      "blanks": [],
+      "out": "26/12/2026 08:30"
+    },
+    {
+      "name": "weekday in Portuguese",
+      "text": "{{weekday}}",
+      "html": false,
+      "ctx": { "now": "2026-12-25T12:00:00Z", "locale": "pt-PT", "timeZone": "Europe/Lisbon" },
+      "blanks": [],
+      "out": "sexta-feira"
+    },
+    {
+      "name": "blanks with and without default, deduplicated",
+      "text": "{{?Deadline}} / {{?Place|Lisbon}} / {{?Deadline}}",
+      "html": false,
+      "ctx": {},
+      "blanks": [
+        { "key": "?Deadline", "label": "Deadline", "default": "" },
+        { "key": "?Place", "label": "Place", "default": "Lisbon" }
+      ],
+      "values": { "?Deadline": "Friday" },
+      "out": "Friday / Lisbon / Friday"
+    },
+    {
+      "name": "escaped braces stay literal",
+      "text": "Use \\{{first_name}} for the name",
+      "html": false,
+      "ctx": { "to": { "name": "Ann", "email": "a@x" } },
+      "blanks": [],
+      "out": "Use {{first_name}} for the name"
+    },
+    {
+      "name": "unknown, nested and unclosed braces are left alone",
+      "text": "{{nope}} {{ {{first_name}} }} {{first_name",
+      "html": false,
+      "ctx": { "to": { "name": "Ann", "email": "a@x" } },
+      "blanks": [],
+      "out": "{{nope}} {{ Ann }} {{first_name"
+    },
+    {
+      "name": "accents and emoji are not mangled",
+      "text": "Olá {{first_name}}",
+      "html": false,
+      "ctx": { "to": { "name": "João 🎉 Silva", "email": "j@x" } },
+      "blanks": [],
+      "out": "Olá João"
+    },
+    {
+      "name": "html values are escaped",
+      "text": "<p>{{name}} {{?Note}}</p>",
+      "html": true,
+      "ctx": { "to": { "name": "<img src=x onerror=1>", "email": "a@x" } },
+      "blanks": [{ "key": "?Note", "label": "Note", "default": "" }],
+      "values": { "?Note": "a & b" },
+      "out": "<p>&lt;img src=x onerror=1&gt; a &amp; b</p>"
+    },
+    {
+      "name": "html defaults are decoded for the prompt and escaped back",
+      "text": "<p>{{?Firm|Ann &amp; Co}}</p>",
+      "html": true,
+      "ctx": {},
+      "blanks": [{ "key": "?Firm", "label": "Firm", "default": "Ann & Co" }],
+      "values": {},
+      "out": "<p>Ann &amp; Co</p>"
+    }
+  ]
+}

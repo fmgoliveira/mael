@@ -117,6 +117,8 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
     .into_iter()
     .collect();
     let mut acc: HashMap<String, Acc> = HashMap::new();
+    // (recipient, identity) → (last sent, count), for the pre-send "wrong account" check.
+    let mut via: HashMap<(String, String), (i64, i64)> = HashMap::new();
     let rows = sqlx::query(
         "SELECT from_addrs, to_addrs, cc_addrs, date FROM message
          WHERE user_id = ?1 AND deleted = 0 AND draft = 0",
@@ -129,6 +131,10 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
         let from = parse(r.get::<&str, _>("from_addrs"));
         let outgoing = from.iter().any(|a| mine.contains(&a.email.to_lowercase()));
         if outgoing {
+            let sender = from
+                .iter()
+                .map(|a| a.email.to_lowercase())
+                .find(|e| mine.contains(e));
             for a in parse(r.get::<&str, _>("to_addrs"))
                 .into_iter()
                 .chain(parse(r.get::<&str, _>("cc_addrs")))
@@ -136,6 +142,11 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
                 let e = a.email.to_lowercase();
                 if mine.contains(&e) {
                     continue;
+                }
+                if let (Some(s), true) = (&sender, e.contains('@')) {
+                    let v = via.entry((e.clone(), s.clone())).or_insert((0, 0));
+                    v.0 = v.0.max(date);
+                    v.1 += 1;
                 }
                 let c = acc.entry(e).or_default();
                 c.sent += 1;
@@ -168,6 +179,25 @@ pub async fn rebuild(conn: &mut SqliteConnection, user_id: &str, now_ms: i64) ->
         let c = acc.entry(e).or_default();
         c.from_provider = true;
         c.provider_name = name.filter(|n| !n.trim().is_empty());
+    }
+    sqlx::query("DELETE FROM recipient_identity WHERE user_id = ?1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    for ((recipient, identity), (last, count)) in via {
+        let domain = recipient.rsplit('@').next().unwrap_or("").to_owned();
+        sqlx::query(
+            "INSERT INTO recipient_identity (user_id, recipient, domain, identity_email, last_sent, sent_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(user_id)
+        .bind(&recipient)
+        .bind(&domain)
+        .bind(&identity)
+        .bind(last)
+        .bind(count)
+        .execute(&mut *conn)
+        .await?;
     }
     sqlx::query("DELETE FROM contact WHERE user_id = ?1")
         .bind(user_id)

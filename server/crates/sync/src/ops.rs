@@ -399,6 +399,15 @@ impl OpsEngine {
                 delete_draft(&mut tx, user_id, draft_id.as_str())
                     .await
                     .map_err(db)?;
+                // Download links made for a message that was never sent die with it.
+                mael_store::shares::revoke_unsent_for_draft(
+                    &mut tx,
+                    user_id,
+                    draft_id.as_str(),
+                    self.scheduler.now_ms(),
+                )
+                .await
+                .map_err(db)?;
                 tx.commit().await.map_err(db)?;
                 self.schedule_draft_mirror(user_id, draft_id.as_str()).await;
                 self.store.announce().await;
@@ -410,7 +419,17 @@ impl OpsEngine {
                 remind_after_days,
             } => {
                 self.queue_send(user_id, draft_id.as_str(), *send_at, *remind_after_days)
-                    .await
+                    .await?;
+                // The links are in a message that will go out: they stay until they expire.
+                let mut conn = self.store.pool().acquire().await.map_err(db)?;
+                mael_store::shares::mark_sent(
+                    &mut conn,
+                    user_id,
+                    draft_id.as_str(),
+                    self.scheduler.now_ms(),
+                )
+                .await
+                .map_err(db)
             }
             Op::CancelSend { draft_id } => self.cancel_send(user_id, draft_id.as_str()).await,
             Op::Label {

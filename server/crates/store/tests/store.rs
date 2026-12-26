@@ -135,6 +135,32 @@ async fn fresh_database_migrates_quickly() {
 }
 
 #[tokio::test]
+async fn migrations_apply_by_name_to_a_database_that_is_already_ahead() {
+    // Main was deployed with later migrations before 0021 and 0022 landed: they must still apply.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mael.db");
+    let store = Store::open(&path).await.unwrap();
+    for sql in [
+        "DROP TABLE recipient_identity",
+        "DROP TABLE trusted_recipient",
+        "DROP TABLE shared_file",
+        "DELETE FROM schema_migration WHERE name IN ('0021_compose_check', '0022_shared_file')",
+    ] {
+        sqlx::query(sql).execute(store.pool()).await.unwrap();
+    }
+    drop(store);
+    let again = Store::open(&path).await.unwrap();
+    for table in ["recipient_identity", "trusted_recipient", "shared_file"] {
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE name = ?1")
+            .bind(table)
+            .fetch_one(again.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 1, "{table} should exist");
+    }
+}
+
+#[tokio::test]
 async fn unchanged_upsert_does_not_bump_modseq() {
     let (_d, store) = open().await;
     let mut conn = store.pool().acquire().await.unwrap();

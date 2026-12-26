@@ -186,3 +186,167 @@ pub struct SearchResponse {
     /// Pass as `cursor` to get the next page; absent on the last page.
     pub next_cursor: Option<String>,
 }
+
+/// How a message being checked relates to an earlier one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum ComposeKind {
+    /// A new message.
+    New,
+    /// A reply (or reply all) to `source`.
+    Reply,
+    /// A forward of `source`.
+    Forward,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Body of `POST /api/v1/compose/check`: what is about to be sent, without its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ComposeCheckRequest {
+    /// Identity the message goes out as.
+    pub identity_id: crate::IdentityId,
+    /// New, reply or forward.
+    pub kind: ComposeKind,
+    /// The message being answered or forwarded.
+    pub source: Option<crate::MessageId>,
+    /// Plain addresses of the To recipients.
+    #[serde(default)]
+    pub to: Vec<String>,
+    /// Plain addresses of the Cc recipients.
+    #[serde(default)]
+    pub cc: Vec<String>,
+    /// Plain addresses of the Bcc recipients.
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    /// Run the wrong-account check (the person can switch it off in settings).
+    #[serde(default = "yes")]
+    pub check_account: bool,
+    /// Run the unusual-recipient checks.
+    #[serde(default = "yes")]
+    pub check_recipients: bool,
+}
+
+/// What a pre-send warning is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum ComposeWarningKind {
+    /// Replying or forwarding from an address the original was not sent to (`other` = the address it was sent to).
+    AccountNotAddressed,
+    /// Every earlier mail to `recipient` went out from `other`, never from this identity.
+    AccountUsualOther,
+    /// `recipient` is new and looks like a typo of the known address `other`.
+    RecipientTypo,
+    /// `recipient` is at a domain that is not in this conversation (`other` = the one domain it is).
+    RecipientNewDomain,
+    /// A reply to `count` people.
+    RecipientReplyAll,
+}
+
+/// One thing to double-check before sending.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ComposeWarning {
+    /// What kind of mistake this may be.
+    pub kind: ComposeWarningKind,
+    /// The address the warning is about.
+    pub recipient: Option<String>,
+    /// A related address or domain (see [`ComposeWarningKind`]).
+    pub other: Option<String>,
+    /// A count, for reply-all.
+    pub count: Option<u32>,
+}
+
+/// Response of `POST /api/v1/compose/check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ComposeCheckResponse {
+    /// Findings, empty when all is well.
+    pub warnings: Vec<ComposeWarning>,
+}
+
+/// Body of `POST /api/v1/compose/trust`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TrustRecipient {
+    /// Address that stops raising unusual-recipient warnings.
+    pub email: String,
+}
+
+/// Body of `POST /api/v1/shares`: turn an uploaded file into a download link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareCreate {
+    /// Upload id from `POST /api/v1/uploads` or `/uploads/large`.
+    pub upload_id: String,
+    /// How long the link works: 1, 7, 14 or 30 days.
+    pub expires_in_days: u32,
+    /// The draft the link is for. Links of a draft that is deleted unsent are revoked.
+    pub draft_id: Option<String>,
+}
+
+/// A new link. This is the only time the address is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareCreated {
+    /// Share id, for the list and for revoking.
+    pub id: String,
+    /// The public address.
+    pub url: String,
+    /// File name.
+    pub filename: String,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Expiry, unix ms.
+    #[ts(type = "number")]
+    pub expires_at: i64,
+}
+
+/// One entry of `GET /api/v1/shares`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Share {
+    /// Share id.
+    pub id: String,
+    /// File name.
+    pub filename: String,
+    /// Size in bytes.
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Creation time, unix ms.
+    #[ts(type = "number")]
+    pub created_at: i64,
+    /// Expiry, unix ms.
+    #[ts(type = "number")]
+    pub expires_at: i64,
+    /// Whether the link was revoked.
+    pub revoked: bool,
+    /// How many times a download was started.
+    #[ts(type = "number")]
+    pub downloads: i64,
+}
+
+/// Response of `GET /api/v1/shares`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShareList {
+    /// Links, newest first.
+    pub shares: Vec<Share>,
+    /// Bytes hosted by links that still work.
+    #[ts(type = "number")]
+    pub used: u64,
+    /// The most that may be hosted (`MAEL_SHARE_MAX_TOTAL`).
+    #[ts(type = "number")]
+    pub cap: u64,
+    /// The largest single file (`MAEL_SHARE_MAX_FILE`).
+    #[ts(type = "number")]
+    pub max_file: u64,
+    /// False when `MAEL_PUBLIC_URL` is not set, so no link can be made.
+    pub available: bool,
+}
