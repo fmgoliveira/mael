@@ -111,6 +111,7 @@ impl OpsEngine {
                 .collect(),
             recurring: event.recurring,
             my_status: saved.or_else(|| mine.and_then(|p| response_of(p.status))),
+            conflicts: Vec::new(),
             can_respond: event.method == Method::Request
                 && mine.is_some()
                 && event.organizer.is_some()
