@@ -42,28 +42,6 @@ const ALLOWED_TYPES: &[&str] = &[
     "image/vnd.microsoft.icon",
 ];
 
-/// Hosts (and optionally a path prefix) of well-known tracking pixels and analytics beacons.
-const TRACKERS: &[(&str, &str)] = &[
-    ("google-analytics.com", ""),
-    ("googletagmanager.com", ""),
-    ("doubleclick.net", ""),
-    ("facebook.com", "/tr"),
-    ("list-manage.com", "/track"),
-    ("mandrillapp.com", "/track"),
-    ("sendgrid.net", "/wf/open"),
-    ("convertkit.com", "/open"),
-    ("mailtrack.io", ""),
-    ("mixpanel.com", ""),
-    ("track.hubspot.com", ""),
-    ("hubspotemail.net", "/e2t"),
-    ("sidekickopen", ""),
-    ("pixel.watch", ""),
-    ("open.mailgun", ""),
-    ("email.mailchimpapp.com", "/track"),
-    ("links.iterable.com", "/api/track"),
-    ("cmail19.com", "/t/"),
-];
-
 /// Route of the proxy. Public: the signature is the credential, because `<img>` cannot send a
 /// bearer token.
 pub fn routes() -> Router<AppState> {
@@ -148,15 +126,7 @@ pub fn sign_remote_images(key: &MasterKey, html: &str) -> String {
 }
 
 fn is_tracker(host: &str, path: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    TRACKERS.iter().any(|(h, p)| {
-        let host_hit = if h.contains('.') {
-            host == *h || host.ends_with(&format!(".{h}"))
-        } else {
-            host.contains(h)
-        };
-        host_hit && path.starts_with(p)
-    })
+    mael_mime::trackers::is_tracker(host, path)
 }
 
 /// Whether an address is on the public internet.

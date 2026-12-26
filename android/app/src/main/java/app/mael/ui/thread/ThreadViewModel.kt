@@ -8,6 +8,7 @@ import app.mael.data.mail.Undoable
 import app.mael.data.mail.newLabelId
 import app.mael.data.net.ApiException
 import app.mael.data.net.normalizeServerUrl
+import app.mael.data.proto.BundleChoice
 import app.mael.data.proto.Draft
 import app.mael.data.proto.Message
 import app.mael.data.proto.Op
@@ -182,6 +183,21 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
     fun trustSender(email: String) {
         val next = state.value.settings.trustedImageSenders + email.lowercase()
         viewModelScope.launch { c.mail.setSetting("trustedImageSenders", JsonArray(next.sorted().map(::JsonPrimitive))) }
+    }
+
+    /** Stop phishing warnings for this sender on every device (they are cleared by the server). */
+    fun trustSenderWarnings(email: String) {
+        viewModelScope.launch { c.mail.perform(Op.TrustSender(email)) }
+    }
+
+    /** Chooses how this sender is bundled in the inbox (never, always in a bundle, or automatic). */
+    fun setBundle(email: String, choice: BundleChoice) {
+        viewModelScope.launch { c.mail.perform(Op.SetBundle(email, choice)) }
+    }
+
+    /** Saves the private note (empty removes it). Queued, so it also works offline. */
+    fun setNote(text: String) {
+        viewModelScope.launch { c.mail.perform(Op.SetNote(threadId, text)) }
     }
 
     private fun current(): List<ThreadSummary> = listOfNotNull(state.value.thread)

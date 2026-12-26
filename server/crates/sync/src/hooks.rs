@@ -28,6 +28,7 @@ impl OpsEngine {
         if let Err(e) = self.run_hooks(account, &first).await {
             tracing::warn!(account = %account.id, reason = %e, "hooks for new mail failed");
         }
+        self.extract_codes(account, &first).await;
         self.notify_arrivals(account, &arrivals).await;
     }
 

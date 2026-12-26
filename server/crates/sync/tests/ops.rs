@@ -3135,3 +3135,717 @@ async fn start_up_repair_drops_stored_copies_and_resyncs_drafts_once() {
     assert_eq!(e.ops.repair_draft_copies().await.unwrap(), 0);
     assert_eq!(draft_rows_in_drafts(&e).await, 1);
 }
+
+// ---- one-time codes ----
+
+fn code_mail(from: &str, subject: &str, body: &str, date: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: {subject}\r\nDate: {date}\r\nMessage-ID: <{subject}-{from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n{body}\r\n"
+    )
+    .into_bytes()
+}
+
+impl Env {
+    async fn code_of(&self, subject: &str) -> Option<String> {
+        mael_store::sqlx::query_scalar("SELECT code FROM message WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_code_in_a_fresh_notification_is_kept_for_thirty_minutes() {
+    let e = env().await;
+    // The first pass is the initial sync; only later passes are live arrivals.
+    e.sync().await;
+    // One minute before the test clock (2027-01-15 08:00 UTC).
+    let now = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Your sign-in code",
+            "Your verification code is 482913.",
+            now,
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Welcome aboard",
+            "Nothing numeric here.",
+            now,
+        ),
+        false,
+    );
+    // A person writing about codes gets none, and neither does an old notification.
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Ana <ana@friend.example>",
+            "Re: login",
+            "My verification code is 111222, funny.",
+            now,
+        ),
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Acme <noreply@acme.example>",
+            "Old code",
+            "Your verification code is 999888.",
+            "Tue, 03 Dec 2024 10:00:00 +0000",
+        ),
+        false,
+    );
+    e.sync_live().await;
+    assert_eq!(
+        e.code_of("Your sign-in code").await.as_deref(),
+        Some("482913")
+    );
+    assert_eq!(e.code_of("Welcome aboard").await, None);
+    assert_eq!(e.code_of("Re: login").await, None);
+    assert_eq!(e.code_of("Old code").await, None);
+
+    // Twenty minutes later it is still there; after thirty it is gone from the database.
+    e.pass(20 * 60).await;
+    assert_eq!(
+        e.code_of("Your sign-in code").await.as_deref(),
+        Some("482913")
+    );
+    e.pass(11 * 60).await;
+    assert_eq!(e.code_of("Your sign-in code").await, None);
+}
+
+// ---- private notes ----
+
+#[tokio::test]
+async fn a_note_syncs_through_the_thread_and_survives_a_restart_but_never_leaves_the_server() {
+    let e = env().await;
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.sync().await;
+    let thread = e.thread_named("lunch").await;
+
+    let before = e.store.current_modseq().await.unwrap();
+    let out = e
+        .run(
+            "n1",
+            Op::SetNote {
+                thread_id: thread.clone(),
+                text: "  she is vegetarian  ".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let t = thread_row(&e, &thread).await;
+    assert_eq!(t.note.as_deref(), Some("she is vegetarian"));
+    assert_eq!(t.to_proto().note.as_deref(), Some("she is vegetarian"));
+    assert!(
+        e.store.current_modseq().await.unwrap() > before,
+        "clients get it through the change feed"
+    );
+
+    // Reopening the database keeps it.
+    let path = e._dir.path().join("t.db");
+    let again = mael_store::Store::open(&path).await.unwrap();
+    let mut conn = again.pool().acquire().await.unwrap();
+    let kept = mael_store::threads::get_thread(&mut conn, thread.as_str())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.note.as_deref(), Some("she is vegetarian"));
+    drop(conn);
+
+    // A reply goes out without it, and nothing about the note reaches the provider.
+    let draft = Draft {
+        id: DraftId::new("d1"),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "ana@friend.example".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Re: lunch".into(),
+        body_html: "<p>Sounds good</p>".into(),
+        body_text: String::new(),
+        attachments: vec![],
+    };
+    assert!(applied(&e.run("s", Op::SaveDraft { draft }).await));
+    e.run(
+        "send",
+        Op::Send {
+            draft_id: DraftId::new("d1"),
+            send_at: None,
+            remind_after_days: None,
+        },
+    )
+    .await;
+    e.pass(11).await;
+    let raw = String::from_utf8_lossy(&e.server.sent().remove(0)).into_owned();
+    assert!(!raw.contains("vegetarian"));
+
+    // Empty text removes the note.
+    assert!(applied(
+        &e.run(
+            "n2",
+            Op::SetNote {
+                thread_id: thread.clone(),
+                text: "  ".into()
+            }
+        )
+        .await
+    ));
+    assert_eq!(thread_row(&e, &thread).await.note, None);
+    // Someone else's conversation is refused.
+    let foreign = e
+        .ops
+        .execute(
+            "u2",
+            vec![OpEnvelope {
+                id: OpId::new("n3"),
+                op: Op::SetNote {
+                    thread_id: thread,
+                    text: "x".into(),
+                },
+            }],
+        )
+        .await;
+    assert!(!applied(&foreign[0].outcome), "{:?}", foreign[0].outcome);
+}
+
+#[test]
+fn notes_are_cut_to_ten_thousand_characters() {
+    let long = "x".repeat(12_000);
+    assert_eq!(mael_store::notes::clean_note(&long).chars().count(), 10_000);
+    assert_eq!(mael_store::notes::clean_note("   "), "");
+}
+
+// ---- bundles ----
+
+impl Env {
+    /// `(category, bundle)` of the conversation with this subject.
+    async fn bundle_of_subject(&self, subject: &str) -> (String, Option<String>) {
+        mael_store::sqlx::query_as("SELECT category, bundle FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn notifications_are_bundled_and_people_never_are() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    for (from, subject) in [
+        ("GitHub <notifications@github.com>", "PR merged"),
+        ("Vercel <noreply@vercel.com>", "Deployment ready"),
+        ("DHL <noreply@dhl.com>", "Parcel update"),
+        ("Shop <orders@shop.example>", "Your receipt from Shop"),
+        ("Ana <ana@friend.example>", "Your receipt, as promised"),
+    ] {
+        e.server
+            .add_message("INBOX", &code_mail(from, subject, "hello", date), false);
+    }
+    e.sync_live().await;
+    let cat = |c: &str, b: &str| (c.to_owned(), Some(b.to_owned()));
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await,
+        cat("notifications", "dev")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Deployment ready").await,
+        cat("notifications", "dev")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Parcel update").await,
+        cat("notifications", "deliveries")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop").await,
+        cat("notifications", "receipts")
+    );
+    // Receipts-sounding mail from a person stays in People with no bundle.
+    let (category, bundle) = e.bundle_of_subject("Your receipt, as promised").await;
+    assert_eq!(category, "people");
+    assert!(bundle.is_none_or(|b| b.is_empty()));
+}
+
+#[tokio::test]
+async fn a_sender_override_changes_the_bundle_and_syncs() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail("GitHub <notifications@github.com>", "PR merged", "x", date),
+        false,
+    );
+    e.sync_live().await;
+    let before = e.store.current_modseq().await.unwrap();
+    let out = e
+        .run(
+            "b1",
+            Op::SetBundle {
+                email: "notifications@github.com".into(),
+                choice: mael_proto::BundleChoice::Never,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let (_, bundle) = e.bundle_of_subject("PR merged").await;
+    assert_eq!(bundle.as_deref(), Some(""));
+    // Clients learn about it through the thread change.
+    assert!(e.store.current_modseq().await.unwrap() > before);
+
+    let out = e
+        .run(
+            "b2",
+            Op::SetBundle {
+                email: "notifications@github.com".into(),
+                choice: mael_proto::BundleChoice::Receipts,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await.1.as_deref(),
+        Some("receipts")
+    );
+
+    // Automatic again: back to the rules.
+    e.run(
+        "b3",
+        Op::SetBundle {
+            email: "notifications@github.com".into(),
+            choice: mael_proto::BundleChoice::Auto,
+        },
+    )
+    .await;
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await.1.as_deref(),
+        Some("dev")
+    );
+}
+
+#[tokio::test]
+async fn moving_a_conversation_out_of_notifications_clears_its_bundle_and_repair_fills_gaps() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Shop <orders@shop.example>",
+            "Your receipt from Shop",
+            "x",
+            date,
+        ),
+        false,
+    );
+    e.sync_live().await;
+    let thread = e.thread_named("Your receipt from Shop").await;
+    let out = e
+        .run(
+            "c1",
+            Op::SetCategory {
+                thread_ids: vec![thread.clone()],
+                category: mael_proto::Category::People,
+                apply_to_sender: false,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let (category, bundle) = e.bundle_of_subject("Your receipt from Shop").await;
+    assert_eq!(category, "people");
+    assert!(bundle.is_none());
+
+    // Back into Notifications: worked out again at once.
+    e.run(
+        "c2",
+        Op::SetCategory {
+            thread_ids: vec![thread],
+            category: mael_proto::Category::Notifications,
+            apply_to_sender: false,
+        },
+    )
+    .await;
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop")
+            .await
+            .1
+            .as_deref(),
+        Some("receipts")
+    );
+
+    // A conversation stored before bundles existed is picked up by the start-up repair.
+    mael_store::sqlx::query("UPDATE thread SET bundle = NULL")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    let n = mael_sync::bundles::assign_existing(&e.store).await.unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop")
+            .await
+            .1
+            .as_deref(),
+        Some("receipts")
+    );
+}
+
+// ---- newsletter cleanup ----
+
+fn dated_mail(from: &str, subject: &str, date: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: me@example.com\r\nSubject: {subject}\r\nDate: {date}\r\nMessage-ID: <{subject}-{from}>\r\nList-Unsubscribe: <mailto:leave@list.example?subject=stop>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+    )
+    .into_bytes()
+}
+
+const RECENT: &str = "Fri, 15 Jan 2027 07:00:00 +0000";
+const OLD: &str = "Tue, 03 Dec 2024 10:00:00 +0000";
+
+/// Three senders: Daily (4 mails, 1 read), Weekly (2 mails, both read) and an old one (2 mails
+/// from 2024), plus a friend who is not a newsletter.
+async fn seed_newsletters(e: &Env) {
+    for (i, seen) in [(1, true), (2, false), (3, false), (4, false)] {
+        e.server.add_message(
+            "INBOX",
+            &dated_mail("Daily <daily@a.example>", &format!("daily {i}"), RECENT),
+            seen,
+        );
+    }
+    for i in 1..=2 {
+        e.server.add_message(
+            "INBOX",
+            &dated_mail("Weekly <weekly@b.example>", &format!("weekly {i}"), RECENT),
+            true,
+        );
+    }
+    for i in 1..=2 {
+        e.server.add_message(
+            "INBOX",
+            &dated_mail("Old <old@c.example>", &format!("old {i}"), OLD),
+            false,
+        );
+    }
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.sync().await;
+}
+
+fn list_req(
+    window: Option<u32>,
+    sort: mael_proto::NewsletterSort,
+) -> mael_sync::cleanup::ListRequest {
+    mael_sync::cleanup::ListRequest {
+        window_days: window,
+        sort,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn the_newsletter_list_counts_volume_and_open_rate_sorts_and_filters_by_window() {
+    use mael_proto::NewsletterSort::*;
+    let e = env().await;
+    seed_newsletters(&e).await;
+
+    let all = e
+        .ops
+        .newsletter_page(USER, &list_req(None, Volume))
+        .await
+        .unwrap();
+    let names: Vec<_> = all.senders.iter().map(|s| s.email.as_str()).collect();
+    assert_eq!(
+        names,
+        ["daily@a.example", "old@c.example", "weekly@b.example"]
+    );
+    let daily = &all.senders[0];
+    assert_eq!((daily.received, daily.read, daily.unread), (4, 1, 3));
+    assert!((daily.open_rate - 0.25).abs() < 1e-9);
+    assert_eq!(daily.domain, "a.example");
+    assert_eq!(daily.name.as_deref(), Some("Daily"));
+    assert_eq!(daily.conversations, 4);
+    assert_eq!(all.total, 3);
+    assert!(all.next_cursor.is_none());
+
+    // Open rate, lowest first: the old sender has opened none.
+    let by_open = e
+        .ops
+        .newsletter_page(USER, &list_req(None, OpenRate))
+        .await
+        .unwrap();
+    assert_eq!(by_open.senders[0].email, "old@c.example");
+    assert_eq!(by_open.senders.last().unwrap().email, "weekly@b.example");
+
+    // Newest first.
+    let by_last = e
+        .ops
+        .newsletter_page(USER, &list_req(None, LastReceived))
+        .await
+        .unwrap();
+    assert_eq!(by_last.senders.last().unwrap().email, "old@c.example");
+
+    // A 90 day window leaves out 2024 mail, and the friend is never listed.
+    let recent = e
+        .ops
+        .newsletter_page(USER, &list_req(Some(90), Volume))
+        .await
+        .unwrap();
+    let names: Vec<_> = recent.senders.iter().map(|s| s.email.as_str()).collect();
+    assert_eq!(names, ["daily@a.example", "weekly@b.example"]);
+    assert!((recent.senders[0].per_month - 4.0 / 3.0).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn people_you_write_to_are_left_out_unless_asked_for() {
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &dated_mail("Daily <daily@a.example>", "daily 1", RECENT),
+        false,
+    );
+    e.sync().await;
+    // Later the user writes to that address; the conversation stays a newsletter.
+    e.server.add_message(
+        "Sent",
+        b"From: me@example.com\r\nTo: Daily <daily@a.example>\r\nSubject: hello\r\nDate: Tue, 03 Dec 2024 10:00:00 +0000\r\nMessage-ID: <sent1@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nhi\r\n",
+        true,
+    );
+    e.sync().await;
+    let hidden = e
+        .ops
+        .newsletter_page(USER, &list_req(None, mael_proto::NewsletterSort::Volume))
+        .await
+        .unwrap();
+    assert!(hidden.senders.is_empty());
+    let shown = e
+        .ops
+        .newsletter_page(
+            USER,
+            &mael_sync::cleanup::ListRequest {
+                include_people: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(shown.senders.len(), 1);
+}
+
+#[tokio::test]
+async fn cleanup_unsubscribes_and_moves_to_trash_across_senders_and_can_be_repeated() {
+    use mael_proto::{CleanupRequest, CleanupStep};
+    let e = env().await;
+    seed_newsletters(&e).await;
+    let req = CleanupRequest {
+        senders: vec![
+            "daily@a.example".into(),
+            "weekly@b.example".into(),
+            "Old@C.example".into(),
+            // Asked twice, handled once.
+            "daily@a.example".into(),
+        ],
+        unsubscribe: true,
+        trash: true,
+        trash_future: true,
+    };
+    let res = e.ops.cleanup_senders(USER, &req).await.unwrap();
+    assert_eq!(res.results.len(), 3);
+    for r in &res.results {
+        assert_eq!(r.unsubscribe, CleanupStep::Done, "{r:?}");
+        assert!(r.rule);
+        assert!(r.reason.is_none(), "{r:?}");
+    }
+    let counts: Vec<_> = res.results.iter().map(|r| r.trashed.len()).collect();
+    assert_eq!(counts, [4, 2, 2]);
+    assert_eq!(e.server.sent().len(), 3, "one unsubscribe mail per sender");
+
+    // Everything is in Trash, nothing is gone, and the friend is untouched.
+    let trash: String =
+        mael_store::sqlx::query_scalar("SELECT id FROM mailbox WHERE role = 'trash'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    let in_trash: i64 = mael_store::sqlx::query_scalar(
+        "SELECT COUNT(*) FROM thread WHERE deleted = 0 AND instr(labels, '\"' || ?1 || '\"') > 0",
+    )
+    .bind(&trash)
+    .fetch_one(e.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(in_trash, 8);
+    let messages_alive: i64 =
+        mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE deleted = 0")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(messages_alive, 9);
+    assert_eq!(
+        e.server.list("Trash").len(),
+        8,
+        "moved to the provider's Trash, not expunged"
+    );
+    assert_eq!(inbox_view(&e).await.len(), 1);
+
+    // The undo information carries the labels each conversation had.
+    let first = &res.results[0].trashed[0];
+    let inbox: String =
+        mael_store::sqlx::query_scalar("SELECT id FROM mailbox WHERE role = 'inbox'")
+            .fetch_one(e.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(first.labels, vec![mael_proto::MailboxId::new(inbox)]);
+
+    // A rule now sends future mail to Trash.
+    let rules = mael_store::rules::list_rules(&mut e.store.pool().acquire().await.unwrap(), USER)
+        .await
+        .unwrap();
+    let rule = rules
+        .iter()
+        .find(|r| r.id == "cleanup:daily@a.example")
+        .unwrap();
+    assert_eq!(rule.actions, vec![mael_proto::Action::Trash]);
+
+    // Repeating the request is harmless: already unsubscribed, nothing left to move.
+    let again = e.ops.cleanup_senders(USER, &req).await.unwrap();
+    for r in &again.results {
+        assert_eq!(r.unsubscribe, CleanupStep::Already);
+        assert!(r.trashed.is_empty());
+    }
+    assert_eq!(e.server.sent().len(), 3);
+    let rules_after =
+        mael_store::rules::list_rules(&mut e.store.pool().acquire().await.unwrap(), USER)
+            .await
+            .unwrap();
+    assert_eq!(rules_after.len(), rules.len());
+}
+
+#[tokio::test]
+async fn cleanup_keeps_going_when_one_sender_cannot_be_left_and_reports_web_pages() {
+    use mael_proto::{CleanupRequest, CleanupStep};
+    let e = env().await;
+    // A list that only has a web page, and one with nothing to unsubscribe with.
+    e.server.add_message(
+        "INBOX",
+        b"From: Page <p@page.example>\r\nTo: me@example.com\r\nSubject: page 1\r\nDate: Fri, 15 Jan 2027 07:00:00 +0000\r\nMessage-ID: <p1@x>\r\nList-Unsubscribe: <https://page.example/leave>\r\n\r\nbody\r\n",
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        b"From: Bare <b@bare.example>\r\nTo: me@example.com\r\nSubject: bare 1\r\nDate: Fri, 15 Jan 2027 07:00:00 +0000\r\nMessage-ID: <b1@x>\r\nList-Id: <bare.example>\r\n\r\nbody\r\n",
+        false,
+    );
+    e.server.add_message(
+        "INBOX",
+        &dated_mail("Daily <daily@a.example>", "daily 1", RECENT),
+        false,
+    );
+    e.sync().await;
+    let res = e
+        .ops
+        .cleanup_senders(
+            USER,
+            &CleanupRequest {
+                senders: vec![
+                    "p@page.example".into(),
+                    "b@bare.example".into(),
+                    "daily@a.example".into(),
+                ],
+                unsubscribe: true,
+                trash: true,
+                trash_future: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.results[0].unsubscribe, CleanupStep::Page);
+    assert_eq!(
+        res.results[0].page_url.as_deref(),
+        Some("https://page.example/leave")
+    );
+    assert_eq!(res.results[1].unsubscribe, CleanupStep::Failed);
+    assert!(res.results[1]
+        .reason
+        .as_deref()
+        .unwrap()
+        .contains("no unsubscribe option"));
+    assert_eq!(res.results[2].unsubscribe, CleanupStep::Done);
+    // Mail of the failed senders still went to Trash: that part was asked for.
+    assert!(res.results.iter().all(|r| r.trashed.len() == 1));
+    // A page-only sender is not marked as unsubscribed, so it can be tried again.
+    let page = e
+        .ops
+        .newsletter_page(USER, &list_req(None, mael_proto::NewsletterSort::Volume))
+        .await
+        .unwrap();
+    let marks: Vec<_> = page
+        .senders
+        .iter()
+        .map(|s| (s.email.as_str(), s.unsubscribed_at.is_some()))
+        .collect();
+    assert!(marks.contains(&("daily@a.example", true)));
+    assert!(marks.contains(&("p@page.example", false)));
+}
+
+#[tokio::test]
+async fn cleanup_only_ever_targets_trash_and_rejects_empty_requests() {
+    use mael_proto::CleanupRequest;
+    let e = env().await;
+    seed_newsletters(&e).await;
+    // The request has no way to name another destination or ask for permanent deletion: its only
+    // outputs are an unsubscribe and a move to Trash (checked on the provider in the test above).
+    let none = CleanupRequest {
+        senders: vec!["daily@a.example".into()],
+        unsubscribe: false,
+        trash: false,
+        trash_future: false,
+    };
+    assert!(e.ops.cleanup_senders(USER, &none).await.is_err());
+    let empty = CleanupRequest {
+        senders: vec![],
+        unsubscribe: true,
+        trash: true,
+        trash_future: false,
+    };
+    assert!(e.ops.cleanup_senders(USER, &empty).await.is_err());
+    let too_many = CleanupRequest {
+        senders: (0..101).map(|i| format!("s{i}@x.example")).collect(),
+        unsubscribe: false,
+        trash: true,
+        trash_future: false,
+    };
+    assert!(e.ops.cleanup_senders(USER, &too_many).await.is_err());
+    // Nothing was touched.
+    assert_eq!(inbox_view(&e).await.len(), 9);
+    // A rule that trashes is accepted as one move, like Done or Move.
+    let r = mael_proto::Rule {
+        id: "r".into(),
+        name: "x".into(),
+        enabled: true,
+        match_any: false,
+        conditions: vec![mael_proto::Condition::From { value: "x".into() }],
+        actions: vec![mael_proto::Action::Trash, mael_proto::Action::Done],
+        position: 0,
+        origin: None,
+    };
+    assert!(mael_sync::rules::validate(&r).is_err());
+}

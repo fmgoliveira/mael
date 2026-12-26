@@ -9,6 +9,7 @@
 
 mod auth;
 mod calendar;
+mod cleanup;
 mod health;
 mod ids;
 mod library;
@@ -20,6 +21,7 @@ mod sync;
 
 pub use auth::*;
 pub use calendar::*;
+pub use cleanup::*;
 pub use health::*;
 pub use ids::*;
 pub use library::*;

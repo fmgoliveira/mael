@@ -136,6 +136,7 @@ fun applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex, now: Long = System.curre
             t.copy(labels = if (inbox != null && inbox !in t.labels) t.labels + inbox else t.labels, snoozedUntil = null)
         }
         is Op.Remind -> t.copy(reminderAt = op.afterDays?.let { now + it * 86_400_000L })
+        is Op.SetNote -> op.text.trim().let { n -> if ((t.note ?: "") == n) t else t.copy(note = n.ifEmpty { null }) }
         is Op.Pin -> if (t.pinned == op.pinned) t else t.copy(pinned = op.pinned)
         is Op.SetCategory -> if (t.category == op.category) t else t.copy(category = op.category)
         else -> t

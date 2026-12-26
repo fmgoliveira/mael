@@ -10,9 +10,9 @@ import java.time.ZoneId
  * Port of web/src/lib/search/tokens.ts and suggest.ts: operators turn into chips, and the word being
  * typed suggests operator names and their values. Contacts for `from:` / `to:` come from the server.
  */
-val OPERATORS = listOf("from", "to", "subject", "has", "is", "in", "label", "account", "category", "before", "after")
+val OPERATORS = listOf("from", "to", "subject", "note", "has", "is", "in", "label", "account", "category", "before", "after")
 
-private val OPERATOR_TOKEN = Regex("^-?(from|to|subject|has|is|in|label|account|category|before|after):(?:\"[^\"]+\"|\\S+)$", RegexOption.IGNORE_CASE)
+private val OPERATOR_TOKEN = Regex("^-?(from|to|subject|note|has|is|in|label|account|category|before|after):(?:\"[^\"]+\"|\\S+)$", RegexOption.IGNORE_CASE)
 private val WORDS = Regex("-?\\w+:\"[^\"]*\"|\"[^\"]*\"|\\S+")
 
 /** True for a complete operator token such as `from:ann`, `-is:read` or `subject:"q1 plan"`. */
@@ -42,6 +42,7 @@ private val HINT = mapOf(
     "from" to "Sender",
     "to" to "Recipient",
     "subject" to "Words in the subject",
+    "note" to "Words in your private notes",
     "has" to "has:attachment",
     "is" to "Unread, read, starred, pinned, draft",
     "in" to "Folder: inbox, sent, done…",

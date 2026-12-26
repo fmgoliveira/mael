@@ -1,5 +1,6 @@
 package app.mael.data.settings
 
+import app.mael.data.proto.Bundle
 import app.mael.data.proto.Setting
 import app.mael.ui.inbox.SmartInboxMode
 import kotlinx.serialization.json.JsonArray
@@ -42,6 +43,8 @@ data class SyncedSettings(
     val bufferMin: Int = 0,
     /** IANA zone of those hours; null until a device saves its own. */
     val calendarZone: String? = null,
+    /** Bundles switched off (server preference `bundles.<name>` = false); they show as normal rows. */
+    val bundlesOff: Set<Bundle> = emptySet(),
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -77,6 +80,7 @@ data class SyncedSettings(
                 workEnd = map[WORK_END].string()?.takeIf(::isHm) ?: d.workEnd,
                 bufferMin = (map[BUFFER_MIN] as? JsonPrimitive)?.intOrNull ?: d.bufferMin,
                 calendarZone = map[CALENDAR_ZONE].string()?.takeIf { it.isNotBlank() },
+                bundlesOff = Bundle.entries.filter { map[it.settingKey].bool() == false }.toSet(),
             )
         }
 

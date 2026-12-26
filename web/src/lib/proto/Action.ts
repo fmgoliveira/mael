@@ -17,4 +17,4 @@ mailbox_id: MailboxId, } | { "action": "set_category",
 /**
  * The category.
  */
-category: Category, } | { "action": "mute" };
+category: Category, } | { "action": "trash" } | { "action": "mute" };

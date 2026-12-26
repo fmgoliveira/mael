@@ -51,6 +51,8 @@ export function actionText(a: Action, ctx: RuleContext): string {
       return `move to ${box(a.mailbox_id)}`;
     case 'set_category':
       return `put in ${CATEGORY_LABELS[a.category]}`;
+    case 'trash':
+      return 'move to Trash';
     case 'mute':
       return 'mute';
   }
@@ -121,5 +123,6 @@ export const ACTION_KINDS: { id: Action['action']; label: string; blank: Action 
     label: 'Put in category…',
     blank: { action: 'set_category', category: 'notifications' },
   },
+  { id: 'trash', label: 'Move to Trash', blank: { action: 'trash' } },
   { id: 'mute', label: 'Mute', blank: { action: 'mute' } },
 ];

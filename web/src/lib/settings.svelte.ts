@@ -67,10 +67,13 @@ const PREFS_KEY = 'mael.server-prefs';
 export const UNDO_SECONDS = 'undo_seconds';
 export const BLOCK_ACTION = 'gatekeeper.block_action';
 export const gatekeeperKey = (accountId: string) => `gatekeeper.${accountId}`;
+/** Server-side switch of a bundle (Receipts, Deliveries, Code & dev); on unless set to `false`. */
+export const bundleSettingKey = (bundle: string) => `bundles.${bundle}`;
 const isPrefKey = (k: string) =>
   k === UNDO_SECONDS ||
   k.startsWith('gatekeeper.') ||
   k.startsWith('notify.') ||
+  k.startsWith('bundles.') ||
   k.startsWith('calendar.');
 
 function loadPrefs(): Record<string, unknown> {
@@ -120,6 +123,9 @@ class SettingsStore {
   }
   gatekeeperOn(accountId: string): boolean {
     return this.prefs[gatekeeperKey(accountId)] === true;
+  }
+  bundleOn(bundle: string): boolean {
+    return this.prefs[bundleSettingKey(bundle)] !== false;
   }
   get blockAction(): 'spam' | 'trash' {
     return this.prefs[BLOCK_ACTION] === 'trash' ? 'trash' : 'spam';

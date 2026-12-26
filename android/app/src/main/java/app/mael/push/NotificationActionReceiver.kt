@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 import app.mael.AppContainer
+import app.mael.ui.components.copyCode
 import app.mael.MaelApp
 import app.mael.data.proto.Draft
 import app.mael.data.proto.Op
@@ -38,6 +39,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     if (c.auth.session.first() == null) return@withTimeoutOrNull
                     val acted = when (val a = NotifyAction.fromWire(action)) {
                         null -> false
+                        NotifyAction.CopyCode -> {
+                            // Read from the synced message: the code is never in the push itself. The
+                            // notification stays, so the mail can still be read.
+                            uniqueCode(c.mail.messages(threadId).first())?.let { copyCode(context, it) }
+                            false
+                        }
                         NotifyAction.Reply -> !reply.isNullOrBlank() && replyFromNotification(c, threadId, reply)
                         else -> notificationOp(a, threadId, ZonedDateTime.now())?.let { c.mail.perform(it); true } ?: false
                     }
@@ -71,7 +78,7 @@ fun notificationOp(action: NotifyAction, threadId: String, now: ZonedDateTime): 
         NotifyAction.Pin -> Op.Pin(ids, true)
         NotifyAction.Spam -> Op.Spam(ids)
         NotifyAction.Snooze -> Op.Snooze(ids, presets(now, snooze = true).first { it.id == "tomorrow" }.at)
-        NotifyAction.Reply -> null
+        NotifyAction.Reply, NotifyAction.CopyCode -> null
     }
 }
 

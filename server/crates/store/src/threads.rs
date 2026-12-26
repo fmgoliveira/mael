@@ -1,7 +1,7 @@
 //! Conversation threads.
 
 use mael_proto::{
-    AccountId, Address, Category, MailboxId, ThreadId, ThreadSummary, Timestamp, WakeReason,
+    AccountId, Address, Bundle, Category, MailboxId, ThreadId, ThreadSummary, Timestamp, WakeReason,
 };
 use sqlx::{Row, SqliteConnection};
 
@@ -49,6 +49,12 @@ pub struct ThreadRecord {
     pub screened: bool,
     /// Muted by a rule.
     pub muted: bool,
+    /// The newest fresh one-time code of the conversation.
+    pub code: Option<String>,
+    /// Private note on the conversation (never leaves the server).
+    pub note: Option<String>,
+    /// `receipts`, `deliveries` or `dev`; `None` when the conversation is not bundled.
+    pub bundle: Option<Bundle>,
 }
 
 impl ThreadRecord {
@@ -78,6 +84,9 @@ impl ThreadRecord {
             wake_reason: self.wake_reason,
             screened: self.screened,
             muted: self.muted,
+            code: self.code.clone(),
+            note: self.note.clone(),
+            bundle: self.bundle,
         }
     }
 
@@ -104,6 +113,11 @@ impl ThreadRecord {
             reminder_at: r.get("reminder_at"),
             screened: r.get("screened"),
             muted: r.get("muted"),
+            code: r.get("code"),
+            note: r.get("note"),
+            bundle: r
+                .get::<Option<String>, _>("bundle")
+                .and_then(|s| enum_from_str(&s).ok()),
         })
     }
 }
@@ -116,8 +130,9 @@ pub async fn upsert_thread(conn: &mut SqliteConnection, t: &ThreadRecord) -> Res
         .await?;
     let res = sqlx::query(
         "INSERT INTO thread (id, user_id, account_id, subject, participants, snippet, last_date, unread,
-                             pinned, category, labels, has_attachments, message_count)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8, COALESCE((SELECT 1 FROM pin WHERE thread_id = ?1 AND deleted = 0), 0), ?9,?10,?11,?12)
+                             pinned, category, labels, has_attachments, message_count, note)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8, COALESCE((SELECT 1 FROM pin WHERE thread_id = ?1 AND deleted = 0), 0), ?9,?10,?11,?12,
+                 (SELECT text FROM thread_note WHERE thread_id = ?1 AND deleted = 0))
          ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, subject = excluded.subject,
              participants = excluded.participants, snippet = excluded.snippet, last_date = excluded.last_date,
              unread = excluded.unread, category = excluded.category, labels = excluded.labels,
@@ -223,7 +238,7 @@ pub async fn set_category(
     category: Category,
 ) -> Result<Upsert> {
     let res = sqlx::query(
-        "UPDATE thread SET category = ?1 WHERE id = ?2 AND deleted = 0 AND category IS NOT ?1",
+        "UPDATE thread SET category = ?1, bundle = NULL WHERE id = ?2 AND deleted = 0 AND category IS NOT ?1",
     )
     .bind(enum_to_str(&category))
     .bind(thread_id)
@@ -234,6 +249,77 @@ pub async fn set_category(
     }
     touch(conn, "thread", "thread", user_id, thread_id, false).await?;
     Ok(Upsert::Updated)
+}
+
+/// Stores the bundle of a conversation (`None` = evaluated, no bundle). Bumps the modseq only
+/// when what clients see changes. Returns whether it did.
+pub async fn set_bundle(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+    bundle: Option<Bundle>,
+) -> Result<bool> {
+    let value = bundle.map(|b| enum_to_str(&b)).unwrap_or_default();
+    let before: Option<Option<String>> =
+        sqlx::query_scalar("SELECT bundle FROM thread WHERE id = ?1 AND deleted = 0")
+            .bind(thread_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(before) = before else {
+        return Ok(false);
+    };
+    sqlx::query("UPDATE thread SET bundle = ?1 WHERE id = ?2")
+        .bind(&value)
+        .bind(thread_id)
+        .execute(&mut *conn)
+        .await?;
+    // NULL and '' both mean "not bundled" to clients.
+    if before.unwrap_or_default() == value {
+        return Ok(false);
+    }
+    touch(conn, "thread", "thread", user_id, thread_id, false).await?;
+    Ok(true)
+}
+
+/// Forgets the bundle of a conversation so it is worked out again.
+pub async fn reset_bundle(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    thread_id: &str,
+) -> Result<()> {
+    let had: Option<String> = sqlx::query_scalar(
+        "SELECT bundle FROM thread WHERE id = ?1 AND deleted = 0 AND bundle IS NOT NULL",
+    )
+    .bind(thread_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE thread SET bundle = NULL WHERE id = ?1")
+        .bind(thread_id)
+        .execute(&mut *conn)
+        .await?;
+    if had.is_some_and(|b| !b.is_empty()) {
+        touch(conn, "thread", "thread", user_id, thread_id, false).await?;
+    }
+    Ok(())
+}
+
+/// Notification conversations whose bundle has not been worked out yet, with the sender and
+/// subject of their first message: `(thread id, user id, from_addrs JSON, subject)`.
+pub async fn list_unbundled(
+    conn: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<(String, String, String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.user_id,
+                COALESCE((SELECT m.from_addrs FROM message m WHERE m.thread_id = t.id AND m.deleted = 0
+                          ORDER BY m.date LIMIT 1), '[]'),
+                t.subject
+         FROM thread t WHERE t.bundle IS NULL AND t.category = 'notifications' AND t.deleted = 0
+         ORDER BY t.id LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Changes one Mael-only column of a thread and bumps its modseq when the value changed.

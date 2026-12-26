@@ -506,6 +506,10 @@ impl OpsEngine {
             Arc::new(crate::reminders::ReminderJobs(self.clone())),
         );
         self.scheduler.register(
+            crate::codes::CODE_JOB,
+            Arc::new(crate::codes::CodeJobs(self.clone())),
+        );
+        self.scheduler.register(
             crate::snooze::UNSNOOZE_JOB,
             Arc::new(crate::snooze::UnsnoozeJobs(self.clone())),
         );

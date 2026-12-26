@@ -42,6 +42,9 @@ fn thread() -> ThreadSummary {
         wake_reason: Some(WakeReason::Snooze),
         screened: false,
         muted: true,
+        code: Some("482913".into()),
+        note: Some("call back on Monday".into()),
+        bundle: Some(Bundle::Receipts),
     }
 }
 
@@ -72,6 +75,15 @@ fn message() -> Message {
         snippet: "Can you review the deck?".into(),
         has_attachments: true,
         size: 48_213,
+        trackers: Some(vec![TrackerHit {
+            host: "track.example.com".into(),
+            kind: TrackerKind::Pixel,
+        }]),
+        warnings: Some(vec![MessageWarning {
+            kind: WarningKind::AuthFailed,
+            detail: Some("DKIM".into()),
+        }]),
+        code: Some("482913".into()),
     }
 }
 
@@ -279,6 +291,17 @@ fn ops() -> OpsRequest {
             email: "spam@example.com".into(),
         },
         Op::AllowSender {
+            email: "friend@example.com".into(),
+        },
+        Op::SetNote {
+            thread_id: ThreadId::new("t1"),
+            text: "call back on Monday".into(),
+        },
+        Op::SetBundle {
+            email: "orders@example.com".into(),
+            choice: BundleChoice::Receipts,
+        },
+        Op::TrustSender {
             email: "friend@example.com".into(),
         },
         Op::Unsubscribe {

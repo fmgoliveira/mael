@@ -65,6 +65,7 @@
     "messages": [
       {
         "account_id": "a1",
+        "code": "482913",
         "flags": {
           "answered": true,
           "draft": false,
@@ -107,7 +108,19 @@
         ],
         "size": 48213,
         "snippet": "Can you review the deck?",
-        "thread_id": "t1"
+        "thread_id": "t1",
+        "trackers": [
+          {
+            "host": "track.example.com",
+            "kind": "pixel"
+          }
+        ],
+        "warnings": [
+          {
+            "detail": "DKIM",
+            "kind": "auth_failed"
+          }
+        ]
       }
     ],
     "outbox": [
@@ -223,7 +236,9 @@
     "threads": [
       {
         "account_id": "a1",
+        "bundle": "receipts",
         "category": "people",
+        "code": "482913",
         "has_attachments": true,
         "id": "t1",
         "labels": [
@@ -233,6 +248,7 @@
         "last_date": 1796000000000,
         "message_count": 3,
         "muted": true,
+        "note": "call back on Monday",
         "participants": [
           {
             "email": "ana@example.com",

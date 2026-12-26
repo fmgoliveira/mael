@@ -56,6 +56,12 @@ pub struct MessageRecord {
     pub subject_norm: String,
     /// The subject carried a reply/forward prefix.
     pub reply_like: bool,
+    /// Known trackers in the body; `None` until the body has been analysed.
+    pub trackers: Option<Vec<mael_proto::TrackerHit>>,
+    /// Phishing hints; `None` until the message has been checked.
+    pub warnings: Option<Vec<mael_proto::MessageWarning>>,
+    /// One-time code found in the message, while it is still fresh.
+    pub code: Option<String>,
 }
 
 impl MessageRecord {
@@ -75,6 +81,9 @@ impl MessageRecord {
             snippet: self.snippet.clone(),
             has_attachments: self.has_attachments,
             size: self.size,
+            trackers: self.trackers.clone(),
+            warnings: self.warnings.clone(),
+            code: self.code.clone(),
         }
     }
 }
@@ -133,6 +142,15 @@ async fn from_row(
         placements,
         subject_norm: r.get("subject_norm"),
         reply_like: r.get("reply_like"),
+        trackers: r
+            .get::<Option<&str>, _>("trackers")
+            .map(from_json)
+            .transpose()?,
+        warnings: r
+            .get::<Option<&str>, _>("warnings")
+            .map(from_json)
+            .transpose()?,
+        code: r.get("code"),
         id,
     })
 }
@@ -897,4 +915,176 @@ pub async fn add_placement(
     .await?;
     touch(conn, "message", "message", user_id, message_id, false).await?;
     Ok(())
+}
+
+/// Stores the trackers found in a message body. Messages in a Sent mailbox and drafts are stored
+/// as "none" whatever was found, so no chip is shown on mail Francisco wrote. Clients are only
+/// told (modseq bump) when a message gains or changes hits.
+pub async fn set_trackers(
+    conn: &mut SqliteConnection,
+    id: &str,
+    hits: &[mael_proto::TrackerHit],
+) -> Result<()> {
+    let own = is_own_message(conn, id).await?;
+    let hits = if own { &[][..] } else { hits };
+    let json = to_json(&hits);
+    let before: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT trackers, user_id FROM message WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before, user_id)) = before else {
+        return Ok(());
+    };
+    if before.as_deref() == Some(json.as_str()) {
+        return Ok(());
+    }
+    sqlx::query("UPDATE message SET trackers = ?1 WHERE id = ?2")
+        .bind(&json)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    if !hits.is_empty() {
+        touch(conn, "message", "message", &user_id, id, false).await?;
+    }
+    Ok(())
+}
+
+/// Messages with a cached HTML body that has not been analysed for trackers yet, as
+/// `(message id, sanitized html blob)`, at most `limit`.
+pub async fn list_unanalysed(
+    conn: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, html_blob FROM message WHERE trackers IS NULL AND html_blob IS NOT NULL AND deleted = 0
+         ORDER BY id LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Stores the phishing hints of a message. Clients are told (modseq bump) when the list changes
+/// to or from non-empty.
+pub async fn set_warnings(
+    conn: &mut SqliteConnection,
+    id: &str,
+    warnings: &[mael_proto::MessageWarning],
+) -> Result<()> {
+    let json = to_json(&warnings);
+    let before: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT warnings, user_id FROM message WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before, user_id)) = before else {
+        return Ok(());
+    };
+    if before.as_deref() == Some(json.as_str()) {
+        return Ok(());
+    }
+    let had = before.as_deref().is_some_and(|b| b != "[]");
+    sqlx::query("UPDATE message SET warnings = ?1 WHERE id = ?2")
+        .bind(&json)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    if had || !warnings.is_empty() {
+        touch(conn, "message", "message", &user_id, id, false).await?;
+    }
+    Ok(())
+}
+
+/// Messages with a cached raw body that have not been checked for phishing hints yet, as
+/// `(message id, raw blob)`, at most `limit`.
+pub async fn list_unwarned(
+    conn: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, raw_blob FROM message WHERE warnings IS NULL AND raw_blob IS NOT NULL AND deleted = 0
+         ORDER BY id LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Whether a message is one the user wrote: a draft or in a Sent mailbox.
+pub async fn is_own_message(conn: &mut SqliteConnection, id: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.draft OR EXISTS (SELECT 1 FROM message_mailbox mm JOIN mailbox b ON b.id = mm.mailbox_id
+                                   WHERE mm.message_id = m.id AND b.role = 'sent')
+         FROM message m WHERE m.id = ?1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(false))
+}
+
+/// Clears the phishing hints of every message from `email` (the sender was trusted).
+pub async fn clear_warnings_from(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<()> {
+    let needle = format!("\"email\":\"{}\"", email.to_ascii_lowercase());
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM message WHERE user_id = ?1 AND deleted = 0 AND warnings IS NOT NULL AND warnings != '[]'
+           AND instr(lower(from_addrs), ?2) > 0",
+    )
+    .bind(user_id)
+    .bind(needle)
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in ids {
+        set_warnings(conn, &id, &[]).await?;
+    }
+    Ok(())
+}
+
+/// Sets or clears the one-time code of a message; clients are told when it changes.
+pub async fn set_code(conn: &mut SqliteConnection, id: &str, code: Option<&str>) -> Result<bool> {
+    let before: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT code, user_id FROM message WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before, user_id)) = before else {
+        return Ok(false);
+    };
+    if before.as_deref() == code {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE message SET code = ?1 WHERE id = ?2")
+        .bind(code)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    touch(conn, "message", "message", &user_id, id, false).await?;
+    // The conversation shows the newest fresh code of its messages.
+    let thread: Option<String> = sqlx::query_scalar("SELECT thread_id FROM message WHERE id = ?1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if let Some(thread) = thread {
+        let newest: Option<String> = sqlx::query_scalar(
+            "SELECT code FROM message WHERE thread_id = ?1 AND deleted = 0 AND code IS NOT NULL
+             ORDER BY date DESC, id LIMIT 1",
+        )
+        .bind(&thread)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let res = sqlx::query("UPDATE thread SET code = ?1 WHERE id = ?2 AND code IS NOT ?1")
+            .bind(&newest)
+            .bind(&thread)
+            .execute(&mut *conn)
+            .await?;
+        if res.rows_affected() > 0 {
+            touch(conn, "thread", "thread", &user_id, &thread, false).await?;
+        }
+    }
+    Ok(true)
 }

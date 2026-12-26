@@ -205,6 +205,8 @@ fun InboxScreen(
                         onSwipe = { action, id -> act(action, listOf(id)) },
                         onToggleGroup = vm::toggleGroup,
                         onDoneAll = vm::doneAll,
+                        onToggleBundle = vm::toggleBundle,
+                        onDoneBundle = { ids -> vm.act(SwipeAction.Done, ids) },
                         onEditDraft = onEditDraft,
                         onDiscardDraft = vm::deleteDraft,
                     )
@@ -294,6 +296,8 @@ internal fun ThreadList(
     onSwipe: (SwipeAction, String) -> Unit,
     onToggleGroup: (Group) -> Unit,
     onDoneAll: (Group) -> Unit,
+    onToggleBundle: (String) -> Unit = {},
+    onDoneBundle: (Collection<String>) -> Unit = {},
     onEditDraft: (String) -> Unit = {},
     onDiscardDraft: (Draft) -> Unit = {},
 ) {
@@ -315,6 +319,15 @@ internal fun ThreadList(
             when (entry) {
                 is Entry.Header -> GroupHeader(entry, onToggleGroup, onDoneAll, Modifier.animateItem())
                 is Entry.Stack -> StackRow(entry, state.prefs.density, onClick = { onToggleGroup(entry.group) }, modifier = Modifier.animateItem())
+                is Entry.BundleRow -> BundleRowView(
+                    entry,
+                    state.prefs.density,
+                    state.prefs.swipe,
+                    enabled = state.selected.isEmpty(),
+                    onToggle = { onToggleBundle(entry.key) },
+                    onDoneAll = { onDoneBundle(entry.ids) },
+                    modifier = Modifier.animateItem(),
+                )
                 is Entry.Section -> SectionRow(entry, Modifier.animateItem())
                 is Entry.Day -> DayRow(entry, Modifier.animateItem())
                 is Entry.Thread -> {

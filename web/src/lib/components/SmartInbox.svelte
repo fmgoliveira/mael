@@ -8,15 +8,19 @@
   import { settings } from '../settings.svelte';
   import { CATEGORIES } from '../store/model';
   import {
+    BUNDLES,
+    BUNDLE_TITLES,
     GROUP_TITLES,
     buildEntries,
     buildGroupedEntries,
+    bundleMembers,
     navigableIds,
     type Entry,
     type Group,
   } from '../store/smart';
   import { mail } from '../sync/mail.svelte';
   import { ui } from '../ui.svelte';
+  import BundleRow from './BundleRow.svelte';
   import CompactList from './CompactList.svelte';
   import ContextMenu, { type MenuItem } from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
@@ -49,11 +53,14 @@
           hidden: settings.value.hiddenGroups,
           tab: ui.inboxTab,
           dates: view === 'all_inboxes' || view === 'inbox',
+          bundlesOff: BUNDLES.filter((b) => !settings.bundleOn(b)),
+          expanded: ui.expandedBundles,
         }),
   );
 
   $effect(() => {
     list.order = navigableIds(entries);
+    list.bundles = bundleMembers(entries);
   });
 
   const unreadByCategory = $derived.by(() => {
@@ -182,6 +189,22 @@
               },
             ]
           : []),
+        ...(t.category === 'notifications' && t.participants[0]?.email
+          ? [
+              { separator: true as const },
+              { heading: 'Bundle' },
+              {
+                label: 'Never bundle this sender',
+                icon: 'x' as const,
+                run: () => void actions.setBundle(t.participants[0]!.email, 'never'),
+              },
+              ...BUNDLES.filter((b) => b !== t.bundle).map((b) => ({
+                label: `Always bundle in ${BUNDLE_TITLES[b]}`,
+                icon: 'layers' as const,
+                run: () => void actions.setBundle(t.participants[0]!.email, b),
+              })),
+            ]
+          : []),
         { separator: true },
         { heading: 'Move to category' },
         ...cats,
@@ -254,6 +277,21 @@
       <span class="more">{e.count}</span>
       <Icon name="chevron-down" size={14} />
     </button>
+  {:else if e.kind === 'bundle'}
+    <BundleRow
+      entry={e}
+      cursor={list.cursorId === e.key}
+      ontoggle={() => {
+        list.clearSelection();
+        list.setCursor(e.key);
+        ui.toggleBundle(e.key);
+      }}
+      ondone={() => void actions.done(e.ids)}
+      onhover={(on) => {
+        if (on) list.setHover(e.key);
+        else if (list.hoverId === e.key) list.setHover(null);
+      }}
+    />
   {:else if e.kind === 'day'}
     <div class="day">{e.title}</div>
   {:else if e.kind === 'section'}
