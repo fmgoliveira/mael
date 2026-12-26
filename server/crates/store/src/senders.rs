@@ -344,6 +344,9 @@ pub struct NewsletterRow {
     pub unsubscribed_at: Option<i64>,
 }
 
+/// `(email, name, received, read, last, first, conversations)` of one aggregate row.
+type AggregateRow = (String, Option<String>, i64, i64, i64, i64, i64);
+
 /// Volume and open counts per sender over conversations Mael filed as newsletters (the
 /// categorizer decides that from `List-Unsubscribe` and `List-Id`). Senders are grouped by
 /// address. Own addresses are left out, and so are people the user has written to unless
@@ -353,7 +356,7 @@ pub async fn newsletter_senders(
     user_id: &str,
     q: &NewsletterQuery,
 ) -> Result<Vec<NewsletterRow>> {
-    let rows: Vec<(String, Option<String>, i64, i64, i64, i64, i64)> = sqlx::query_as(
+    let rows: Vec<AggregateRow> = sqlx::query_as(
         "SELECT lower(json_extract(m.from_addrs, '$[0].email')) AS email,
                 (SELECT json_extract(x.from_addrs, '$[0].name') FROM message x
                   WHERE x.thread_id = m.thread_id AND x.deleted = 0 ORDER BY x.date DESC LIMIT 1),
