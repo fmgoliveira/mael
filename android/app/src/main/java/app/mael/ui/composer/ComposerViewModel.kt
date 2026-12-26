@@ -440,7 +440,9 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         autosave?.cancel()
         autosave = viewModelScope.launch {
             delay(AUTOSAVE_MS)
-            save()
+            // Not save(): that cancels this very job, which then stops at its first suspension and leaves
+            // the header on "Saving…" with nothing stored.
+            persist()
         }
     }
 
@@ -469,6 +471,11 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
     /** Saves the draft now (cancels the pending autosave). */
     private suspend fun save(): Draft? {
         autosave?.cancel()
+        return persist()
+    }
+
+    /** Writes the draft to the op queue (no autosave bookkeeping, so the autosave job can call it). */
+    private suspend fun persist(): Draft? {
         if (!touched || !hasContent() || _state.value.identityId.isEmpty()) return null
         _state.update { it.copy(status = SaveStatus.Saving) }
         val draft = toDraft()
