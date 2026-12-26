@@ -3849,3 +3849,31 @@ async fn cleanup_only_ever_targets_trash_and_rejects_empty_requests() {
     };
     assert!(mael_sync::rules::validate(&r).is_err());
 }
+
+#[tokio::test]
+async fn the_conversation_count_covers_all_the_sender_mail_not_only_the_window() {
+    use mael_proto::NewsletterSort::Volume;
+    let e = env().await;
+    e.server.add_message(
+        "INBOX",
+        &dated_mail("Mixed <mixed@d.example>", "new", RECENT),
+        false,
+    );
+    for i in 1..=2 {
+        e.server.add_message(
+            "INBOX",
+            &dated_mail("Mixed <mixed@d.example>", &format!("old {i}"), OLD),
+            false,
+        );
+    }
+    e.sync().await;
+    let page = e
+        .ops
+        .newsletter_page(USER, &list_req(Some(90), Volume))
+        .await
+        .unwrap();
+    let mixed = &page.senders[0];
+    // One message in the window, but moving the sender to Trash touches all three conversations,
+    // and the confirmation shows that number.
+    assert_eq!((mixed.received, mixed.conversations), (1, 3));
+}
