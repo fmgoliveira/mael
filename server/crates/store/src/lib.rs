@@ -11,6 +11,7 @@ pub mod accounts;
 pub mod attachments;
 pub mod avatars;
 pub mod blobs;
+pub mod calendar;
 pub mod changes;
 mod codec;
 pub mod contacts;

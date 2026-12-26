@@ -96,6 +96,76 @@ impl Default for SyncPolicy {
     }
 }
 
+/// A calendar as the provider lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteCalendar {
+    /// Provider id.
+    pub remote_id: String,
+    /// Display name.
+    pub name: String,
+    /// The account's main calendar.
+    pub is_primary: bool,
+}
+
+/// The time range events are read for, unix ms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalendarWindow {
+    /// Start of the window (inclusive).
+    pub from_ms: i64,
+    /// End of the window (exclusive).
+    pub to_ms: i64,
+}
+
+/// One event occurrence (recurring series are expanded by the provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteEvent {
+    /// Provider id of this occurrence.
+    pub id: String,
+    /// Provider id of the recurring series, if any.
+    pub series_id: Option<String>,
+    /// Provider change tag.
+    pub etag: Option<String>,
+    /// Title (may be empty).
+    pub title: String,
+    /// Start, unix ms.
+    pub start_ms: i64,
+    /// End, unix ms, exclusive.
+    pub end_ms: i64,
+    /// IANA zone, when known.
+    pub tz: Option<String>,
+    /// Date-only event.
+    pub all_day: bool,
+    /// Location.
+    pub location: Option<String>,
+    /// `confirmed`, `tentative` or `cancelled`.
+    pub status: String,
+    /// The person's answer.
+    pub response: mael_proto::EventResponse,
+    /// Blocks time.
+    pub busy: bool,
+    /// Link into the provider's web app.
+    pub web_link: Option<String>,
+    /// People invited.
+    pub attendee_count: u32,
+}
+
+/// Read access to a provider's calendars. There are deliberately no write methods yet; a later
+/// agenda app would add them here.
+#[async_trait]
+pub trait CalendarSource: Send {
+    /// The calendars the account can read.
+    async fn list_calendars(&mut self) -> ProviderResult<Vec<RemoteCalendar>>;
+
+    /// Every event of `calendar` that overlaps `window`, recurring events expanded. Asking for the
+    /// whole window each time keeps the stored copy exact; a provider sync token can replace
+    /// this later.
+    async fn sync_events(
+        &mut self,
+        calendar: &RemoteCalendar,
+        window: CalendarWindow,
+    ) -> ProviderResult<Vec<RemoteEvent>>;
+}
+
 /// Raw bytes of a message as far as the adapter fetched them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RawContent {
@@ -457,6 +527,11 @@ pub trait ProviderAdapter: Send {
     /// Mael used the provider's ids.
     async fn thread_keys(&mut self) -> ProviderResult<Option<Vec<(String, String)>>> {
         Ok(None)
+    }
+
+    /// The calendar of this account, for providers that have one (Gmail, Microsoft 365).
+    fn calendar(&mut self) -> Option<&mut dyn CalendarSource> {
+        None
     }
 
     /// Waits up to `timeout` for the provider to signal changes. Returns true if something may

@@ -8,6 +8,7 @@
 //! See `docs/PLAN.md` §4.2 (data model) and §4.3 (sync protocol).
 
 mod auth;
+mod calendar;
 mod health;
 mod ids;
 mod library;
@@ -18,6 +19,7 @@ mod read;
 mod sync;
 
 pub use auth::*;
+pub use calendar::*;
 pub use health::*;
 pub use ids::*;
 pub use library::*;
