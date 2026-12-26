@@ -5,6 +5,7 @@
   import Accounts from './Accounts.svelte';
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
+  import Cleanup from './Cleanup.svelte';
   import Productivity from './Productivity.svelte';
   import Notifications from './Notifications.svelte';
   import Rules from './Rules.svelte';
@@ -25,6 +26,7 @@
     { id: 'signatures', label: 'Signatures', icon: 'pencil' },
     { id: 'templates', label: 'Templates', icon: 'file' },
     { id: 'rules', label: 'Rules', icon: 'layers' },
+    { id: 'cleanup', label: 'Newsletter cleanup', icon: 'newspaper' },
     { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
     { id: 'shared', label: 'Shared files', icon: 'download' },
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
@@ -80,6 +82,7 @@
           {:else if current === 'signatures'}<Signatures />
           {:else if current === 'templates'}<Templates />
           {:else if current === 'rules'}<Rules />
+          {:else if current === 'cleanup'}<Cleanup />
           {:else if current === 'productivity'}<Productivity />
           {:else if current === 'shared'}<SharedFiles />
           {:else if current === 'notifications'}<Notifications />

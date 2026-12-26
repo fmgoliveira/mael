@@ -15,6 +15,7 @@ mod ops;
 mod productivity;
 mod push;
 mod search;
+mod senders;
 pub mod share_public;
 mod shares;
 pub mod status;
@@ -94,6 +95,7 @@ pub fn router(state: AppState) -> Router {
         .merge(compose::routes())
         .merge(shares::routes())
         .merge(productivity::routes())
+        .merge(senders::routes())
         .merge(search::routes())
         .merge(avatars::routes())
         .merge(push::routes())

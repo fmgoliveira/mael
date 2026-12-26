@@ -1,6 +1,15 @@
 <script lang="ts">
+  import Button from '../../lib/components/Button.svelte';
   import Dropdown from '../../lib/components/Dropdown.svelte';
-  import { settings, BLOCK_ACTION, UNDO_SECONDS, gatekeeperKey } from '../../lib/settings.svelte';
+  import {
+    settings,
+    BLOCK_ACTION,
+    UNDO_SECONDS,
+    bundleSettingKey,
+    gatekeeperKey,
+  } from '../../lib/settings.svelte';
+  import { router } from '../../lib/router.svelte';
+  import { BUNDLES, BUNDLE_TITLES } from '../../lib/store/smart';
   import { mail } from '../../lib/sync/mail.svelte';
 
   const windows = [0, 5, 10, 20, 30].map((s) => ({
@@ -115,5 +124,51 @@
         onchange={(v) => settings.setPref(BLOCK_ACTION, v)}
       />
     </div>
+  </div>
+
+  <h3 class="s-label">Newsletter cleanup</h3>
+  <p class="s-hint">
+    See which mailing lists send you the most and which you never open, then unsubscribe and move
+    their mail to Trash in one go.
+  </p>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Newsletter cleanup</div>
+        <div class="sub">Volume and open rate per sender, bulk unsubscribe and Trash</div>
+      </div>
+      <Button size="sm" onclick={() => router.go({ name: 'settings', section: 'cleanup' })}>
+        Open
+      </Button>
+    </div>
+  </div>
+
+  <h3 class="s-label">Bundles</h3>
+  <p class="s-hint">
+    Two or more automated conversations of the same kind in the Notifications category collapse into
+    one row. Done all clears a bundle in one tap, and Undo brings it back. Nothing changes at your
+    mail provider.
+  </p>
+  <div class="s-card">
+    {#each BUNDLES as b (b)}
+      <div class="s-row">
+        <label class="grow" for="bundle-{b}">
+          <div class="name">{BUNDLE_TITLES[b]}</div>
+          <div class="sub">
+            {b === 'receipts'
+              ? 'Receipts, invoices and payment confirmations'
+              : b === 'deliveries'
+                ? 'Shipping and delivery updates'
+                : 'GitHub, GitLab, CI and package registries'}
+          </div>
+        </label>
+        <input
+          id="bundle-{b}"
+          type="checkbox"
+          checked={settings.bundleOn(b)}
+          onchange={(e) => settings.setPref(bundleSettingKey(b), e.currentTarget.checked)}
+        />
+      </div>
+    {/each}
   </div>
 </section>

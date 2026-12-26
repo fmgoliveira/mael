@@ -38,6 +38,7 @@ fun actionText(a: Action, mailboxes: List<Mailbox>): String {
         Action.MarkRead -> "mark read"
         is Action.Move -> "move to ${box(a.mailboxId)}"
         is Action.SetCategory -> "put in ${CategoryLabels[a.category]}"
+        Action.Trash -> "move to Trash"
         Action.Mute -> "mute"
     }
 }
@@ -105,6 +106,7 @@ val ActionKinds: List<Triple<String, String, Action>> = listOf(
     Triple("move", "Move to…", Action.Move("")),
     Triple("label", "Add label…", Action.Label("")),
     Triple("set_category", "Put in category…", Action.SetCategory(Category.Notifications)),
+    Triple("trash", "Move to Trash", Action.Trash),
     Triple("mute", "Mute", Action.Mute),
 )
 
@@ -123,5 +125,6 @@ fun kindOf(a: Action): String = when (a) {
     Action.MarkRead -> "mark_read"
     is Action.Move -> "move"
     is Action.SetCategory -> "set_category"
+    Action.Trash -> "trash"
     Action.Mute -> "mute"
 }

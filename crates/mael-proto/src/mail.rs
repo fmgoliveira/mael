@@ -218,6 +218,20 @@ pub struct ThreadSummary {
     /// Notifications are muted for this thread (by a rule).
     #[serde(default)]
     pub muted: bool,
+    /// The newest fresh one-time code of the conversation (see [`Message::code`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
+    /// Your private note on the conversation. Local to Mael: never sent to anyone or written to
+    /// the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+    /// The bundle this conversation belongs to (Smart Inbox "Notifications" only). Clients show
+    /// two or more of the same bundle as one row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bundle: Option<Bundle>,
 }
 
 /// Why a thread returned to the top of the inbox.
@@ -257,6 +271,85 @@ pub struct MessageHeaders {
     pub references: Vec<String>,
 }
 
+/// How a tracker was found in a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TrackerKind {
+    /// An image from a known tracking host.
+    Pixel,
+    /// A 1x1 or hidden image from any host.
+    Beacon,
+    /// A link through a known click-tracking redirector.
+    Link,
+}
+
+/// One known tracker found in a message. Only the host is kept, never the URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TrackerHit {
+    /// Host name of the tracker.
+    pub host: String,
+    /// How it was found.
+    pub kind: TrackerKind,
+}
+
+/// A group of repetitive automated mail that the inbox collapses into one row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Bundle {
+    /// Receipts, invoices and payment confirmations.
+    Receipts,
+    /// Shipping and delivery updates.
+    Deliveries,
+    /// Code and developer notifications (GitHub, CI, package registries).
+    Dev,
+}
+
+/// What the user decided about one sender's bundling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BundleChoice {
+    /// Let Mael decide (forget the override).
+    Auto,
+    /// Never bundle this sender.
+    Never,
+    /// Always bundle this sender as receipts.
+    Receipts,
+    /// Always bundle this sender as deliveries.
+    Deliveries,
+    /// Always bundle this sender as code and dev.
+    Dev,
+}
+
+/// Why a message looks suspicious.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WarningKind {
+    /// SPF, DKIM or DMARC failed.
+    AuthFailed,
+    /// Replies go to another domain than the sender's.
+    ReplyToMismatch,
+    /// The sender's domain imitates one the user writes to.
+    LookalikeDomain,
+    /// The display name shows an address or domain that is not the sender's.
+    DisplayNameSpoof,
+}
+
+/// A reason to doubt a message. Advice only: Mael never blocks or moves mail because of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageWarning {
+    /// What looks wrong.
+    pub kind: WarningKind,
+    /// What the client names in its explanation: the failed checks, the other domain, the domain
+    /// imitated or the address claimed in the name.
+    pub detail: Option<String>,
+}
+
 /// Per-message flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -294,6 +387,21 @@ pub struct Message {
     /// Size in bytes.
     #[ts(type = "number")]
     pub size: u64,
+    /// Known trackers found in the body. `None` until the body has been analysed (not cached
+    /// yet); empty when it was analysed and none were found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trackers: Option<Vec<TrackerHit>>,
+    /// Reasons the message looks suspicious. `None` until it has been checked; empty when nothing
+    /// looks wrong, the sender is trusted or the message is yours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub warnings: Option<Vec<MessageWarning>>,
+    /// One-time login or verification code of a notification, for about 30 minutes after the
+    /// message date. Clients copy it from here; it is never sent in push messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub code: Option<String>,
 }
 
 /// A draft being composed. Saved with the `save_draft` op and synced to every device.

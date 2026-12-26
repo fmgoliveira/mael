@@ -90,6 +90,24 @@ data class Mailbox(
     @SerialName("total_count") val totalCount: Int,
 )
 
+/** A bundle of repetitive automated mail the inbox collapses into one row (Notifications only). */
+@Serializable
+enum class Bundle(val title: String, val settingKey: String) {
+    @SerialName("receipts") Receipts("Receipts", "bundles.receipts"),
+    @SerialName("deliveries") Deliveries("Deliveries", "bundles.deliveries"),
+    @SerialName("dev") Dev("Code & dev", "bundles.dev"),
+}
+
+/** What the user decided about one sender's bundling. */
+@Serializable
+enum class BundleChoice {
+    @SerialName("auto") Auto,
+    @SerialName("never") Never,
+    @SerialName("receipts") Receipts,
+    @SerialName("deliveries") Deliveries,
+    @SerialName("dev") Dev,
+}
+
 /** Smart Inbox category. */
 @Serializable
 enum class Category {
@@ -132,6 +150,12 @@ data class ThreadSummary(
     @SerialName("wake_reason") val wakeReason: WakeReason? = null,
     val screened: Boolean = false,
     val muted: Boolean = false,
+    /** The newest fresh one-time code of the conversation. */
+    val code: String? = null,
+    /** Your private note on the conversation (never sent to anyone). */
+    val note: String? = null,
+    /** The bundle this conversation belongs to; two or more of one bundle show as one row. */
+    val bundle: Bundle? = null,
 )
 
 @Serializable
@@ -157,6 +181,29 @@ data class MessageFlags(
 )
 
 @Serializable
+enum class TrackerKind {
+    @SerialName("pixel") Pixel,
+    @SerialName("beacon") Beacon,
+    @SerialName("link") Link,
+}
+
+/** A known tracker found in a message body. Only the host is kept. */
+@Serializable
+data class TrackerHit(val host: String, val kind: TrackerKind)
+
+@Serializable
+enum class WarningKind {
+    @SerialName("auth_failed") AuthFailed,
+    @SerialName("reply_to_mismatch") ReplyToMismatch,
+    @SerialName("lookalike_domain") LookalikeDomain,
+    @SerialName("display_name_spoof") DisplayNameSpoof,
+}
+
+/** Why a message looks suspicious. Advice only. */
+@Serializable
+data class MessageWarning(val kind: WarningKind, val detail: String? = null)
+
+@Serializable
 data class Message(
     val id: MessageId,
     @SerialName("thread_id") val threadId: ThreadId,
@@ -167,6 +214,12 @@ data class Message(
     val snippet: String,
     @SerialName("has_attachments") val hasAttachments: Boolean,
     val size: Long,
+    /** Null until the body has been analysed; empty when no known tracker was found. */
+    val trackers: List<TrackerHit>? = null,
+    /** Null until checked; empty when nothing looks wrong, the sender is trusted or it is yours. */
+    val warnings: List<MessageWarning>? = null,
+    /** One-time login code of a notification, for about 30 minutes after it arrived. */
+    val code: String? = null,
 )
 
 @Serializable

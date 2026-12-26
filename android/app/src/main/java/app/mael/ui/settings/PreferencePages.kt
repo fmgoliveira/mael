@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mael.AppContainer
 import app.mael.push.NotifyAction
+import app.mael.data.proto.Bundle
 import app.mael.data.proto.Device
 import app.mael.data.proto.Platform
 import app.mael.data.proto.PushStatus
@@ -242,6 +243,29 @@ internal fun SendingPage(container: AppContainer, onBack: () -> Unit) {
                 }
             }
         }
+        SectionLabel("Bundles")
+        Text(
+            "Two or more automated conversations of the same kind in the Notifications category collapse into one row. " +
+                "Swipe a bundle to mark all of it done; Undo brings it back. Nothing changes at your mail provider.",
+            style = MaelTheme.type.label,
+            color = MaelTheme.colors.inkMuted,
+            modifier = Modifier.padding(bottom = MaelSpacing.space2),
+        )
+        SettingsCard {
+            Bundle.entries.forEachIndexed { i, b ->
+                SettingsRow(
+                    b.title,
+                    hint = when (b) {
+                        Bundle.Receipts -> "Receipts, invoices and payment confirmations"
+                        Bundle.Deliveries -> "Shipping and delivery updates"
+                        Bundle.Dev -> "GitHub, GitLab, CI and package registries"
+                    },
+                    first = i == 0,
+                ) {
+                    Toggle(b !in synced.bundlesOff, { set(b.settingKey, JsonPrimitive(it)) }, "Bundle ${b.title}")
+                }
+            }
+        }
         SectionLabel("Blocked senders")
         SettingsCard {
             SettingsRow("Blocked senders go to", hint = "Past and future mail from a blocked sender is moved there.", first = true) {
@@ -369,7 +393,7 @@ private fun NotificationButtons(container: AppContainer) {
             val current = chosen.getOrNull(slot)
             val others = chosen.filterIndexed { i, _ -> i != slot }
             val options = listOf<Pair<NotifyAction?, String>>(null to "None") +
-                NotifyAction.entries.filter { it !in others }.map { it to it.label }
+                NotifyAction.choosable.filter { it !in others }.map { it to it.label }
             SettingsRow(
                 "Button ${slot + 1}",
                 first = slot == 0,

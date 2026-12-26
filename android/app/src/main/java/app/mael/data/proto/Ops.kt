@@ -106,6 +106,17 @@ sealed interface Op {
         @SerialName("after_days") val afterDays: Int? = null,
     ) : Op
 
+    /** A private note on a conversation (empty text removes it). Never leaves the server. */
+    @Serializable @SerialName("set_note")
+    data class SetNote(
+        @SerialName("thread_id") val threadId: ThreadId,
+        val text: String,
+    ) : Op
+
+    /** Choose how conversations from a sender are bundled (`Auto` forgets the choice). */
+    @Serializable @SerialName("set_bundle")
+    data class SetBundle(val email: String, val choice: BundleChoice) : Op
+
     @Serializable @SerialName("cancel_send")
     data class CancelSend(@SerialName("draft_id") val draftId: DraftId) : Op
 
@@ -114,6 +125,9 @@ sealed interface Op {
 
     @Serializable @SerialName("allow_sender")
     data class AllowSender(val email: String) : Op
+
+    @Serializable @SerialName("trust_sender")
+    data class TrustSender(val email: String) : Op
 
     @Serializable @SerialName("unsubscribe")
     data class Unsubscribe(
@@ -202,6 +216,7 @@ val Op.threadIds: List<ThreadId>
         is Op.Unsnooze -> threadIds
         is Op.Remind -> threadIds
         is Op.Unsubscribe -> listOf(threadId)
+        is Op.SetNote -> listOf(threadId)
         is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.DiscardDraftMessage, is Op.Send, is Op.CancelSend,
-        is Op.BlockSender, is Op.AllowSender, is Op.SetSetting -> emptyList()
+        is Op.BlockSender, is Op.AllowSender, is Op.TrustSender, is Op.SetBundle, is Op.SetSetting -> emptyList()
     }

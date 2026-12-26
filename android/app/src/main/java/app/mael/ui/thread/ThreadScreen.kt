@@ -6,6 +6,9 @@ import app.mael.ui.components.ToastHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
+import app.mael.data.proto.Bundle
+import app.mael.data.proto.BundleChoice
+import app.mael.data.proto.Category
 import app.mael.data.proto.Op
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -75,6 +78,7 @@ import app.mael.data.reader.darkLook
 import app.mael.ui.components.Avatar
 import app.mael.ui.components.Banner
 import app.mael.ui.components.Button
+import app.mael.ui.components.CodeChip
 import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.ButtonVariant
 import app.mael.ui.components.EmptyState
@@ -173,14 +177,17 @@ fun ThreadScreen(
                         }
                     },
                     head = {
-                        Head(
-                            subject = thread.subject,
-                            account = accounts.firstOrNull { it.id == thread.accountId }?.takeIf { accounts.size > 1 },
-                            pinned = thread.pinned,
-                            snoozedUntil = thread.snoozedUntil,
-                            count = thread.messageCount,
-                            modifier = Modifier.sharedThread(thread.id, always = true),
-                        )
+                        Column {
+                            Head(
+                                subject = thread.subject,
+                                account = accounts.firstOrNull { it.id == thread.accountId }?.takeIf { accounts.size > 1 },
+                                pinned = thread.pinned,
+                                snoozedUntil = thread.snoozedUntil,
+                                count = thread.messageCount,
+                                modifier = Modifier.sharedThread(thread.id, always = true),
+                            )
+                            NoteCard(threadId = thread.id, note = thread.note, onSave = vm::setNote)
+                        }
                     },
                 ) { i, m ->
                     val open = state.isOpen(m, i)
@@ -200,6 +207,7 @@ fun ThreadScreen(
                         onRetry = { vm.loadBody(m.id) },
                         onShowImages = { vm.showImages(m.id) },
                         onTrustSender = { m.headers.from.firstOrNull()?.let { vm.trustSender(it.email) } },
+                        onTrustWarnings = { m.headers.from.firstOrNull()?.let { vm.trustSenderWarnings(it.email) } },
                         onToggleDark = { vm.toggleDark(m) },
                         onReply = { mode -> reply(mode, m) },
                         onEditDraft = { onCompose(Routes.Composer("draft_message", threadId = m.threadId, messageId = m.id)) },
@@ -230,6 +238,14 @@ fun ThreadScreen(
         MenuItem("Move to…", onClick = { more = false; picking = PickerKind.Move }, icon = MaelIcons.Folder)
         MenuItem("Labels…", onClick = { more = false; picking = PickerKind.Label }, icon = MaelIcons.Tag)
         MenuItem("Mark as unread", onClick = { more = false; vm.markUnread(onBack) }, icon = MaelIcons.Mail)
+        val sender = thread?.participants?.firstOrNull()?.email
+        if (thread?.category == Category.Notifications && sender != null) {
+            MenuItem("Never bundle this sender", onClick = { more = false; vm.setBundle(sender, BundleChoice.Never) }, icon = MaelIcons.X)
+            Bundle.entries.filter { it != thread?.bundle }.forEach { b ->
+                val choice = BundleChoice.entries.first { it.name == b.name }
+                MenuItem("Always bundle in ${b.title}", onClick = { more = false; vm.setBundle(sender, choice) }, icon = MaelIcons.Layers)
+            }
+        }
         MenuItem("Delete", onClick = { more = false; vm.trash(onBack) }, icon = MaelIcons.Trash, danger = true)
     }
     val kind = picking
@@ -334,6 +350,7 @@ internal fun MessageCard(
     onTrustSender: () -> Unit,
     onToggleDark: () -> Unit,
     onReply: (String) -> Unit,
+    onTrustWarnings: () -> Unit = {},
     onEditDraft: () -> Unit = {},
     onDiscardDraft: () -> Unit = {},
     onRsvp: suspend (RsvpResponse) -> Unit = {},
@@ -384,6 +401,7 @@ internal fun MessageCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (open) Text(fullTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)
+                if (message.code != null && !draft) CodeChip(message.code)
             }
             if (message.hasAttachments && !open) Icon(MaelIcons.Paperclip, size = 14.dp, tint = colors.inkSubtle, label = "Has attachments")
             if (!open) Text(listTime(message.headers.date), style = MaelTheme.type.caption, color = colors.inkSubtle)
@@ -397,7 +415,7 @@ internal fun MessageCard(
             }
         }
         if (open) {
-            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onToggleDark, onRsvp, onToast)
+            OpenContent(message, body, allowImages, dark, original, server, baseHttp, apiHttp, onRetry, onShowImages, onTrustSender, onTrustWarnings, onToggleDark, onRsvp, onToast)
         }
     }
 }
@@ -445,6 +463,7 @@ private fun OpenContent(
     onRetry: () -> Unit,
     onShowImages: () -> Unit,
     onTrustSender: () -> Unit,
+    onTrustWarnings: () -> Unit,
     onToggleDark: () -> Unit,
     onRsvp: suspend (RsvpResponse) -> Unit,
     onToast: (String) -> Unit,
@@ -468,6 +487,7 @@ private fun OpenContent(
             ) {
                 Text(if (details) "Hide details" else "Details", style = MaelTheme.type.caption, color = colors.inkSubtle)
             }
+            if (!message.flags.draft) TrackerChip(message.trackers, message.id)
             val look = (body as? BodyState.Ready)?.body?.let(::darkLook)
             if (colors.isDark && look != null && look != DarkLook.Plain) {
                 val isDark = if (look == DarkLook.OwnDark) !original else dark
@@ -482,6 +502,7 @@ private fun OpenContent(
             }
         }
         if (details) Details(message)
+        if (!message.flags.draft) PhishingBanner(message.id, message.warnings, message.headers.from.isNotEmpty(), onTrustWarnings)
         when (body) {
             null, BodyState.Loading -> Skeleton(lines = 3, height = 14)
             is BodyState.Failed -> Banner(body.message, tone = app.mael.ui.components.BannerTone.Danger) {

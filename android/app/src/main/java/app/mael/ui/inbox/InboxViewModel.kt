@@ -121,19 +121,27 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** Bundle rows opened in the list; kept while the screen lives, so new mail does not close one. */
+    private val expandedBundles = MutableStateFlow<Set<String>>(emptySet())
+
+    fun toggleBundle(key: String) = expandedBundles.update { if (key in it) it - key else it + key }
+
     private val folders = combine(c.mail.mailboxes, counts, c.mail.drafts) { mailboxes, counts, drafts -> Triple(mailboxes, counts, drafts) }
 
     val state: StateFlow<InboxState> = combine(
         combine(view, threads, tab, selected, ::Quad),
-        combine(c.mail.accounts, c.mail.ownAddresses, ::Pair),
+        combine(c.mail.accounts, c.mail.ownAddresses, expandedBundles, ::Triple),
         c.prefs.prefs,
         c.mail.settings,
         folders,
-    ) { q, (accounts, own), prefs, settings, (mailboxes, counts, drafts) ->
+    ) { q, (accounts, own, expanded), prefs, settings, (mailboxes, counts, drafts) ->
         val (v, list, t, sel) = q
         // Grouping only makes sense for the unified inbox; every other view is chronological (as on the web).
         val mode = if (v == ALL_INBOXES) settings.smartInbox else SmartInboxMode.Off
-        val options = SmartOptions(mode, settings.collapsedGroups, settings.hiddenGroups, t, dates = v == ALL_INBOXES)
+        val options = SmartOptions(
+            mode, settings.collapsedGroups, settings.hiddenGroups, t,
+            dates = v == ALL_INBOXES, bundlesOff = settings.bundlesOff, expandedBundles = expanded,
+        )
         InboxState(
             loaded = true,
             view = v,

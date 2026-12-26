@@ -79,7 +79,7 @@ pub fn validate(rule: &Rule) -> Result<(), String> {
     }
     let mut moves = 0;
     for a in &rule.actions {
-        if matches!(a, Action::Move { .. } | Action::Done) {
+        if matches!(a, Action::Move { .. } | Action::Done | Action::Trash) {
             moves += 1;
         }
     }
@@ -233,6 +233,7 @@ impl OpsEngine {
         let ids = [ThreadId::new(&thread.id)];
         match action {
             Action::Done => self.move_threads(s, user_id, &ids, Kind::Done).await,
+            Action::Trash => self.move_threads(s, user_id, &ids, Kind::Trash).await,
             Action::MarkRead => self.set_flags(s, user_id, &ids, |f| f.seen = true).await,
             Action::Move { mailbox_id } => {
                 self.move_threads(s, user_id, &ids, Kind::To(mailbox_id.as_str().to_owned()))

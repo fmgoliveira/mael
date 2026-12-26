@@ -6,6 +6,7 @@
   import { mail } from '../sync/mail.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
+  import CodeChip from './CodeChip.svelte';
   import LabelChip from './LabelChip.svelte';
 
   let {
@@ -91,6 +92,9 @@
     </span>
     <span class="content">
       {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
+      {#if thread.note}<span class="pin" title="Private note" aria-label="Has a private note">
+          <Icon name="note" size={12} />
+        </span>{/if}
       {#if status}<LabelChip text={status.text} tone={status.tone} />{/if}
       {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
       {#if chips.length > 2}<LabelChip text="+{chips.length - 2}" />{/if}
@@ -115,6 +119,9 @@
           {sender}{#if thread.message_count > 1}<em>{thread.message_count}</em>{/if}
         </span>
         {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
+        {#if thread.note}<span class="pin" title="Private note">
+            <Icon name="note" size={12} />
+          </span>{/if}
         {#if thread.has_attachments}<span class="clip">
             <Icon name="paperclip" size={13} />
           </span>{/if}
@@ -132,6 +139,7 @@
   {/if}
 
   <span class="end">
+    {#if thread.code}<CodeChip code={thread.code} />{/if}
     <time
       class="time"
       title={fullTime(thread.last_date)}

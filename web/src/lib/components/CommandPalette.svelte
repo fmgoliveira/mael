@@ -34,6 +34,7 @@
   const sections = [
     ['accounts', 'Accounts'],
     ['appearance', 'Appearance'],
+    ['cleanup', 'Newsletter cleanup'],
     ['devices', 'Devices'],
   ] as const;
 

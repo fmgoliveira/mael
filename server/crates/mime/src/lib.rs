@@ -7,14 +7,18 @@
 
 mod build;
 pub mod ical;
+mod otp;
 mod parse;
+pub mod phishing;
 mod sanitize;
 mod snippet;
+pub mod trackers;
 
 pub use build::{
     build, build_draft, extract_data_images, html_to_plain, prepare_submission, BuildError,
     OutAttachment, OutgoingMessage, Submission,
 };
+pub use otp::extract_code;
 pub use parse::{parse, ParsedAttachment, ParsedMessage};
 pub use sanitize::{sanitize_html, SanitizeOptions};
 pub use snippet::{html_to_text, make_snippet, strip_quoted_text, SNIPPET_LEN};

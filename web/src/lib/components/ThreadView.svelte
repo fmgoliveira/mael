@@ -19,6 +19,7 @@
   import Icon from './Icon.svelte';
   import LabelChip from './LabelChip.svelte';
   import MessageCard from './MessageCard.svelte';
+  import NoteCard from './NoteCard.svelte';
 
   let { threadId, view, narrow }: { threadId: string; view: string; narrow: boolean } = $props();
 
@@ -221,6 +222,8 @@
             {thread.message_count === 1 ? 'message' : 'messages'}
           </span>
         </div>
+
+        <NoteCard {threadId} note={thread.note} />
 
         {#if thread.screened}
           <div class="banner m-banner" role="status">

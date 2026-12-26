@@ -3,7 +3,9 @@
   "threads": [
     {
       "account_id": "a1",
+      "bundle": "receipts",
       "category": "people",
+      "code": "482913",
       "has_attachments": true,
       "id": "t1",
       "labels": [
@@ -13,6 +15,7 @@
       "last_date": 1796000000000,
       "message_count": 3,
       "muted": true,
+      "note": "call back on Monday",
       "participants": [
         {
           "email": "ana@example.com",

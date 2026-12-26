@@ -46,6 +46,7 @@ class Notifier(private val context: Context) {
         replyable: Boolean,
         buttons: List<NotifyAction> = NotifyAction.DEFAULT,
         quiet: Boolean = false,
+        hasCode: Boolean = false,
     ) {
         if (!allowed()) return
         ensureChannel()
@@ -63,7 +64,7 @@ class Notifier(private val context: Context) {
             .setAutoCancel(true)
             .setSilent(quiet)
             .setContentIntent(openThread(n.threadId))
-        for (b in notificationButtons(buttons, replyable)) {
+        for (b in notificationButtons(buttons, replyable, hasCode)) {
             if (b == NotifyAction.Reply) {
                 val input = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
                 builder.addAction(
