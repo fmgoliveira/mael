@@ -8,6 +8,7 @@ pub mod config;
 pub mod providers;
 pub mod proxy;
 pub mod push;
+pub mod shares;
 pub mod state;
 pub mod static_files;
 pub mod unsub;
@@ -161,6 +162,7 @@ pub async fn build_state(config: &Config) -> anyhow::Result<AppState> {
         trust_proxy: config.trust_proxy,
         cors_origins: config.cors_origins.clone(),
         public_url: config.public_url.clone(),
+        shares: shares::ShareConfig::new(config.share_max_file, config.share_max_total),
     })
 }
 
@@ -174,6 +176,16 @@ pub async fn serve(
     let state = build_state(config).await?;
     state.supervisor.start_all().await?;
     state.indexer.clone().spawn();
+    if let Err(e) = (shares::Janitor {
+        store: state.store.clone(),
+        blobs: state.blobs.clone(),
+        scheduler: state.ops.scheduler().clone(),
+    })
+    .start()
+    .await
+    {
+        tracing::warn!(error = %e, "could not schedule the sweep of expired download links");
+    }
     if let Err(e) = state.ops.backfill_category_rules().await {
         tracing::warn!(error = %e, "could not create rules for remembered categories");
     }

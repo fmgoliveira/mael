@@ -11,7 +11,15 @@ import androidx.lifecycle.viewModelScope
 import app.mael.AppContainer
 import app.mael.data.mail.Toast
 import app.mael.data.mail.Undoable
+import app.mael.data.net.ApiException
 import app.mael.data.proto.Address
+import app.mael.data.proto.ComposeCheckRequest
+import app.mael.data.proto.ComposeCheckResponse
+import app.mael.data.proto.ComposeKind
+import app.mael.data.proto.ShareCreate
+import app.mael.data.proto.ShareCreated
+import app.mael.data.proto.TrustRecipient
+import kotlinx.coroutines.withTimeoutOrNull
 import app.mael.data.proto.Draft
 import app.mael.data.proto.DraftAttachment
 import app.mael.data.proto.DraftList
@@ -23,6 +31,7 @@ import app.mael.data.proto.Signature
 import app.mael.data.proto.Template
 import app.mael.data.reader.escapeHtml
 import app.mael.data.settings.SyncedSettings
+import app.mael.ui.settings.say
 import app.mael.ui.format.whenText
 import app.mael.ui.nav.Routes
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +61,12 @@ private const val AUTOSAVE_MS = 2_000L
 
 enum class SaveStatus { Idle, Saving, Saved }
 
+/** What the pre-send checks found for a message that has not been queued yet. */
+data class PendingSend(val findings: List<Finding>, val at: Long?)
+
+/** A template and the blanks the person has to answer before it is inserted. */
+data class TemplateFill(val template: Template, val blanks: List<Blank>)
+
 data class ComposerState(
     val loading: Boolean = true,
     val title: String = "New message",
@@ -71,6 +86,17 @@ data class ComposerState(
     val templates: List<Template> = emptyList(),
     /** Remind me if nobody answers within this many days (null: no reminder). */
     val remindDays: Int? = null,
+    /** A template waiting for its blanks to be filled in. */
+    val templateFill: TemplateFill? = null,
+    /** Findings of the pre-send checks, waiting for "Go back" or "Send anyway". */
+    val preSend: PendingSend? = null,
+    /** Files that went out as download links from this message (their block is in the body). */
+    val links: List<LinkedFile> = emptyList(),
+    /** Expiry chosen for the next link, in days, and the size above which a link is offered. */
+    val linkDays: Int = 14,
+    val shareThresholdMb: Int = 20,
+    /** The person said no to the "send as link" suggestion. */
+    val linkDeclined: Boolean = false,
 ) {
     val identity: Identity? get() = identities.firstOrNull { it.id == identityId }
 }
@@ -119,6 +145,9 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
 
     private val draftId = route.draftId ?: UUID.randomUUID().toString()
     private var inReplyTo: String? = null
+
+    /** The message being forwarded (not saved in the draft: only the pre-send check needs it). */
+    private var forwardOf: String? = null
     private var quote: String? = null
     private var signatureId: String? = null
     private var signatureHtml = ""
@@ -137,6 +166,7 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
     init {
         viewModelScope.launch {
             settings = c.mail.settings.first()
+            _state.update { it.copy(linkDays = settings.shareExpiryDays, shareThresholdMb = settings.shareThresholdMb) }
             build()
             built = true
             seed()
@@ -303,6 +333,8 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
             fill(cc, cc2)
             _state.update { it.copy(showCc = cc2.isNotEmpty()) }
             inReplyTo = m.id
+        } else {
+            forwardOf = m.id
         }
         quote = try {
             val body = c.mail.body(m.id)
@@ -353,16 +385,38 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         }
     }
 
-    /** Adds a template's text after what is written, filled for the first recipient; its subject when there is none. */
+    private fun templateContext(): VarContext {
+        val me = _state.value.identity
+        return VarContext(
+            to = recipients(to).first.firstOrNull(),
+            me = me?.let { Address(it.name, it.email) },
+            subject = subject.text.toString(),
+        )
+    }
+
+    /**
+     * Adds a template's text after what is written; its subject when there is none. Blanks the variables
+     * cannot answer (`{{?label}}`, an unknown recipient) open the fill dialog first.
+     */
     fun applyTemplate(id: String) {
         val t = _state.value.templates.firstOrNull { it.id == id } ?: return
+        val texts = listOfNotNull(t.subject.takeIf { subject.text.isBlank() }, t.html)
+        val blanks = blanksFor(texts, templateContext())
+        if (blanks.isEmpty()) insertTemplate(t, emptyMap()) else _state.update { it.copy(templateFill = TemplateFill(t, blanks)) }
+    }
+
+    fun cancelTemplateFill() = _state.update { it.copy(templateFill = null) }
+
+    /** Inserts the template with the answers to its blanks. */
+    fun insertTemplate(t: Template, values: Map<String, String>) {
+        _state.update { it.copy(templateFill = null) }
         viewModelScope.launch {
-            val person = recipients(to).first.firstOrNull()
-            editorHtml = bridge.getHtml() + fillTemplate(t.html, person, html = true)
+            val ctx = templateContext()
+            editorHtml = bridge.getHtml() + resolveTemplate(t.html, ctx, values, html = true)
             editorEmpty = editorHtml.isBlank()
             bridge.setHtml(editorHtml)
             val s = t.subject
-            if (!s.isNullOrBlank() && subject.text.isBlank()) subject.setTextAndPlaceCursorAtEnd(fillTemplate(s, person, html = false))
+            if (!s.isNullOrBlank() && subject.text.isBlank()) subject.setTextAndPlaceCursorAtEnd(resolveTemplate(s, ctx, values, html = false))
             changed()
         }
     }
@@ -456,13 +510,21 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
      * Queues the message. Without [at] it goes out after the undo window; with [at] (epoch ms) it waits for
      * that time. Undo takes it back into a draft either way.
      */
-    fun send(at: Long? = null, then: () -> Unit) {
+    fun send(at: Long? = null, then: () -> Unit, confirmed: Boolean = false) {
         val s = _state.value
         if (s.sending) return
         problem()?.let { p -> _state.update { it.copy(problem = p) }; return }
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             try {
+                if (!confirmed) {
+                    // Advice before the undo window starts; "Send anyway" comes back with `confirmed`.
+                    val findings = preSendFindings(at)
+                    if (findings.isNotEmpty()) {
+                        _state.update { it.copy(sending = false, preSend = PendingSend(findings, at)) }
+                        return@launch
+                    }
+                }
                 touched = true
                 autosave?.cancel()
                 val draft = toDraft()
@@ -484,24 +546,121 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
         }
     }
 
-    /** Uploads picked or shared files and attaches them. Failures are reported per file. */
+    /** All findings for the message about to go out; a slow or unreachable server only means fewer checks. */
+    private suspend fun preSendFindings(at: Long?): List<Finding> {
+        val out = mutableListOf<Finding>()
+        val s = _state.value
+        if (settings.presendAttachment && s.links.isEmpty() && forgottenAttachment(bridge.getHtml(), s.attachments)) out += AttachmentFinding
+        // A scheduled message that outlives a link would send the reader to a dead address.
+        if (at != null) out += s.links.filter { it.expiresAt <= at }.map(::expiringFinding)
+        if (settings.presendAccount || settings.presendRecipient) {
+            val request = ComposeCheckRequest(
+                identityId = s.identityId,
+                kind = when {
+                    inReplyTo != null -> ComposeKind.Reply
+                    forwardOf != null -> ComposeKind.Forward
+                    else -> ComposeKind.New
+                },
+                source = inReplyTo ?: forwardOf,
+                to = recipients(to).first.map { it.email },
+                cc = recipients(cc).first.map { it.email },
+                bcc = recipients(bcc).first.map { it.email },
+                checkAccount = settings.presendAccount,
+                checkRecipients = settings.presendRecipient,
+            )
+            val answer = withTimeoutOrNull(CHECK_TIMEOUT_MS) {
+                runCatching { c.api.post("compose/check", request, ComposeCheckRequest.serializer(), ComposeCheckResponse.serializer()) }.getOrNull()
+            }
+            if (answer != null) out += answer.warnings.map(::describe)
+        }
+        return out
+    }
+
+    fun dismissPreSend() = _state.update { it.copy(preSend = null) }
+
+    /** "Don't warn about this recipient again": remembered on the server, and the finding goes away. */
+    fun trustRecipient(email: String, then: (PendingSend) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching { c.api.postIgnoring("compose/trust", TrustRecipient(email), TrustRecipient.serializer()) }.isSuccess
+            if (!ok) {
+                notices.tryEmit("Couldn't save that. Try again.")
+                return@launch
+            }
+            val p = _state.value.preSend ?: return@launch
+            val left = p.copy(findings = p.findings.filter { it.trust != email })
+            if (left.findings.isEmpty()) then(left) else _state.update { it.copy(preSend = left) }
+        }
+    }
+
+    /**
+     * Uploads picked or shared files and attaches them. Failures are reported per file. A file over the
+     * size of a mail attachment is streamed to the server and goes out as a download link straight away.
+     */
     fun attach(resolver: ContentResolver, uris: List<Uri>) {
         for (uri in uris) {
             _state.update { it.copy(uploading = it.uploading + 1) }
             viewModelScope.launch {
                 try {
-                    val (name, mime, bytes) = withContext(Dispatchers.IO) { read(resolver, uri) }
-                        ?: run { notices.tryEmit("That file is over 30 MB."); return@launch }
-                    val a = c.api.upload("uploads?filename=${Uri.encode(name)}", bytes, mime, DraftAttachment.serializer())
-                    _state.update { it.copy(attachments = it.attachments + a) }
-                    changed()
-                } catch (_: Exception) {
-                    notices.tryEmit("Couldn't upload that file.")
+                    val (name, size, mime) = withContext(Dispatchers.IO) { meta(resolver, uri) }
+                    if (size > MAX_UPLOAD) {
+                        val a = c.api.uploadStream(
+                            "uploads/large?filename=${Uri.encode(name)}",
+                            size,
+                            mime,
+                            { resolver.openInputStream(uri) ?: throw java.io.IOException("unreadable") },
+                            DraftAttachment.serializer(),
+                        )
+                        makeLinks(listOf(a), _state.value.linkDays)
+                    } else {
+                        val (_, _, bytes) = withContext(Dispatchers.IO) { read(resolver, uri) }
+                            ?: run { notices.tryEmit("That file is over 30 MB."); return@launch }
+                        val a = c.api.upload("uploads?filename=${Uri.encode(name)}", bytes, mime, DraftAttachment.serializer())
+                        _state.update { it.copy(attachments = it.attachments + a) }
+                        changed()
+                    }
+                } catch (e: Exception) {
+                    notices.tryEmit(if (e is ApiException && e.status == 413) e.say("That file is too large.") else "Couldn't upload that file.")
                 } finally {
                     _state.update { it.copy(uploading = it.uploading - 1) }
                 }
             }
         }
+    }
+
+    fun setLinkDays(days: Int) = _state.update { it.copy(linkDays = days) }
+
+    fun declineLink() = _state.update { it.copy(linkDeclined = true) }
+
+    /** "Send as link" for these attachments (all of them when [ids] is empty). */
+    fun linkAttachments(ids: List<String> = emptyList()) {
+        val files = _state.value.attachments.filter { it.contentId == null && (ids.isEmpty() || it.id in ids) }
+        viewModelScope.launch { makeLinks(files, _state.value.linkDays) }
+    }
+
+    /** Turns uploaded files into download links and puts their block in the message. */
+    private suspend fun makeLinks(files: List<DraftAttachment>, days: Int) {
+        if (files.isEmpty()) return
+        _state.update { it.copy(uploading = it.uploading + 1) }
+        val made = mutableListOf<LinkedFile>()
+        try {
+            for (a in files) {
+                try {
+                    val s = c.api.post("shares", ShareCreate(a.id, days, draftId), ShareCreate.serializer(), ShareCreated.serializer())
+                    made += LinkedFile(s.id, s.filename, s.size, s.url, s.expiresAt)
+                    _state.update { st -> st.copy(attachments = st.attachments.filter { it.id != a.id }) }
+                } catch (e: Exception) {
+                    notices.tryEmit(e.say("Couldn't make a link for ${a.filename}."))
+                }
+            }
+        } finally {
+            _state.update { it.copy(uploading = it.uploading - 1) }
+        }
+        if (made.isEmpty()) return
+        _state.update { it.copy(links = it.links + made) }
+        editorHtml = bridge.getHtml() + linksBlock(made)
+        editorEmpty = editorHtml.isBlank()
+        bridge.setHtml(editorHtml)
+        changed()
     }
 
     private var sharedAttached = false
@@ -532,6 +691,19 @@ class ComposerViewModel(private val c: AppContainer, private val route: Routes.C
 }
 
 /** Name, media type and bytes of a picked file, or null when it is over the upload limit. */
+/** Name, size (-1 when unknown) and media type of a picked file, without reading it. */
+private fun meta(resolver: ContentResolver, uri: Uri): Triple<String, Long, String> {
+    var name = "file"
+    var size = -1L
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cur ->
+        if (cur.moveToFirst()) {
+            cur.getString(0)?.let { name = it }
+            if (!cur.isNull(1)) size = cur.getLong(1)
+        }
+    }
+    return Triple(name, size, resolver.getType(uri) ?: "application/octet-stream")
+}
+
 private fun read(resolver: ContentResolver, uri: Uri): Triple<String, String, ByteArray>? {
     var name = "file"
     var size = -1L

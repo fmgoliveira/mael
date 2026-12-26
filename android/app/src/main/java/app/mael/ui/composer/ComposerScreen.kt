@@ -31,6 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -127,9 +130,11 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                 Fields(state, vm)
                 Column(Modifier.weight(1f).fillMaxWidth().panel(colors)) {
                     if (state.attachments.isNotEmpty() || state.uploading > 0) {
-                        Attachments(state, onRemove = vm::removeAttachment)
+                        Attachments(state, onRemove = vm::removeAttachment, onLink = { vm.linkAttachments(listOf(it)) })
                         Hairline(Modifier.fillMaxWidth().height(1.dp))
                     }
+                    LinkOffer(state, vm)
+                    if (state.links.isNotEmpty()) LinksList(state.links)
                     AndroidView(
                         factory = { ctx -> editorWebView(ctx, vm.bridge, vm.pictures) },
                         onRelease = { view ->
@@ -204,6 +209,17 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
                 Dropdown(state.remindDays, REMINDERS, "Remind me if nobody answers", vm::setRemind, up = true)
             }
         }
+    }
+    state.preSend?.let { p ->
+        PreSendDialog(
+            p,
+            onBack = vm::dismissPreSend,
+            onSend = { vm.send(p.at, onClose, confirmed = true) },
+            onTrust = { email -> vm.trustRecipient(email) { left -> vm.send(left.at, onClose, confirmed = true) } },
+        )
+    }
+    state.templateFill?.let { f ->
+        TemplateFillDialog(f, onInsert = { vm.insertTemplate(f.template, it) }, onDismiss = vm::cancelTemplateFill)
     }
     LinkDialog(
         visible = linking,
@@ -362,7 +378,7 @@ private fun Suggestions(field: TextFieldState, contacts: List<Contact>, shown: B
 }
 
 @Composable
-private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
+private fun Attachments(state: ComposerState, onRemove: (String) -> Unit, onLink: (String) -> Unit) {
     val colors = MaelTheme.colors
     Row(
         Modifier
@@ -388,6 +404,7 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = MaelSpacing.space1),
                 )
+                if (a.contentId == null) IconButton(MaelIcons.Link, "Send ${a.filename} as a link", onClick = { onLink(a.id) }, iconSize = 14.dp)
                 IconButton(MaelIcons.X, "Remove ${a.filename}", onClick = { onRemove(a.id) }, iconSize = 14.dp)
             }
         }
@@ -395,6 +412,63 @@ private fun Attachments(state: ComposerState, onRemove: (String) -> Unit) {
             Text("Uploading ${state.uploading}…", style = MaelTheme.type.caption, color = colors.inkSubtle)
         }
     }
+}
+
+/** Suggests a download link when the attachments add up to more than the person's threshold (#120). */
+@Composable
+private fun LinkOffer(state: ComposerState, vm: ComposerViewModel) {
+    val total = attachedBytes(state.attachments)
+    if (state.linkDeclined || state.attachments.isEmpty() || total <= state.shareThresholdMb * 1024L * 1024) return
+    val colors = MaelTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2), verticalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+        Text(
+            "Send these files (${bytesText(total)}) as a link? Big attachments often bounce.",
+            style = MaelTheme.type.label,
+            color = colors.ink,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2), verticalAlignment = Alignment.CenterVertically) {
+            Text("It expires in", style = MaelTheme.type.caption, color = colors.inkMuted)
+            Dropdown(
+                value = state.linkDays,
+                options = EXPIRY_DAYS.map { it to expiryLabel(it) },
+                label = "Link expiry",
+                onChange = vm::setLinkDays,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2)) {
+            Button("Send as link", onClick = { vm.linkAttachments() }, variant = ButtonVariant.Primary, size = ButtonSize.Sm)
+            Button("Keep as attachments", onClick = vm::declineLink, size = ButtonSize.Sm)
+        }
+        Text(
+            "Anyone with the link can download it. It only works while your Mael server is running.",
+            style = MaelTheme.type.caption,
+            color = colors.inkSubtle,
+        )
+    }
+    Hairline(Modifier.fillMaxWidth().height(1.dp))
+}
+
+/** Files already turned into links, with when each stops working. */
+@Composable
+private fun LinksList(links: List<LinkedFile>) {
+    val colors = MaelTheme.colors
+    val fmt = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space2)) {
+        Text("Download links", style = MaelTheme.type.caption, color = colors.inkSubtle)
+        links.forEach { f ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2), verticalAlignment = Alignment.CenterVertically) {
+                Icon(MaelIcons.Link, size = 14.dp, tint = colors.inkMuted)
+                Text(
+                    "${f.filename} · ${bytesText(f.size)} · until ${fmt.format(java.util.Date(f.expiresAt))}",
+                    style = MaelTheme.type.caption,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    Hairline(Modifier.fillMaxWidth().height(1.dp))
 }
 
 private data class Tool(val icon: ImageVector, val label: String, val command: EditorCommand, val activeKey: String?)
@@ -600,5 +674,62 @@ private fun LinkDialog(visible: Boolean, onApply: (String) -> Unit, onDismiss: (
     ) {
         TextField(field, "Address", modifier = Modifier.widthIn(min = 240.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
         Text("Leave it empty to remove the link.", style = MaelTheme.type.label, color = MaelTheme.colors.inkSubtle)
+    }
+}
+
+/** Asks for the blanks of a template before it is inserted: one field each, in order of appearance. */
+@Composable
+private fun TemplateFillDialog(fill: TemplateFill, onInsert: (Map<String, String>) -> Unit, onDismiss: () -> Unit) {
+    val fields = remember(fill) { fill.blanks.map { TextFieldState(it.default) } }
+    val first = remember { FocusRequester() }
+    fun submit() = onInsert(fill.blanks.indices.associate { fill.blanks[it].key to fields[it].text.toString() })
+    Dialog(
+        visible = true,
+        onDismiss = onDismiss,
+        title = "Fill in \u201c${fill.template.name}\u201d",
+        actions = {
+            Button("Cancel", onClick = onDismiss, variant = ButtonVariant.Ghost)
+            Button("Insert", onClick = ::submit, variant = ButtonVariant.Primary)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3)) {
+            fill.blanks.forEachIndexed { i, b ->
+                TextField(
+                    fields[i],
+                    b.label,
+                    modifier = Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onKeyboardAction = { submit() },
+                )
+            }
+        }
+    }
+    LaunchedEffect(fill) { runCatching { first.requestFocus() } }
+}
+
+/** Lists what the pre-send checks found; nothing here blocks, "Send anyway" always goes. */
+@Composable
+private fun PreSendDialog(pending: PendingSend, onBack: () -> Unit, onSend: () -> Unit, onTrust: (String) -> Unit) {
+    val colors = MaelTheme.colors
+    Dialog(
+        visible = true,
+        onDismiss = onBack,
+        title = "Before you send",
+        actions = {
+            Button("Send anyway", onClick = onSend, variant = ButtonVariant.Ghost)
+            Button("Go back", onClick = onBack, variant = ButtonVariant.Primary)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3)) {
+            for (f in pending.findings) {
+                Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space1)) {
+                    Text(f.text, style = MaelTheme.type.body, color = colors.ink)
+                    Text(f.why, style = MaelTheme.type.label, color = colors.inkMuted)
+                    f.trust?.let { email ->
+                        Button("Don\u2019t warn about this recipient again", onClick = { onTrust(email) }, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+                    }
+                }
+            }
+        }
     }
 }

@@ -29,6 +29,29 @@ impl TestApp {
 
     /// Same, with these origins allowed to call the API cross-origin.
     pub async fn with_cors(cors_origins: Vec<String>) -> Self {
+        Self::build(
+            cors_origins,
+            None,
+            mael_server::shares::ShareConfig::default(),
+        )
+        .await
+    }
+
+    /// Server whose public links work: a public URL and these size limits.
+    pub async fn with_shares(max_file: u64, max_total: u64) -> Self {
+        Self::build(
+            vec![],
+            Some("https://mail.example.test".into()),
+            mael_server::shares::ShareConfig::new(max_file, max_total),
+        )
+        .await
+    }
+
+    async fn build(
+        cors_origins: Vec<String>,
+        public_url: Option<String>,
+        shares: mael_server::shares::ShareConfig,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("t.db")).await.unwrap();
         let blobs = BlobStore::open(dir.path()).await.unwrap();
@@ -89,7 +112,8 @@ impl TestApp {
             key,
             trust_proxy: true,
             cors_origins,
-            public_url: None,
+            public_url,
+            shares,
         };
         let router = mael_server::api::router(state.clone());
         Self {

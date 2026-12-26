@@ -59,6 +59,7 @@ enum class SettingsPage(val label: String, val icon: ImageVector, val hint: Stri
     Addresses("Addresses", MaelIcons.User, "The addresses you send from"),
     Signatures("Signatures", MaelIcons.Pencil, "Shared by all your devices"),
     Templates("Templates", MaelIcons.File, "Ready-made messages"),
+    Shared("Shared files", MaelIcons.Link, "Download links for large attachments"),
     Rules("Rules", MaelIcons.Layers, "Sort incoming mail automatically"),
     Cleanup("Newsletter cleanup", MaelIcons.Newspaper, "Unsubscribe and clear out mailing lists"),
     Sending("Sending & screening", MaelIcons.Shield, "Undo send, Gatekeeper, blocked senders"),
@@ -94,6 +95,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, start: SettingsP
             SettingsPage.Addresses -> AddressesPage(container) { page = null }
             SettingsPage.Signatures -> SignaturesPage(container) { page = null }
             SettingsPage.Templates -> TemplatesPage(container) { page = null }
+            SettingsPage.Shared -> SharedFilesPage(container) { page = null }
             SettingsPage.Rules -> RulesPage(container) { page = null }
             SettingsPage.Cleanup -> CleanupPage(container) { page = null }
             SettingsPage.Sending -> SendingPage(container) { page = null }

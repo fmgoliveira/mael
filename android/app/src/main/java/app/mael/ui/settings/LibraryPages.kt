@@ -28,6 +28,12 @@ import app.mael.data.proto.IdentityPatch
 import app.mael.data.proto.MessageBody
 import app.mael.data.proto.Signature
 import app.mael.data.proto.Template
+import app.mael.ui.composer.BUILTINS
+import app.mael.ui.composer.VarKind
+import app.mael.ui.composer.blanksFor
+import app.mael.ui.composer.detectVariables
+import app.mael.ui.composer.resolveTemplate
+import app.mael.ui.composer.sampleContext
 import app.mael.ui.components.Button
 import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.ButtonVariant
@@ -196,12 +202,34 @@ internal fun TemplatesPage(container: AppContainer, onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(MaelSpacing.space3)) {
                 TextField(name, "Name", placeholder = "Thanks, received")
                 TextField(subject, "Subject (optional)", placeholder = "Leave empty to keep the conversation's subject")
-                TextField(text, "Message", singleLine = false, minHeight = 200.dp, placeholder = "Hi {first_name},\n\nThanks for your message…")
+                TextField(text, "Message", singleLine = false, minHeight = 200.dp, placeholder = "Hi {{first_name}},\n\nThanks for your message…")
+                val found = detectVariables(subject.text.toString() + "\n" + text.text.toString())
+                if (found.isNotEmpty()) {
+                    Text(
+                        found.joinToString("  ") { v -> "{{" + v.token + "}}" + if (v.kind == VarKind.Unknown) " (unknown, left as typed)" else "" },
+                        style = MaelTheme.type.label,
+                        color = if (found.any { it.kind == VarKind.Unknown }) MaelTheme.colors.danger else MaelTheme.colors.accent,
+                    )
+                }
                 Text(
-                    "A blank line starts a new paragraph. {first_name}, {name} and {email} are filled in from the first recipient.",
+                    "A blank line starts a new paragraph. Variables are filled in when the template is inserted: " +
+                        BUILTINS.joinToString(", ") { "{{$it}}" } +
+                        ". {{?label}} or {{?label|default}} asks for a value. \\{{ keeps the braces.",
                     style = MaelTheme.type.label,
                     color = MaelTheme.colors.inkSubtle,
                 )
+                var preview by remember { mutableStateOf(false) }
+                Button(if (preview) "Hide preview" else "Preview with sample values", onClick = { preview = !preview }, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+                if (preview) {
+                    val ctx = sampleContext()
+                    val values = blanksFor(listOf(subject.text.toString(), text.text.toString()), ctx).associate { it.key to it.default.ifEmpty { "[${it.label}]" } }
+                    Text(
+                        resolveTemplate(subject.text.toString(), ctx, values, false).let { if (it.isBlank()) "" else it + "\n\n" } +
+                            resolveTemplate(text.text.toString(), ctx, values, false),
+                        style = MaelTheme.type.body,
+                        color = MaelTheme.colors.ink,
+                    )
+                }
             }
             ErrorText(error)
             Actions {
