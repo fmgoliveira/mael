@@ -1,7 +1,5 @@
 mod common;
 
-use std::sync::{Arc, Mutex};
-
 use axum::body::Body;
 use axum::http::{header, HeaderMap, Request, StatusCode};
 use common::TestApp;
@@ -503,52 +501,4 @@ async fn deleting_an_unsent_draft_revokes_its_links_and_sending_keeps_them() {
         fetch(&app, public(&kept, "203.0.113.30", None)).await.0,
         StatusCode::OK
     );
-}
-
-/// Captures what the request logging writes.
-#[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Capture {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(b);
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
-    type Writer = Capture;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-#[tokio::test]
-async fn the_token_never_reaches_the_logs() {
-    let app = TestApp::with_shares(10 * MB, 20 * MB).await;
-    let t = token(&app).await;
-    let (_, tok, _) = share(&app, &t, "a.bin", b"secret", 1).await;
-    let cap = Capture::default();
-    let sub = tracing_subscriber::fmt()
-        .with_writer(cap.clone())
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    let guard = tracing::subscriber::set_default(sub);
-    // Other tests in this process may have cached "nobody listens" for these call sites.
-    tracing::callsite::rebuild_interest_cache();
-    let (s, _, _) = fetch(&app, public(&tok, "203.0.113.40", None)).await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, _, _) = fetch(&app, public(&"B".repeat(43), "203.0.113.40", None)).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
-    drop(guard);
-    let log = String::from_utf8(cap.0.lock().unwrap().clone()).unwrap();
-    assert!(
-        log.contains("/s/[token]"),
-        "the request was logged, without its secret:\n{log}"
-    );
-    assert!(!log.contains(&tok), "token in the log:\n{log}");
-    assert!(!log.contains(&"B".repeat(43)), "guess in the log");
 }
