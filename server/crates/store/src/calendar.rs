@@ -90,6 +90,26 @@ pub async fn set_state(
     Ok(())
 }
 
+/// Notes the last error of an account that already has a calendar row (nothing is created).
+pub async fn note_error(conn: &mut SqliteConnection, account_id: &str, error: &str) -> Result<()> {
+    sqlx::query("UPDATE calendar_account SET error = ?2 WHERE account_id = ?1")
+        .bind(account_id)
+        .bind(error)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Forgets what is known about an account's calendar access (after a reconnect, which may have
+/// granted it): the next sync probes again.
+pub async fn reset_state(conn: &mut SqliteConnection, account_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM calendar_account WHERE account_id = ?1")
+        .bind(account_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// The stored state of one account.
 pub async fn get_state(
     conn: &mut SqliteConnection,

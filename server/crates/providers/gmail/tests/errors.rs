@@ -81,6 +81,7 @@ async fn a_revoked_refresh_token_is_an_auth_error() {
             api: "http://127.0.0.1:1".into(),
             upload: "http://127.0.0.1:1".into(),
             people: "http://127.0.0.1:1".into(),
+            calendar: "http://127.0.0.1:1".into(),
         },
         fast(),
     ));

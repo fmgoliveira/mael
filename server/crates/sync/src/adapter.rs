@@ -105,6 +105,8 @@ pub struct RemoteCalendar {
     pub name: String,
     /// The account's main calendar.
     pub is_primary: bool,
+    /// IANA zone of the calendar, used for all-day events.
+    pub time_zone: Option<String>,
 }
 
 /// The time range events are read for, unix ms.

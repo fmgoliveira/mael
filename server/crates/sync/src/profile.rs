@@ -14,14 +14,14 @@ pub const PROFILE_TTL_SECS: i64 = 6 * 3600;
 /// Minimum gap between two contact rebuilds of a user.
 pub const CONTACTS_DEBOUNCE_SECS: i64 = 60;
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
 }
 
-async fn counter(store: &Store, name: &str) -> i64 {
+pub(crate) async fn counter(store: &Store, name: &str) -> i64 {
     sqlx_value(store, name).await.unwrap_or(0)
 }
 
@@ -34,7 +34,7 @@ async fn sqlx_value(store: &Store, name: &str) -> Option<i64> {
         .flatten()
 }
 
-async fn set_counter(store: &Store, name: &str, value: i64) {
+pub(crate) async fn set_counter(store: &Store, name: &str, value: i64) {
     let _ = mael_store::sqlx::query(
         "INSERT INTO counter (name, value) VALUES (?1, ?2)
          ON CONFLICT(name) DO UPDATE SET value = excluded.value",

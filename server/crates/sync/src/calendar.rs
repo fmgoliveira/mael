@@ -4,7 +4,10 @@
 
 use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use chrono_tz::Tz;
-use mael_proto::{CalendarEvent, ConflictRef, EventResponse, FreeSlot, Timestamp};
+use crate::adapter::{
+    CalendarWindow, ProviderAdapter, ProviderError, RemoteCalendar, RemoteEvent,
+};
+use mael_proto::{CalendarEvent, CalendarState, ConflictRef, EventResponse, FreeSlot, Timestamp};
 
 const MIN_MS: i64 = 60_000;
 const DAY_MS: i64 = 86_400_000;
@@ -21,6 +24,13 @@ pub fn parse_rfc3339_ms(s: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(s)
         .ok()
         .map(|d| d.timestamp_millis())
+}
+
+/// Unix ms as an RFC 3339 UTC time (`2027-01-12T10:00:00Z`).
+pub fn rfc3339_ms(ms: i64) -> String {
+    DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        .unwrap_or_default()
 }
 
 fn naive(iso: &str) -> Option<NaiveDateTime> {
@@ -190,6 +200,143 @@ fn slots_in(from: i64, to: i64, dur: i64, blocks: &[(i64, i64)]) -> Vec<FreeSlot
         }
     }
     out
+}
+
+/// How long events stay fresh before a sync pass reads them again.
+pub const CALENDAR_TTL_SECS: i64 = 600;
+/// Days before today kept in the window.
+const WINDOW_BEHIND_DAYS: i64 = 1;
+/// Days after today kept in the window.
+const WINDOW_AHEAD_DAYS: i64 = 60;
+/// Most calendars read per account.
+const MAX_CALENDARS: usize = 15;
+
+/// The counter that tells when an account's calendar was last read.
+pub fn counter_key(account_id: &str) -> String {
+    format!("calendar:{account_id}")
+}
+
+fn to_new(e: RemoteEvent) -> mael_store::calendar::NewEvent {
+    mael_store::calendar::NewEvent {
+        provider_event_id: e.id,
+        series_id: e.series_id,
+        etag: e.etag,
+        title: e.title,
+        start_ms: e.start_ms,
+        end_ms: e.end_ms,
+        tz: e.tz,
+        all_day: e.all_day,
+        location: e.location,
+        status: e.status,
+        response: e.response,
+        busy: e.busy,
+        web_link: e.web_link,
+        attendee_count: e.attendee_count,
+    }
+}
+
+async fn read_all(
+    adapter: &mut dyn ProviderAdapter,
+    window: CalendarWindow,
+) -> Option<Result<Vec<(RemoteCalendar, Vec<RemoteEvent>)>, ProviderError>> {
+    let source = adapter.calendar()?;
+    Some(
+        async {
+            let mut out = Vec::new();
+            for cal in source.list_calendars().await?.into_iter().take(MAX_CALENDARS) {
+                let events = source.sync_events(&cal, window).await?;
+                out.push((cal, events));
+            }
+            Ok(out)
+        }
+        .await,
+    )
+}
+
+/// Reads the account's calendars into the store when the last read is older than
+/// [`CALENDAR_TTL_SECS`]. Never fails a mail sync: errors are noted and the old events stay.
+/// An account whose provider refuses calendar access is marked `needs_reconnect` and left
+/// alone until the person reconnects it.
+pub async fn refresh_calendar(
+    adapter: &mut dyn ProviderAdapter,
+    store: &mael_store::Store,
+    user_id: &str,
+    account_id: &str,
+) {
+    use mael_store::calendar as db;
+    let key = counter_key(account_id);
+    let now = crate::profile::now_secs();
+    if now - crate::profile::counter(store, &key).await < CALENDAR_TTL_SECS {
+        return;
+    }
+    let Ok(mut conn) = store.pool().acquire().await else {
+        return;
+    };
+    let known = db::get_state(&mut conn, account_id).await.ok().flatten();
+    drop(conn);
+    if matches!(known.and_then(|k| k.state), Some(CalendarState::NeedsReconnect)) {
+        return;
+    }
+    let now_ms = now * 1000;
+    let window = CalendarWindow {
+        from_ms: now_ms - WINDOW_BEHIND_DAYS * DAY_MS,
+        to_ms: now_ms + WINDOW_AHEAD_DAYS * DAY_MS,
+    };
+    let Some(result) = read_all(adapter, window).await else {
+        return;
+    };
+    crate::profile::set_counter(store, &key, now).await;
+    let stored = async {
+        let mut tx = store.begin().await?;
+        match &result {
+            Ok(data) => {
+                let rows: Vec<_> = data
+                    .iter()
+                    .map(|(c, ev)| {
+                        (
+                            db::NewCalendar {
+                                remote_id: c.remote_id.clone(),
+                                name: c.name.clone(),
+                                is_primary: c.is_primary,
+                            },
+                            ev.iter().cloned().map(to_new).collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect();
+                db::replace_account_events(&mut tx, user_id, account_id, &rows).await?;
+                db::set_state(&mut tx, user_id, account_id, CalendarState::Enabled, Some(now_ms), None)
+                    .await?;
+            }
+            // 401/403: the sign-in has no calendar scope (or it was withdrawn).
+            Err(ProviderError::Auth(_) | ProviderError::Rejected(_)) => {
+                db::clear_account(&mut tx, account_id).await?;
+                db::set_state(
+                    &mut tx,
+                    user_id,
+                    account_id,
+                    CalendarState::NeedsReconnect,
+                    None,
+                    Some("calendar access was not granted"),
+                )
+                .await?;
+            }
+            Err(e) => {
+                // Offline or throttled: keep what is stored and say why it is old.
+                let text: String = e.to_string().chars().take(200).collect();
+                db::note_error(&mut tx, account_id, &text).await?;
+            }
+        }
+        tx.commit().await?;
+        Ok::<(), mael_store::StoreError>(())
+    }
+    .await;
+    if let Err(e) = stored {
+        tracing::warn!(error = %e, "could not store the calendar");
+    }
+    if let Err(e) = &result {
+        tracing::info!(account = %account_id, error = %e, "calendar not synced");
+        crate::engine::record_if_rate_limited(store, account_id, e).await;
+    }
 }
 
 /// Day length helper used in tests and by callers that need a rough window.
