@@ -158,6 +158,7 @@ class AppContainer(private val app: Application) {
                     queue.init()
                     if (foreground) engine.start()
                     push.onSignedIn()
+                    refreshAttention()
                     engine.syncNow()
                     queue.settleSent()
                 }
