@@ -111,7 +111,8 @@ test('insert availability puts the chosen times into the message', async ({ page
   const pop = win.getByRole('dialog', { name: 'Insert availability' });
   await expect(pop.getByRole('checkbox')).toHaveCount(3);
   await expect(pop.getByRole('checkbox').first()).toBeChecked();
-  await pop.getByRole('button', { name: '45 min' }).click();
+  await pop.getByRole('button', { name: 'Length' }).click();
+  await page.getByRole('option', { name: '45 min', exact: true }).click();
   await expect.poll(() => server.freeQueries.at(-1)).toContain('duration=45');
 
   await pop.getByRole('checkbox').nth(2).uncheck();
@@ -119,6 +120,42 @@ test('insert availability puts the chosen times into the message', async ({ page
   const body = win.getByRole('textbox', { name: 'Message body' });
   await expect(body).toContainText("I'm free at these times (Europe/Lisbon):");
   await expect(body.locator('li')).toHaveCount(2);
+});
+
+test('the availability popover fits a short window and keeps its buttons in view', async ({
+  page,
+  context,
+}) => {
+  const server = new MockServer({ threads: 4 });
+  server.agenda.status = {
+    accounts: [{ account_id: 'a1', state: 'enabled', synced_at: Date.now(), error: null }],
+    any_enabled: true,
+  };
+  const s = Date.UTC(2027, 0, 12, 10, 0);
+  server.free = {
+    slots: Array.from({ length: 8 }, (_, i) => ({
+      start_ms: s + i * 3_600_000,
+      end_ms: s + i * 3_600_000 + 1_800_000,
+    })),
+    time_zone: 'Europe/Lisbon',
+    synced_at: Date.now(),
+  };
+  await installMock(context, server);
+  await page.setViewportSize({ width: 1000, height: 560 });
+  await page.goto('/mail/all_inboxes');
+  await page
+    .getByRole('button', { name: /compose/i })
+    .first()
+    .click();
+  const win = page.getByRole('region', { name: 'Compose message' });
+  await win.getByRole('textbox', { name: 'Message body' }).click();
+  await win.getByRole('button', { name: 'Insert availability' }).click();
+  const pop = win.getByRole('dialog', { name: 'Insert availability' });
+  await expect(pop.getByRole('checkbox')).toHaveCount(8);
+  const box = (await pop.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(560);
+  await expect(pop.getByRole('button', { name: /^Insert/ })).toBeInViewport();
 });
 
 test('the button explains how to enable the calendar when there is none', async ({

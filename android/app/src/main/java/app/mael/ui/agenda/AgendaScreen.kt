@@ -40,14 +40,9 @@ import app.mael.data.net.MaelJson
 import app.mael.data.proto.Agenda
 import app.mael.data.proto.CalendarEvent
 import app.mael.data.proto.CalendarState
-import app.mael.data.proto.Provider
-import app.mael.ui.components.Button
-import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.EmptyState
-import app.mael.ui.components.Icon
 import app.mael.ui.components.IconButton
 import app.mael.ui.components.MaelIcons
-import app.mael.ui.components.Sheet
 import app.mael.ui.settings.openUrl
 import app.mael.ui.theme.MaelSpacing
 import app.mael.ui.theme.MaelTheme
@@ -145,22 +140,14 @@ fun AgendaScreen(container: AppContainer, onBack: () -> Unit) {
     }
 
     picked?.let { e ->
-        val provider = accounts.firstOrNull { it.id == e.accountId }?.provider
-        Sheet(visible = true, onDismiss = { picked = null }, title = e.title.ifBlank { "(no title)" }) {
-            val day = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(zone).format(Instant.ofEpochMilli(e.startMs))
-            EventLine(MaelIcons.Clock, "$day · ${timeRange(e, zone)}")
-            e.location?.takeIf { it.isNotBlank() }?.let { EventLine(MaelIcons.Pin, it) }
-            EventLine(MaelIcons.Calendar, e.calendarName + if (e.attendeeCount > 1) " · ${e.attendeeCount} invited" else "")
-            e.webLink?.let { link ->
-                Box(Modifier.padding(MaelSpacing.space3)) {
-                    Button(
-                        "Open in ${if (provider == Provider.Graph) "Outlook" else "Google Calendar"}",
-                        onClick = { picked = null; runCatching { context.openUrl(link) } },
-                        size = ButtonSize.Sm,
-                    )
-                }
-            }
-        }
+        EventSheet(
+            e = e,
+            provider = accounts.firstOrNull { it.id == e.accountId }?.provider,
+            zone = zone,
+            now = now,
+            onOpenLink = { link -> runCatching { context.openUrl(link) } },
+            onDismiss = { picked = null },
+        )
     }
 }
 
@@ -215,18 +202,6 @@ private fun EventRow(e: CalendarEvent, state: EventState, zone: ZoneId, onPick: 
                 color = if (state == EventState.Current) colors.accentInk else colors.inkMuted,
             )
         }
-    }
-}
-
-@Composable
-private fun EventLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = MaelSpacing.space3, vertical = MaelSpacing.space1),
-        horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, size = 16.dp, tint = MaelTheme.colors.inkMuted)
-        Text(text, style = MaelTheme.type.label.copy(fontWeight = FontWeight.Normal), color = MaelTheme.colors.ink)
     }
 }
 

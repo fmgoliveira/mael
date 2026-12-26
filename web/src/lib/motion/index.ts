@@ -95,6 +95,27 @@ export function sink(
 }
 
 /**
+ * Svelte transition for a side panel that opens and closes beside the list: its slot grows from
+ * nothing to `width` while the content fades in, so the list makes room smoothly. The panel inside
+ * keeps its own width (the slot clips it), so its text never reflows mid-animation. Reduced
+ * motion: a 100 ms fade, no resizing.
+ */
+export function slotOpen(
+  _node: Element,
+  { width, token = 'dur-base' }: { width: number; token?: keyof typeof FALLBACK_MS },
+): { duration: number; easing: (t: number) => number; css: (t: number) => string } {
+  const reduced = reducedMotion();
+  return {
+    duration: reduced ? 100 : dur(token),
+    easing: (t) => 1 - Math.pow(1 - t, 3),
+    css: (t) =>
+      reduced
+        ? `opacity: ${t}`
+        : `width: ${Math.round(t * width)}px; opacity: ${Math.min(1, t * 1.6)}; overflow: hidden;`,
+  };
+}
+
+/**
  * The send icon flies out up and to the right (ease-spring, dur-base). The element is left in
  * place at the end; callers close the window right after.
  */

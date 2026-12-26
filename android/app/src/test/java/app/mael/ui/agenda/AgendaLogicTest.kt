@@ -82,3 +82,33 @@ class AgendaLogicTest {
         assertTrue(preselect(emptyList(), zone).isEmpty())
     }
 }
+
+class EventSheetLogicTest {
+    private fun ev(start: Long, end: Long, allDay: Boolean = false) = app.mael.data.proto.CalendarEvent(
+        id = "e", accountId = "a", calendarId = "c", calendarName = "Work", color = 1,
+        startMs = start, endMs = end, allDay = allDay,
+    )
+    private val min = 60_000L
+
+    @org.junit.Test fun durations() {
+        org.junit.Assert.assertEquals("30 min", durationText(ev(0, 30 * min)))
+        org.junit.Assert.assertEquals("1 h", durationText(ev(0, 60 * min)))
+        org.junit.Assert.assertEquals("1 h 30 min", durationText(ev(0, 90 * min)))
+        org.junit.Assert.assertNull(durationText(ev(0, 24 * 60 * min, allDay = true)))
+    }
+
+    @org.junit.Test fun whenTexts() {
+        val e = ev(100 * min, 130 * min)
+        org.junit.Assert.assertEquals("In 25 min", whenText(e, 75 * min))
+        org.junit.Assert.assertEquals("In 1 h 10 min", whenText(e, 30 * min))
+        org.junit.Assert.assertEquals("Happening now", whenText(e, 110 * min))
+        org.junit.Assert.assertEquals("Ended", whenText(e, 130 * min))
+        org.junit.Assert.assertNull(whenText(e, -3 * 24 * 60 * min))
+        org.junit.Assert.assertNull(whenText(ev(0, 60 * min, allDay = true), 0))
+    }
+
+    @org.junit.Test fun responses() {
+        org.junit.Assert.assertNull(responseLabel(app.mael.data.proto.EventResponse.None))
+        org.junit.Assert.assertEquals("Maybe", responseLabel(app.mael.data.proto.EventResponse.Tentative))
+    }
+}
