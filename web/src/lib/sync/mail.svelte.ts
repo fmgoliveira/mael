@@ -26,6 +26,7 @@ import {
   type ViewId,
 } from '../store/model';
 import { library } from '../library/library.svelte';
+import { calendar } from '../calendar/calendar.svelte';
 import { settings } from '../settings.svelte';
 import { openStore } from '../store/idb';
 import type { QueuedOp, Store } from '../store/types';
@@ -246,6 +247,7 @@ class MailState {
     this.store = null;
     settings.pushHook = null;
     library.clear();
+    calendar.clear();
     this.resetMemory();
     this.ready = false;
   }

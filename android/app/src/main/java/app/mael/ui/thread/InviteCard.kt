@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +128,16 @@ fun InviteCard(
                     null
                 }
                 InfoLine(MaelIcons.User, "Organizer: ${displayName(org)}", more)
+            }
+            if (invite.conflicts.isNotEmpty() && !cancelled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(MaelSpacing.space2), verticalAlignment = Alignment.Top) {
+                    Icon(MaelIcons.Alert, size = 14.dp, tint = colors.danger, modifier = Modifier.padding(top = 3.dp))
+                    Text(
+                        app.mael.ui.agenda.conflictLine(invite.conflicts, java.time.ZoneId.systemDefault()),
+                        style = MaelTheme.type.label.copy(fontWeight = FontWeight.Normal),
+                        color = colors.danger,
+                    )
+                }
             }
             invite.description?.takeIf { it.isNotBlank() }?.let {
                 Text(

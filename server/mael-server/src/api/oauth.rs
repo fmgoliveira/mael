@@ -325,7 +325,39 @@ async fn finish(
     )
     .await
     .map_err(internal)?;
+    // Calendar access is per sign-in: a reconnect may have granted (or still lack) it. When the
+    // provider does not say, the next sync probes.
+    match tokens.grants_calendar() {
+        Some(true) => mael_store::calendar::set_state(
+            &mut tx,
+            &pending.user_id,
+            &id,
+            mael_proto::CalendarState::Enabled,
+            None,
+            None,
+        )
+        .await
+        .map_err(internal)?,
+        Some(false) => mael_store::calendar::set_state(
+            &mut tx,
+            &pending.user_id,
+            &id,
+            mael_proto::CalendarState::NeedsReconnect,
+            None,
+            Some("calendar access was not granted"),
+        )
+        .await
+        .map_err(internal)?,
+        None => mael_store::calendar::reset_state(&mut tx, &id)
+            .await
+            .map_err(internal)?,
+    }
     tx.commit().await.map_err(internal)?;
+    // Read the calendar on the next sync instead of waiting out the freshness window.
+    let _ = mael_store::sqlx::query("DELETE FROM counter WHERE name = ?1")
+        .bind(mael_sync::calendar::counter_key(&id))
+        .execute(state.store.pool())
+        .await;
     state.store.announce().await;
     // (Re)starting wakes a task that was waiting after an authentication failure.
     state.supervisor.start(&id);

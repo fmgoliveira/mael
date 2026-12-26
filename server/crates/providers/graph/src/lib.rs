@@ -5,6 +5,7 @@
 
 mod adapter;
 mod api;
+mod calendar;
 mod factory;
 
 pub use adapter::GraphAdapter;

@@ -5,6 +5,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import type { Account } from '../../lib/proto/Account';
   import { mail } from '../../lib/sync/mail.svelte';
+  import { calendar } from '../../lib/calendar/calendar.svelte';
   import { toasts } from '../../lib/toast.svelte';
   import AddAccount from './AddAccount.svelte';
   import { connectOAuth, oauthMessage } from '../../lib/accounts/oauth';
@@ -17,6 +18,7 @@
 
   // The provider sends the browser back here with the result of the sign-in.
   onMount(() => {
+    void calendar.refresh();
     const q = new URLSearchParams(location.search);
     const bad = q.get('oauth_error');
     if (q.has('connected')) toasts.show('Account connected. Its mail is syncing.');
@@ -202,6 +204,8 @@
           </div>
           {#if a.status === 'auth_error' && (a.provider === 'gmail' || a.provider === 'graph')}
             <Button size="sm" onclick={() => reconnect(a)}>Reconnect</Button>
+          {:else if calendar.stateOf(a.id) === 'needs_reconnect' && (a.provider === 'gmail' || a.provider === 'graph')}
+            <Button size="sm" onclick={() => reconnect(a)}>Reconnect to enable calendar</Button>
           {/if}
           {#if confirming === a.id}
             <Button

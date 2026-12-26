@@ -270,6 +270,10 @@ mael/
 - Android: Compose BOM, Room, OkHttp, kotlinx.serialization, WorkManager, Firebase Messaging, Coil.
 - Testing: Dovecot/GreenMail in Docker for IMAP integration tests, wiremock for Gmail/Graph fixtures, Playwright for web.
 
+### Calendar (post-1.0, read-only)
+
+Mael reads calendars (Gmail, Microsoft 365) for an agenda panel, conflict lines on invitations and "insert availability" in the composer. It does not create, edit or delete events, and has no RSVP from the agenda. It is built to grow into an agenda app: `CalendarSource` is a separate optional trait on the provider adapter (`ProviderAdapter::calendar()`, `None` for IMAP) that only has read methods today, and events keep stable ids (`calendar.id`, `provider_event_id`), `series_id`, `etag` and the calendar id so a write path can use them later. Details and API: `docs/server-api.md` (Calendar).
+
 ## 12. Risks
 
 | Risk | Mitigation |

@@ -18,6 +18,8 @@ pub struct Endpoints {
     pub upload: String,
     /// People API base (address book), without trailing slash.
     pub people: String,
+    /// Calendar API base (agenda), without trailing slash.
+    pub calendar: String,
 }
 
 impl Endpoints {
@@ -27,6 +29,7 @@ impl Endpoints {
             api: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
             upload: "https://gmail.googleapis.com/upload/gmail/v1/users/me".into(),
             people: "https://people.googleapis.com/v1".into(),
+            calendar: "https://www.googleapis.com/calendar/v3".into(),
         }
     }
 }
@@ -209,9 +212,12 @@ impl Client {
     }
 
     fn url(&self, path: &str) -> String {
-        match path.strip_prefix("people:") {
-            Some(rest) => format!("{}{rest}", self.ep.people),
-            None => format!("{}{path}", self.ep.api),
+        if let Some(rest) = path.strip_prefix("people:") {
+            format!("{}{rest}", self.ep.people)
+        } else if let Some(rest) = path.strip_prefix("calendar:") {
+            format!("{}{rest}", self.ep.calendar)
+        } else {
+            format!("{}{path}", self.ep.api)
         }
     }
 

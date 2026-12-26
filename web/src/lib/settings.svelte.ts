@@ -93,7 +93,8 @@ const isPrefKey = (k: string) =>
   k === UNDO_SECONDS ||
   k.startsWith('gatekeeper.') ||
   k.startsWith('notify.') ||
-  k.startsWith('bundles.');
+  k.startsWith('bundles.') ||
+  k.startsWith('calendar.');
 
 function loadPrefs(): Record<string, unknown> {
   try {

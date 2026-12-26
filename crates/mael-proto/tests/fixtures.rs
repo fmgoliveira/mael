@@ -493,6 +493,7 @@ fn fixtures() -> Vec<(&'static str, Value)> {
                     recurring: false,
                     my_status: Some(RsvpResponse::Tentative),
                     can_respond: true,
+                    conflicts: vec![],
                 }),
             }),
         ),

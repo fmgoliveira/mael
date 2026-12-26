@@ -2,6 +2,7 @@
 
 pub mod adapter;
 pub mod bundles;
+pub mod calendar;
 pub mod categorize;
 pub mod cleanup;
 pub mod codes;
