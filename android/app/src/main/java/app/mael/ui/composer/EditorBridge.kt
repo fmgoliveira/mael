@@ -194,6 +194,10 @@ class EditorBridge {
     suspend fun insertMention(name: String?, email: String): Boolean =
         (call("insertMention", JsonPrimitive(name), JsonPrimitive(email)) as? JsonPrimitive)?.booleanOrNull == true
 
+    /** A line of text and a bullet list under it at the cursor ("Insert availability"); text stays text. */
+    suspend fun insertList(lead: String, items: List<String>): Boolean =
+        (call("insertList", JsonPrimitive(lead), JsonArray(items.map { JsonPrimitive(it) })) as? JsonPrimitive)?.booleanOrNull == true
+
     suspend fun insertImage(dataUrl: String, alt: String): Boolean =
         (call("insertImage", JsonPrimitive(dataUrl), JsonPrimitive(alt)) as? JsonPrimitive)?.booleanOrNull == true
 

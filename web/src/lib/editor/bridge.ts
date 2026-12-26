@@ -94,6 +94,8 @@ export interface BridgeApi {
   insertImage(src: string, alt: string): boolean;
   /** Replaces the `@query` being typed with a link to the person. */
   insertMention(name: string | null, email: string): boolean;
+  /** Inserts a line of text and a bullet list under it at the cursor ("insert availability"). */
+  insertList(lead: string, items: string[]): boolean;
   /** The draft's HTML and text bodies (the web composer's `draftBody`). */
   body(signatureAbove: boolean, signatureDelimiter: boolean): { html: string; text: string };
   /** `draftBody` on explicit parts (no editor state): lets the app check it builds what the web builds. */
@@ -195,6 +197,24 @@ export function createBridge(
     },
     insertMention(name, email) {
       return editor.commands.insertMention({ name, email });
+    },
+    insertList(lead, items) {
+      const lines = items.filter((t) => t.length > 0);
+      if (!lead || lines.length === 0) return false;
+      const text = (t: string) => [{ type: 'text', text: t }];
+      return chain()
+        .insertContent([
+          { type: 'paragraph', content: text(lead) },
+          {
+            type: 'bulletList',
+            content: lines.map((t) => ({
+              type: 'listItem',
+              content: [{ type: 'paragraph', content: text(t) }],
+            })),
+          },
+          { type: 'paragraph' },
+        ])
+        .run();
     },
     body(signatureAbove, signatureDelimiter) {
       return draftBody({

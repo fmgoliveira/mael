@@ -81,6 +81,13 @@ data class ComposerState(
  */
 class ComposerViewModel(private val c: AppContainer, private val route: Routes.Composer) : ViewModel() {
     val bridge = EditorBridge()
+
+    /** Puts a line of text and a bullet list at the cursor ("Insert availability"). */
+    fun insertList(lead: String, items: List<String>) {
+        viewModelScope.launch {
+            if (!bridge.insertList(lead, items)) notices.tryEmit("Could not insert the times.")
+        }
+    }
     val to = TextFieldState()
     val cc = TextFieldState()
     val bcc = TextFieldState()

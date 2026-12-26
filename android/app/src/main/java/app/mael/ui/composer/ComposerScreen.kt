@@ -96,7 +96,7 @@ import app.mael.ui.theme.MaelTheme
  * floating dock over the keyboard with formatting, signature, template and Send with its send-later sheet.
  */
 @Composable
-fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () -> Unit) {
+fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () -> Unit, onOpenSettings: () -> Unit = {}) {
     val vm: ComposerViewModel = viewModel { ComposerViewModel(container, route) }
     val state by vm.state.collectAsStateWithLifecycle()
     val active by vm.bridge.active.collectAsStateWithLifecycle()
@@ -106,6 +106,9 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
     var scheduling by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var availability by remember { mutableStateOf(false) }
+    val calendarEnabled by container.calendarEnabled.collectAsStateWithLifecycle()
+    val synced by container.mail.settings.collectAsStateWithLifecycle(app.mael.data.settings.SyncedSettings())
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) vm.attach(context.contentResolver, uris)
     }
@@ -183,7 +186,18 @@ fun ComposerScreen(container: AppContainer, route: Routes.Composer, onClose: () 
 
     Sheet(more, onDismiss = { more = false }) {
         MenuItem("Send later", onClick = { more = false; scheduling = true }, icon = MaelIcons.Clock)
+        MenuItem("Insert availability", onClick = { more = false; availability = true }, icon = MaelIcons.Calendar)
         MenuItem("Discard draft", onClick = { more = false; vm.discard(onClose) }, icon = MaelIcons.Trash, danger = true)
+    }
+    if (availability) {
+        AvailabilitySheet(
+            container = container,
+            synced = synced,
+            enabled = calendarEnabled,
+            onInsert = { lead, items -> vm.insertList(lead, items) },
+            onOpenSettings = onOpenSettings,
+            onDismiss = { availability = false },
+        )
     }
     if (scheduling) {
         TimeSheet(

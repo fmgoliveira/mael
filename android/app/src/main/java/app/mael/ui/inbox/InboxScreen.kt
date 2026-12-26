@@ -104,6 +104,7 @@ fun InboxScreen(
     onSearch: () -> Unit = {},
     onOpenView: (app.mael.data.proto.View) -> Unit = {},
     onScheduled: () -> Unit = {},
+    onAgenda: () -> Unit = {},
 ) {
     val vm: InboxViewModel = viewModel { InboxViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -112,6 +113,7 @@ fun InboxScreen(
     val refreshing by vm.pulling.collectAsStateWithLifecycle()
     val offline by vm.offline.collectAsStateWithLifecycle()
     val attention by container.attention.collectAsStateWithLifecycle()
+    val calendarEnabled by container.calendarEnabled.collectAsStateWithLifecycle()
     // Startup timing (adb `am start -W`, Play vitals): the app is usable once the first rows are drawn,
     // or the inbox is known to be empty. Reported once per activity.
     ReportDrawnWhen { state.entries.isNotEmpty() || state.loaded }
@@ -241,6 +243,8 @@ fun InboxScreen(
             scheduledCount = scheduledCount,
             onOpenView = onOpenView,
             onScheduled = onScheduled,
+            agendaEnabled = calendarEnabled,
+            onAgenda = onAgenda,
             attention = attention,
         )
     }

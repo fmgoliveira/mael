@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /** How a conversation becomes read (synced `markRead`). */
 enum class MarkReadMode { Immediately, Delay, Manual }
@@ -34,6 +35,13 @@ data class SyncedSettings(
     val notifyCategories: Set<String>? = null,
     /** What notifies (server preferences `notify.*`): categories, muted accounts, VIPs, quiet hours. */
     val notify: NotifyPolicy = NotifyPolicy(),
+    /** Working hours for "Insert availability" (server preferences `calendar.*`, shared with the web). */
+    val workDays: List<Int> = listOf(1, 2, 3, 4, 5),
+    val workStart: String = "09:00",
+    val workEnd: String = "18:00",
+    val bufferMin: Int = 0,
+    /** IANA zone of those hours; null until a device saves its own. */
+    val calendarZone: String? = null,
 ) {
     companion object {
         fun from(rows: List<Setting>): SyncedSettings {
@@ -64,6 +72,11 @@ data class SyncedSettings(
                 blockToTrash = map[BLOCK_ACTION].string() == "trash",
                 notifyCategories = map[NOTIFY_CATEGORIES].strings(),
                 notify = NotifyPolicy.from(map),
+                workDays = (map[WORK_DAYS] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }?.filter { it in 1..7 }?.takeIf { it.isNotEmpty() } ?: d.workDays,
+                workStart = map[WORK_START].string()?.takeIf(::isHm) ?: d.workStart,
+                workEnd = map[WORK_END].string()?.takeIf(::isHm) ?: d.workEnd,
+                bufferMin = (map[BUFFER_MIN] as? JsonPrimitive)?.intOrNull ?: d.bufferMin,
+                calendarZone = map[CALENDAR_ZONE].string()?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -71,6 +84,13 @@ data class SyncedSettings(
         const val GATEKEEPER = "gatekeeper."
         const val BLOCK_ACTION = "gatekeeper.block_action"
         const val NOTIFY_CATEGORIES = "notify.categories"
+        const val WORK_DAYS = "calendar.work_days"
+        const val WORK_START = "calendar.work_start"
+        const val WORK_END = "calendar.work_end"
+        const val BUFFER_MIN = "calendar.buffer_min"
+        const val CALENDAR_ZONE = "calendar.time_zone"
+
+        private fun isHm(s: String) = Regex("""\d{2}:\d{2}""").matches(s)
 
         private fun JsonElement?.string() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
         private fun JsonElement?.bool() = (this as? JsonPrimitive)?.booleanOrNull
