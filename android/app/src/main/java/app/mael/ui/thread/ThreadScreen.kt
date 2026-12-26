@@ -179,7 +179,7 @@ fun ThreadScreen(
                             pinned = thread.pinned,
                             snoozedUntil = thread.snoozedUntil,
                             count = thread.messageCount,
-                            modifier = Modifier.sharedThread(thread.id),
+                            modifier = Modifier.sharedThread(thread.id, always = true),
                         )
                     },
                 ) { i, m ->

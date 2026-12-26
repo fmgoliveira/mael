@@ -52,7 +52,7 @@ Svelte 5 + Vite + TypeScript, served by `mael-server` (embedded with `rust-embed
 |---|---|
 | Rescheduling a scheduled message from its row | Edit, then schedule again |
 | Signature image upload, rich signature editor | only HTML source for now |
-| Saved-view grouping (`group_by`) | stored, not rendered; only `sort` applies |
+| Saved-view grouping (`group_by`) | rendered as label rows (date, sender, label, category); set in the view options menu |
 | Search of mail not yet synced | no provider-side fallback search |
 | Sender popover with `/contacts/summary` | endpoint exists, no UI yet |
 | Connection test before saving an IMAP account | `POST /accounts/test` exists; the form still creates the account and shows live status |
