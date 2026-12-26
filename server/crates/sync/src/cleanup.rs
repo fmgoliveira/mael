@@ -90,6 +90,7 @@ impl OpsEngine {
                     },
                     per_month: r.received as f64 / months,
                     received: r.received as u32,
+                    conversations: r.conversations.max(0) as u32,
                     read: r.read as u32,
                     unread: unread.max(0) as u32,
                     last_received: Timestamp(r.last_received),

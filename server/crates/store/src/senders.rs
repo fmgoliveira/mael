@@ -338,6 +338,8 @@ pub struct NewsletterRow {
     pub last_received: i64,
     /// Oldest message time in the window.
     pub first_received: i64,
+    /// Conversations not in Trash or Spam yet (what a move to Trash would touch).
+    pub conversations: i64,
     /// When Mael unsubscribed.
     pub unsubscribed_at: Option<i64>,
 }
@@ -351,11 +353,14 @@ pub async fn newsletter_senders(
     user_id: &str,
     q: &NewsletterQuery,
 ) -> Result<Vec<NewsletterRow>> {
-    let rows: Vec<(String, Option<String>, i64, i64, i64, i64)> = sqlx::query_as(
+    let rows: Vec<(String, Option<String>, i64, i64, i64, i64, i64)> = sqlx::query_as(
         "SELECT lower(json_extract(m.from_addrs, '$[0].email')) AS email,
                 (SELECT json_extract(x.from_addrs, '$[0].name') FROM message x
                   WHERE x.thread_id = m.thread_id AND x.deleted = 0 ORDER BY x.date DESC LIMIT 1),
-                COUNT(*), COALESCE(SUM(m.seen), 0), MAX(m.date), MIN(m.date)
+                COUNT(*), COALESCE(SUM(m.seen), 0), MAX(m.date), MIN(m.date),
+                COUNT(DISTINCT CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM mailbox b WHERE b.role IN ('trash', 'spam') AND b.deleted = 0
+                      AND instr(t.labels, '\"' || b.id || '\"') > 0) THEN m.thread_id END)
          FROM message m JOIN thread t ON t.id = m.thread_id
          WHERE t.user_id = ?1 AND t.deleted = 0 AND t.category = 'newsletters'
            AND m.deleted = 0 AND m.draft = 0
@@ -402,14 +407,17 @@ pub async fn newsletter_senders(
                 && !written.contains(email)
         })
         .map(
-            |(email, name, received, read, last_received, first_received)| NewsletterRow {
-                unsubscribed_at: policies.get(&email).copied(),
-                email,
-                name: name.filter(|n| !n.trim().is_empty()),
-                received,
-                read,
-                last_received,
-                first_received,
+            |(email, name, received, read, last_received, first_received, conversations)| {
+                NewsletterRow {
+                    unsubscribed_at: policies.get(&email).copied(),
+                    email,
+                    name: name.filter(|n| !n.trim().is_empty()),
+                    received,
+                    read,
+                    last_received,
+                    first_received,
+                    conversations,
+                }
             },
         )
         .collect())

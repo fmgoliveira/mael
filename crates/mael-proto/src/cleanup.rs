@@ -35,6 +35,8 @@ pub struct NewsletterSender {
     pub received: u32,
     /// Of those, how many were opened (marked read).
     pub read: u32,
+    /// Conversations not in Trash or Spam yet: what moving this sender to Trash would touch.
+    pub conversations: u32,
     /// Of those, how many are still unread.
     pub unread: u32,
     /// `read / received`, 0 to 1.

@@ -26,6 +26,10 @@ received: number,
  */
 read: number, 
 /**
+ * Conversations not in Trash or Spam yet: what moving this sender to Trash would touch.
+ */
+conversations: number, 
+/**
  * Of those, how many are still unread.
  */
 unread: number, 

@@ -3523,6 +3523,7 @@ async fn the_newsletter_list_counts_volume_and_open_rate_sorts_and_filters_by_wi
     assert!((daily.open_rate - 0.25).abs() < 1e-9);
     assert_eq!(daily.domain, "a.example");
     assert_eq!(daily.name.as_deref(), Some("Daily"));
+    assert_eq!(daily.conversations, 4);
     assert_eq!(all.total, 3);
     assert!(all.next_cursor.is_none());
 
