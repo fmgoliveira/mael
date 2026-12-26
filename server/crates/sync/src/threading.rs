@@ -447,6 +447,7 @@ pub async fn recompute_thread(
         muted: existing.as_ref().is_some_and(|t| t.muted),
         code: existing.as_ref().and_then(|t| t.code.clone()),
         note: existing.as_ref().and_then(|t| t.note.clone()),
+        bundle: existing.as_ref().and_then(|t| t.bundle),
     };
     upsert_thread(conn, &record).await?;
     Ok(Some(record))

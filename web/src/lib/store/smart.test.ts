@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEntries,
+  bundleMembers,
   dayLabel,
   indexAt,
   layout,
@@ -207,5 +208,77 @@ describe('date sections', () => {
   it('adds nothing when dates are off', () => {
     const e = buildEntries([thread('a', { last_date: at(9) })], opts({ mode: 'off', now }));
     expect(e.some((x) => x.kind === 'day')).toBe(false);
+  });
+});
+
+describe('bundles', () => {
+  const mails = () => [
+    thread('r1', { category: 'notifications', bundle: 'receipts', last_date: 9, unread: true }),
+    thread('d1', { category: 'notifications', bundle: 'deliveries', last_date: 8 }),
+    thread('r2', { category: 'notifications', bundle: 'receipts', last_date: 7 }),
+    thread('x', { category: 'notifications', last_date: 6 }),
+    thread('p', { category: 'people', bundle: 'receipts', last_date: 5 }),
+  ];
+  const shape = (o: Partial<SmartOptions> = {}) =>
+    buildEntries(mails(), opts(o)).map((e) =>
+      e.kind === 'bundle'
+        ? `B:${e.bundle}:${e.count}:${e.unread}`
+        : e.kind === 'thread'
+          ? e.thread.id
+          : e.kind,
+    );
+
+  it('collapses two or more of a bundle into one row where its newest conversation was', () => {
+    expect(shape()).toEqual(['header', 'B:receipts:2:1', 'd1', 'x', 'section', 'p']);
+  });
+
+  it('leaves a single conversation of a bundle as a normal row', () => {
+    const e = buildEntries(mails().slice(0, 2), opts());
+    expect(e.some((x) => x.kind === 'bundle')).toBe(false);
+  });
+
+  it('never bundles people mail, even with a stale bundle value', () => {
+    const kinds = buildEntries([mails()[4]!, mails()[4]!], opts()).map((e) => e.kind);
+    expect(kinds).not.toContain('bundle');
+  });
+
+  it('shows the conversations right after an opened bundle', () => {
+    expect(shape({ expanded: ['b:receipts'] })).toEqual([
+      'header',
+      'B:receipts:2:1',
+      'r1',
+      'r2',
+      'd1',
+      'x',
+      'section',
+      'p',
+    ]);
+  });
+
+  it('shows switched-off bundles as normal rows', () => {
+    expect(shape({ bundlesOff: ['receipts'] })).toEqual([
+      'header',
+      'r1',
+      'd1',
+      'r2',
+      'x',
+      'section',
+      'p',
+    ]);
+  });
+
+  it('works in tabs mode on the Notifications tab only', () => {
+    expect(shape({ mode: 'tabs', tab: 'notifications' })).toContain('B:receipts:2:1');
+    expect(shape({ mode: 'tabs', tab: 'people' })).not.toContain('B:receipts:2:1');
+  });
+
+  it('is one item for keyboard navigation and carries its conversations for actions', () => {
+    const entries = buildEntries(mails(), opts());
+    expect(navigableIds(entries)).toEqual(['b:receipts', 'd1', 'x', 'p']);
+    expect(bundleMembers(entries)).toEqual({ 'b:receipts': ['r1', 'r2'] });
+  });
+
+  it('stays flat when grouping is off (search, saved views)', () => {
+    expect(shape({ mode: 'off' })).toEqual(['r1', 'd1', 'r2', 'x', 'p']);
   });
 });

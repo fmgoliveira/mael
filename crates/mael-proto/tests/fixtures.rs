@@ -44,6 +44,7 @@ fn thread() -> ThreadSummary {
         muted: true,
         code: Some("482913".into()),
         note: Some("call back on Monday".into()),
+        bundle: Some(Bundle::Receipts),
     }
 }
 
@@ -295,6 +296,10 @@ fn ops() -> OpsRequest {
         Op::SetNote {
             thread_id: ThreadId::new("t1"),
             text: "call back on Monday".into(),
+        },
+        Op::SetBundle {
+            email: "orders@example.com".into(),
+            choice: BundleChoice::Receipts,
         },
         Op::TrustSender {
             email: "friend@example.com".into(),

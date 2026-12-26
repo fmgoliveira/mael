@@ -236,6 +236,7 @@
     "threads": [
       {
         "account_id": "a1",
+        "bundle": "receipts",
         "category": "people",
         "code": "482913",
         "has_attachments": true,

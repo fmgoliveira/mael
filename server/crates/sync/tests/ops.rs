@@ -3271,3 +3271,178 @@ fn notes_are_cut_to_ten_thousand_characters() {
     assert_eq!(mael_store::notes::clean_note(&long).chars().count(), 10_000);
     assert_eq!(mael_store::notes::clean_note("   "), "");
 }
+
+// ---- bundles ----
+
+impl Env {
+    /// `(category, bundle)` of the conversation with this subject.
+    async fn bundle_of_subject(&self, subject: &str) -> (String, Option<String>) {
+        mael_store::sqlx::query_as("SELECT category, bundle FROM thread WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(self.store.pool())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn notifications_are_bundled_and_people_never_are() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    for (from, subject) in [
+        ("GitHub <notifications@github.com>", "PR merged"),
+        ("Vercel <noreply@vercel.com>", "Deployment ready"),
+        ("DHL <noreply@dhl.com>", "Parcel update"),
+        ("Shop <orders@shop.example>", "Your receipt from Shop"),
+        ("Ana <ana@friend.example>", "Your receipt, as promised"),
+    ] {
+        e.server
+            .add_message("INBOX", &code_mail(from, subject, "hello", date), false);
+    }
+    e.sync_live().await;
+    let cat = |c: &str, b: &str| (c.to_owned(), Some(b.to_owned()));
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await,
+        cat("notifications", "dev")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Deployment ready").await,
+        cat("notifications", "dev")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Parcel update").await,
+        cat("notifications", "deliveries")
+    );
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop").await,
+        cat("notifications", "receipts")
+    );
+    // Receipts-sounding mail from a person stays in People with no bundle.
+    let (category, bundle) = e.bundle_of_subject("Your receipt, as promised").await;
+    assert_eq!(category, "people");
+    assert!(bundle.is_none_or(|b| b.is_empty()));
+}
+
+#[tokio::test]
+async fn a_sender_override_changes_the_bundle_and_syncs() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail("GitHub <notifications@github.com>", "PR merged", "x", date),
+        false,
+    );
+    e.sync_live().await;
+    let before = e.store.current_modseq().await.unwrap();
+    let out = e
+        .run(
+            "b1",
+            Op::SetBundle {
+                email: "notifications@github.com".into(),
+                choice: mael_proto::BundleChoice::Never,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let (_, bundle) = e.bundle_of_subject("PR merged").await;
+    assert_eq!(bundle.as_deref(), Some(""));
+    // Clients learn about it through the thread change.
+    assert!(e.store.current_modseq().await.unwrap() > before);
+
+    let out = e
+        .run(
+            "b2",
+            Op::SetBundle {
+                email: "notifications@github.com".into(),
+                choice: mael_proto::BundleChoice::Receipts,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await.1.as_deref(),
+        Some("receipts")
+    );
+
+    // Automatic again: back to the rules.
+    e.run(
+        "b3",
+        Op::SetBundle {
+            email: "notifications@github.com".into(),
+            choice: mael_proto::BundleChoice::Auto,
+        },
+    )
+    .await;
+    assert_eq!(
+        e.bundle_of_subject("PR merged").await.1.as_deref(),
+        Some("dev")
+    );
+}
+
+#[tokio::test]
+async fn moving_a_conversation_out_of_notifications_clears_its_bundle_and_repair_fills_gaps() {
+    let e = env().await;
+    e.sync().await;
+    let date = "Fri, 15 Jan 2027 07:59:00 +0000";
+    e.server.add_message(
+        "INBOX",
+        &code_mail(
+            "Shop <orders@shop.example>",
+            "Your receipt from Shop",
+            "x",
+            date,
+        ),
+        false,
+    );
+    e.sync_live().await;
+    let thread = e.thread_named("Your receipt from Shop").await;
+    let out = e
+        .run(
+            "c1",
+            Op::SetCategory {
+                thread_ids: vec![thread.clone()],
+                category: mael_proto::Category::People,
+                apply_to_sender: false,
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let (category, bundle) = e.bundle_of_subject("Your receipt from Shop").await;
+    assert_eq!(category, "people");
+    assert!(bundle.is_none());
+
+    // Back into Notifications: worked out again at once.
+    e.run(
+        "c2",
+        Op::SetCategory {
+            thread_ids: vec![thread],
+            category: mael_proto::Category::Notifications,
+            apply_to_sender: false,
+        },
+    )
+    .await;
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop")
+            .await
+            .1
+            .as_deref(),
+        Some("receipts")
+    );
+
+    // A conversation stored before bundles existed is picked up by the start-up repair.
+    mael_store::sqlx::query("UPDATE thread SET bundle = NULL")
+        .execute(e.store.pool())
+        .await
+        .unwrap();
+    let n = mael_sync::bundles::assign_existing(&e.store).await.unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(
+        e.bundle_of_subject("Your receipt from Shop")
+            .await
+            .1
+            .as_deref(),
+        Some("receipts")
+    );
+}

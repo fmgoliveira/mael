@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{AccountId, Category, Draft, DraftId, MailboxId, MessageId, OpId, ThreadId, Timestamp};
+use crate::{
+    AccountId, BundleChoice, Category, Draft, DraftId, MailboxId, MessageId, OpId, ThreadId,
+    Timestamp,
+};
 
 /// One mutation requested by a client. Operations are idempotent and applied optimistically by the client first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -156,6 +159,13 @@ pub enum Op {
         thread_id: ThreadId,
         /// New note text.
         text: String,
+    },
+    /// Choose how conversations from this sender are bundled (or `auto`: forget the choice).
+    SetBundle {
+        /// Sender address.
+        email: String,
+        /// The decision.
+        choice: BundleChoice,
     },
     /// Never show phishing warnings for this sender again; warnings already on its mail go away.
     TrustSender {

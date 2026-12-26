@@ -227,6 +227,11 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<String>,
+    /// The bundle this conversation belongs to (Smart Inbox "Notifications" only). Clients show
+    /// two or more of the same bundle as one row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bundle: Option<Bundle>,
 }
 
 /// Why a thread returned to the top of the inbox.
@@ -287,6 +292,36 @@ pub struct TrackerHit {
     pub host: String,
     /// How it was found.
     pub kind: TrackerKind,
+}
+
+/// A group of repetitive automated mail that the inbox collapses into one row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Bundle {
+    /// Receipts, invoices and payment confirmations.
+    Receipts,
+    /// Shipping and delivery updates.
+    Deliveries,
+    /// Code and developer notifications (GitHub, CI, package registries).
+    Dev,
+}
+
+/// What the user decided about one sender's bundling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum BundleChoice {
+    /// Let Mael decide (forget the override).
+    Auto,
+    /// Never bundle this sender.
+    Never,
+    /// Always bundle this sender as receipts.
+    Receipts,
+    /// Always bundle this sender as deliveries.
+    Deliveries,
+    /// Always bundle this sender as code and dev.
+    Dev,
 }
 
 /// Why a message looks suspicious.

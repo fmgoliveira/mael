@@ -616,6 +616,16 @@ async fn categorize_new_threads(
         let from_self = context.from_self;
         let category = categorize(&signals, &context);
         set_category(conn, &ctx.user_id, &thread_id, category).await?;
+        if category == mael_proto::Category::Notifications {
+            crate::bundles::assign(
+                conn,
+                &ctx.user_id,
+                &thread_id,
+                &signals.from,
+                &signals.subject,
+            )
+            .await?;
+        }
         if ctx.live && role == MailboxRole::Inbox && !from_self && !signals.from.is_empty() {
             match sender_policy(conn, &ctx.user_id, &signals.from).await? {
                 SenderPolicy::Block => {

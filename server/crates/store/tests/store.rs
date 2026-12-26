@@ -76,6 +76,7 @@ fn thread(id: &str, account: &str, last_date: i64) -> ThreadRecord {
         muted: false,
         code: None,
         note: None,
+        bundle: None,
     }
 }
 

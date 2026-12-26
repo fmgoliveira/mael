@@ -1,3 +1,4 @@
+import type { Bundle } from '../proto/Bundle';
 import type { Category } from '../proto/Category';
 import type { ThreadSummary } from '../proto/ThreadSummary';
 import type { Density, SmartInboxMode } from '../settings.svelte';
@@ -26,6 +27,21 @@ export type Entry =
       unread: number;
       ids: string[];
     }
+  | {
+      /** Two or more automated conversations of one bundle (Receipts, Deliveries, Code & dev). */
+      kind: 'bundle';
+      /** `b:<bundle>`: also the cursor id, so keyboard navigation treats the row as one item. */
+      key: string;
+      bundle: Bundle;
+      title: string;
+      summary: string;
+      count: number;
+      unread: number;
+      /** Epoch ms of its newest conversation. */
+      date: number;
+      expanded: boolean;
+      ids: string[];
+    }
   | { kind: 'thread'; key: string; thread: ThreadSummary }
   /** Separates the bundled categories from the people mail below them. */
   | { kind: 'section'; key: string; title: string }
@@ -50,6 +66,18 @@ export const GROUP_TITLES: Record<Group, string> = {
 };
 const COLLAPSIBLE: Group[] = ['pinned', 'invitations', 'notifications', 'newsletters'];
 
+/** Bundles in the order they are offered in Settings. */
+export const BUNDLES: readonly Bundle[] = ['receipts', 'deliveries', 'dev'];
+export const BUNDLE_TITLES: Record<Bundle, string> = {
+  receipts: 'Receipts',
+  deliveries: 'Deliveries',
+  dev: 'Code & dev',
+};
+/** A bundle needs at least this many conversations to become a row; fewer stay normal rows. */
+export const BUNDLE_MIN = 2;
+export const bundleKey = (b: Bundle): string => `b:${b}`;
+export const isBundleKey = (id: string | null | undefined): boolean => !!id && id.startsWith('b:');
+
 /** Row heights in px for each density (tokens `size-row-compact`, `size-row-cozy`, `size-row`). */
 export const ROW_HEIGHT: Record<Density, number> = { compact: 36, cozy: 52, comfortable: 68 };
 export const HEADER_HEIGHT = 44;
@@ -66,7 +94,8 @@ export function entryHeight(kind: string, density: Density): number {
   if (kind === 'section') return SECTION_HEIGHT;
   if (kind === 'day') return DAY_HEIGHT;
   // At least 44 px, but never as tall as a three-line comfortable row: a bundle is one line.
-  if (kind === 'stack') return Math.max(STACK_HEIGHT, Math.min(ROW_HEIGHT[density], 56));
+  if (kind === 'stack' || kind === 'bundle')
+    return Math.max(STACK_HEIGHT, Math.min(ROW_HEIGHT[density], 56));
   return ROW_HEIGHT[density];
 }
 
@@ -78,6 +107,10 @@ export interface SmartOptions {
   tab: Category;
   /** Put "Today / Yesterday / weekday / Before" labels between the dated threads. */
   dates?: boolean;
+  /** Bundles the user switched off are shown as normal rows (default: all on). */
+  bundlesOff?: readonly Bundle[];
+  /** Bundle keys (`b:receipts`) currently opened to show their conversations. */
+  expanded?: readonly string[];
   /** Epoch ms treated as now (tests). */
   now?: number;
 }
@@ -116,18 +149,63 @@ export function dayLabel(epochMs: number, now: number, weekStart = 1): string {
 }
 
 /** Appends `list` (newest first) as thread entries, with a date label wherever the section changes. */
-function pushThreads(out: Entry[], list: readonly ThreadSummary[], o: SmartOptions): void {
+function pushThreads(
+  out: Entry[],
+  list: readonly ThreadSummary[],
+  o: SmartOptions,
+  bundled = false,
+): void {
   const now = o.now ?? Date.now();
   const weekStart = localeWeekStart();
+  const groups = bundled ? bundleGroups(list, o) : new Map<Bundle, ThreadSummary[]>();
+  const placed = new Set<Bundle>();
   let last = '';
   for (const t of list) {
+    const b = t.bundle && groups.has(t.bundle) ? t.bundle : null;
+    if (b && placed.has(b)) continue;
     if (o.dates) {
       const label = dayLabel(t.last_date, now, weekStart);
       if (label !== last) out.push({ kind: 'day', key: `d:${label}`, title: label });
       last = label;
     }
-    out.push({ kind: 'thread', key: t.id, thread: t });
+    if (!b) {
+      out.push({ kind: 'thread', key: t.id, thread: t });
+      continue;
+    }
+    // The bundle sits where its newest conversation would; opened, its conversations follow.
+    placed.add(b);
+    const members = groups.get(b)!;
+    const expanded = (o.expanded ?? []).includes(bundleKey(b));
+    out.push({
+      kind: 'bundle',
+      key: bundleKey(b),
+      bundle: b,
+      title: BUNDLE_TITLES[b],
+      summary: stackSummary(members),
+      count: members.length,
+      unread: members.reduce((n, m) => n + (m.unread ? 1 : 0), 0),
+      date: members[0]!.last_date,
+      expanded,
+      ids: members.map((m) => m.id),
+    });
+    if (expanded) for (const m of members) out.push({ kind: 'thread', key: m.id, thread: m });
   }
+}
+
+/** The conversations of each bundle that has enough of them (and is switched on), newest first. */
+function bundleGroups(
+  list: readonly ThreadSummary[],
+  o: SmartOptions,
+): Map<Bundle, ThreadSummary[]> {
+  const all = new Map<Bundle, ThreadSummary[]>();
+  for (const t of list) {
+    if (!t.bundle || o.bundlesOff?.includes(t.bundle)) continue;
+    const l = all.get(t.bundle);
+    if (l) l.push(t);
+    else all.set(t.bundle, [t]);
+  }
+  for (const [b, l] of all) if (l.length < BUNDLE_MIN) all.delete(b);
+  return all;
 }
 
 /** "GitHub, Revolut and 11 more" from the first participants of the newest threads. */
@@ -171,7 +249,7 @@ export function buildEntries(threads: readonly ThreadSummary[], o: SmartOptions)
   const out: Entry[] = [];
   if (o.mode === 'tabs') {
     pushGroup(out, 'pinned', pinned, o, false);
-    pushThreads(out, byCat.get(o.tab) ?? [], o);
+    pushThreads(out, byCat.get(o.tab) ?? [], o, o.tab === 'notifications');
     return out;
   }
   // Rows (Spark style): Pinned, then one row per bundled category, then the people mail underneath.
@@ -227,7 +305,7 @@ function pushGroup(
     });
     return;
   }
-  for (const t of list) out.push({ kind: 'thread', key: t.id, thread: t });
+  pushThreads(out, list, { ...o, dates: false }, group === 'notifications');
 }
 
 /** Vertical offsets of each entry plus the total height. */
@@ -259,6 +337,16 @@ export function indexAt(tops: Float64Array, y: number): number {
 /** The thread ids a user can step through with J/K, in display order (stacked rows are skipped). */
 export function navigableIds(entries: readonly Entry[]): string[] {
   const ids: string[] = [];
-  for (const e of entries) if (e.kind === 'thread') ids.push(e.thread.id);
+  for (const e of entries) {
+    if (e.kind === 'thread') ids.push(e.thread.id);
+    else if (e.kind === 'bundle') ids.push(e.key);
+  }
   return ids;
+}
+
+/** Bundle row key → the conversations it holds, so actions on the row apply to all of them. */
+export function bundleMembers(entries: readonly Entry[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const e of entries) if (e.kind === 'bundle') out[e.key] = e.ids;
+  return out;
 }

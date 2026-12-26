@@ -199,18 +199,24 @@
       "thread_id": "t1"
     },
     {
-      "email": "friend@example.com",
+      "choice": "receipts",
+      "email": "orders@example.com",
       "id": "o22",
+      "op": "set_bundle"
+    },
+    {
+      "email": "friend@example.com",
+      "id": "o23",
       "op": "trust_sender"
     },
     {
-      "id": "o23",
+      "id": "o24",
       "mark_done": true,
       "op": "unsubscribe",
       "thread_id": "t1"
     },
     {
-      "id": "o24",
+      "id": "o25",
       "key": "density",
       "op": "set_setting",
       "value": {

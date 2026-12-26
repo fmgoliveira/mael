@@ -121,6 +121,10 @@ fn all_ops() -> Vec<Op> {
             thread_id: ThreadId::new("t1"),
             text: "call back on Monday".into(),
         },
+        Op::SetBundle {
+            email: "orders@example.com".into(),
+            choice: BundleChoice::Receipts,
+        },
         Op::TrustSender {
             email: "friend@example.com".into(),
         },
@@ -163,6 +167,7 @@ fn all_ops() -> Vec<Op> {
             | Op::AllowSender { .. }
             | Op::TrustSender { .. }
             | Op::SetNote { .. }
+            | Op::SetBundle { .. }
             | Op::Unsubscribe { .. }
             | Op::SetSetting { .. } => {}
         }
@@ -270,6 +275,7 @@ fn changes_response_snapshot() {
                 muted: false,
                 code: None,
                 note: None,
+                bundle: None,
             }],
             ..Upserts::default()
         },

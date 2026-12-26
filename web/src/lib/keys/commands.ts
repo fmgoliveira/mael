@@ -9,6 +9,7 @@ import { settings, type KeyPreset } from '../settings.svelte';
 import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
 import { openSearch } from '../search/search.svelte';
+import { isBundleKey } from '../store/smart';
 import { ui } from '../ui.svelte';
 import type { IconName } from '../components/icons';
 
@@ -36,6 +37,10 @@ export function keysFor(c: Command, preset: KeyPreset): string[] {
 const here = () => (router.route.name === 'mail' ? router.route : null);
 
 function open(threadId: string | null): void {
+  if (isBundleKey(threadId)) {
+    ui.toggleBundle(threadId!);
+    return;
+  }
   const r = here();
   if (r) router.go({ name: 'mail', view: r.view, threadId });
 }
@@ -43,7 +48,7 @@ function open(threadId: string | null): void {
 /** Moves the cursor; when a conversation is open the reader follows, like Spark. */
 function step(delta: number): void {
   const id = list.move(delta);
-  if (id && here()?.threadId) open(id);
+  if (id && !isBundleKey(id) && here()?.threadId) open(id);
 }
 
 async function replyTo(kind: 'reply' | 'reply_all' | 'forward'): Promise<void> {

@@ -376,6 +376,7 @@ impl OpsEngine {
                     .await
             }
             Op::Pin { thread_ids, pinned } => self.pin(user_id, thread_ids, *pinned).await,
+            Op::SetBundle { email, choice } => self.set_bundle(user_id, email, *choice).await,
             Op::SetNote { thread_id, text } => self.set_note(user_id, thread_id, text).await,
             Op::SetCategory {
                 thread_ids,
@@ -592,7 +593,31 @@ impl OpsEngine {
             mael_store::threads::set_category(&mut tx, user_id, &t, category)
                 .await
                 .map_err(db)?;
+            if category == Category::Notifications {
+                crate::bundles::assign_thread(&mut tx, user_id, &t)
+                    .await
+                    .map_err(db)?;
+            }
         }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    /// Chooses how one sender is bundled and re-evaluates their conversations. Local only.
+    async fn set_bundle(
+        &self,
+        user_id: &str,
+        email: &str,
+        choice: mael_proto::BundleChoice,
+    ) -> Result<(), Failure> {
+        if email.trim().is_empty() || email.len() > 320 {
+            return Err("this sender has no address".into());
+        }
+        let mut tx = self.store.begin().await.map_err(db)?;
+        crate::bundles::set_sender_bundle(&mut tx, user_id, email, choice)
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.store.announce().await;
         Ok(())

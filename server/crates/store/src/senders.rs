@@ -46,6 +46,41 @@ pub async fn set_category_override(
     Ok(())
 }
 
+/// How the user wants a sender bundled: `none` (never), a bundle name, or `None` (automatic).
+pub async fn bundle_override(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar::<_, Option<String>>(
+        "SELECT bundle FROM sender_policy WHERE user_id = ?1 AND email = ?2 AND deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .fetch_optional(conn)
+    .await?
+    .flatten())
+}
+
+/// Remembers how a sender is bundled (`None` forgets the choice).
+pub async fn set_bundle_override(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    email: &str,
+    choice: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO sender_policy (user_id, email, bundle) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id, email) DO UPDATE SET bundle = excluded.bundle, deleted = 0",
+    )
+    .bind(user_id)
+    .bind(email.to_ascii_lowercase())
+    .bind(choice)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Forgets the category the user chose for a sender.
 pub async fn clear_category_override(
     conn: &mut SqliteConnection,
