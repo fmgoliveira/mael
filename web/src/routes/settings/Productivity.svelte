@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../../lib/components/Button.svelte';
   import Dropdown from '../../lib/components/Dropdown.svelte';
   import {
     settings,
@@ -7,6 +8,7 @@
     bundleSettingKey,
     gatekeeperKey,
   } from '../../lib/settings.svelte';
+  import { router } from '../../lib/router.svelte';
   import { BUNDLES, BUNDLE_TITLES } from '../../lib/store/smart';
   import { mail } from '../../lib/sync/mail.svelte';
 
@@ -81,6 +83,23 @@
         ]}
         onchange={(v) => settings.setPref(BLOCK_ACTION, v)}
       />
+    </div>
+  </div>
+
+  <h3 class="s-label">Newsletter cleanup</h3>
+  <p class="s-hint">
+    See which mailing lists send you the most and which you never open, then unsubscribe and move
+    their mail to Trash in one go.
+  </p>
+  <div class="s-card">
+    <div class="s-row">
+      <div class="grow">
+        <div class="name">Newsletter cleanup</div>
+        <div class="sub">Volume and open rate per sender, bulk unsubscribe and Trash</div>
+      </div>
+      <Button size="sm" onclick={() => router.go({ name: 'settings', section: 'cleanup' })}>
+        Open
+      </Button>
     </div>
   </div>
 

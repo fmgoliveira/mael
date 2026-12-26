@@ -49,6 +49,7 @@ sealed interface Action {
     @Serializable @SerialName("mark_read") data object MarkRead : Action
     @Serializable @SerialName("move") data class Move(@SerialName("mailbox_id") val mailboxId: MailboxId) : Action
     @Serializable @SerialName("set_category") data class SetCategory(val category: Category) : Action
+    @Serializable @SerialName("trash") data object Trash : Action
     @Serializable @SerialName("mute") data object Mute : Action
 }
 
