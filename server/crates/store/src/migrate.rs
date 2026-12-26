@@ -71,22 +71,22 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0019_provider_scheduled.sql"),
     ),
     (
-        "0022_trackers",
-        include_str!("../migrations/0022_trackers.sql"),
+        "0023_trackers",
+        include_str!("../migrations/0023_trackers.sql"),
     ),
     (
-        "0023_warnings",
-        include_str!("../migrations/0023_warnings.sql"),
+        "0024_warnings",
+        include_str!("../migrations/0024_warnings.sql"),
     ),
-    ("0024_code", include_str!("../migrations/0024_code.sql")),
-    ("0025_notes", include_str!("../migrations/0025_notes.sql")),
+    ("0025_code", include_str!("../migrations/0025_code.sql")),
+    ("0026_notes", include_str!("../migrations/0026_notes.sql")),
     (
-        "0026_bundles",
-        include_str!("../migrations/0026_bundles.sql"),
+        "0027_bundles",
+        include_str!("../migrations/0027_bundles.sql"),
     ),
     (
-        "0027_cleanup",
-        include_str!("../migrations/0027_cleanup.sql"),
+        "0028_cleanup",
+        include_str!("../migrations/0028_cleanup.sql"),
     ),
 ];
 
