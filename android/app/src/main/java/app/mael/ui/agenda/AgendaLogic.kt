@@ -112,3 +112,35 @@ fun preselect(slots: List<FreeSlot>, zone: ZoneId, n: Int = 5): Set<Int> {
     }
     return out
 }
+
+/** "30 min", "1 h", "1 h 30 min"; null for all-day events. */
+fun durationText(e: CalendarEvent): String? {
+    if (e.allDay) return null
+    val min = ((e.endMs - e.startMs) / 60_000).toInt().coerceAtLeast(0)
+    if (min < 60) return "$min min"
+    val h = min / 60
+    val m = min % 60
+    return if (m == 0) "$h h" else "$h h $m min"
+}
+
+/** "Happening now", "Ended", "In 25 min" or "In 2 h 10 min"; null for all-day events and for later days. */
+fun whenText(e: CalendarEvent, now: Long): String? {
+    if (e.allDay) return null
+    if (now >= e.endMs) return "Ended"
+    if (now >= e.startMs) return "Happening now"
+    val min = ((e.startMs - now + 59_999) / 60_000).toInt()
+    if (min >= 24 * 60) return null
+    if (min < 60) return "In $min min"
+    val h = min / 60
+    val m = min % 60
+    return if (m == 0) "In $h h" else "In $h h $m min"
+}
+
+/** The person's answer to the invitation as a word; null when there is none to show. */
+fun responseLabel(r: app.mael.data.proto.EventResponse): String? = when (r) {
+    app.mael.data.proto.EventResponse.Accepted -> "Accepted"
+    app.mael.data.proto.EventResponse.Tentative -> "Maybe"
+    app.mael.data.proto.EventResponse.Declined -> "Declined"
+    app.mael.data.proto.EventResponse.NeedsAction -> "Not answered"
+    app.mael.data.proto.EventResponse.None -> null
+}

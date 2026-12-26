@@ -17,8 +17,7 @@
 
   let { oninsert, onclose }: { oninsert: (html: string) => void; onclose: () => void } = $props();
 
-  const RANGES = [3, 5, 7];
-  const LENGTHS = [15, 30, 45, 60];
+  const RANGE_OPTIONS = [3, 5, 7].map((n) => ({ value: String(n), label: `${n} working days` }));
   const CUSTOM = Array.from({ length: 48 }, (_, i) => (i + 1) * 5).map((m) => ({
     value: String(m),
     label: m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`,
@@ -26,7 +25,6 @@
 
   let days = $state(5);
   let duration = $state(30);
-  let custom = $state(false);
   let data = $state<FreeSlots | null>(null);
   let ticked = $state<number[]>([]);
   let loading = $state(true);
@@ -61,7 +59,27 @@
     }
   }
 
+  // Fixed to the viewport, anchored under (or, when there is more room, above) the toolbar button,
+  // and never taller than the room it has: the list scrolls, the buttons stay visible, also in
+  // small and pop-out composer windows.
+  let pop = $state<HTMLElement>();
+  let pos = $state('');
+  function place() {
+    const host = pop?.parentElement;
+    if (!host) return;
+    const r = host.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < 340 && above > below;
+    const room = Math.max(160, up ? above : below);
+    const right = Math.max(12, window.innerWidth - r.right);
+    pos = `right:${right}px;max-height:${room}px;${
+      up ? `bottom:${window.innerHeight - r.top + 4}px` : `top:${r.bottom + 4}px`
+    }`;
+  }
+
   onMount(() => {
+    place();
     // The hours are in this zone; the first use saves the device's zone so every device agrees.
     if (typeof settings.prefs[ZONE] !== 'string') settings.setPref(ZONE, deviceZone());
     if (calendar.enabled) void load();
@@ -72,9 +90,8 @@
     days = n;
     void load();
   }
-  function setDuration(m: number, isCustom = false) {
+  function setDuration(m: number) {
     duration = m;
-    custom = isCustom;
     void load();
   }
   function toggle(i: number) {
@@ -94,7 +111,16 @@
   }
 </script>
 
-<div class="pop" role="dialog" aria-label="Insert availability" tabindex="-1" onkeydown={onkey}>
+<svelte:window onresize={place} />
+<div
+  class="pop"
+  role="dialog"
+  aria-label="Insert availability"
+  tabindex="-1"
+  onkeydown={onkey}
+  bind:this={pop}
+  style={pos}
+>
   {#if !calendar.enabled}
     <p class="lead">Your calendar is not connected yet.</p>
     <p class="sub">
@@ -112,53 +138,28 @@
       </Button>
     </div>
   {:else}
-    <div class="group" role="group" aria-label="Look ahead">
+    <div class="group">
       <span class="cap">Next</span>
-      {#each RANGES as n (n)}
-        <button
-          type="button"
-          class="chip"
-          class:on={days === n}
-          aria-pressed={days === n}
-          onclick={() => setDays(n)}
-        >
-          {n} days
-        </button>
-      {/each}
-    </div>
-    <div class="group" role="group" aria-label="Length">
-      <span class="cap">Length</span>
-      {#each LENGTHS as m (m)}
-        <button
-          type="button"
-          class="chip"
-          class:on={!custom && duration === m}
-          aria-pressed={!custom && duration === m}
-          onclick={() => setDuration(m)}
-        >
-          {m} min
-        </button>
-      {/each}
-      <button
-        type="button"
-        class="chip"
-        class:on={custom}
-        aria-pressed={custom}
-        onclick={() => setDuration(custom ? duration : 90, true)}
-      >
-        Custom
-      </button>
-    </div>
-    {#if custom}
-      <div class="group">
+      <div class="pick">
         <Dropdown
-          label="Custom length"
-          value={String(duration)}
-          options={CUSTOM}
-          onchange={(v) => setDuration(Number(v), true)}
+          label="Look ahead"
+          value={String(days)}
+          options={RANGE_OPTIONS}
+          onchange={(v) => setDays(Number(v))}
         />
       </div>
-    {/if}
+    </div>
+    <div class="group">
+      <span class="cap">Length</span>
+      <div class="pick">
+        <Dropdown
+          label="Length"
+          value={String(duration)}
+          options={CUSTOM}
+          onchange={(v) => setDuration(Number(v))}
+        />
+      </div>
+    </div>
 
     <div class="list" aria-live="polite" aria-busy={loading}>
       {#if failed}
@@ -195,13 +196,10 @@
 
 <style>
   .pop {
-    position: absolute;
+    position: fixed;
     z-index: 20;
-    top: 100%;
-    right: 0;
     width: 320px;
     max-width: calc(100vw - 24px);
-    margin-top: 4px;
     padding: var(--space-3);
     display: flex;
     flex-direction: column;
@@ -223,26 +221,21 @@
     color: var(--ink-muted);
     font-size: 12px;
   }
-  .chip {
-    min-height: 44px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-pill);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-    color: var(--ink-muted);
+  .pick {
+    flex: 1;
+    min-width: 0;
   }
-  .chip.on {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-  .chip:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+  /* The list takes whatever height is left, so the buttons below it are always visible. */
   .list {
-    min-height: 60px;
+    flex: 1 1 auto;
+    min-height: 0;
     max-height: 280px;
     overflow-y: auto;
+  }
+  .group,
+  .foot,
+  .zone {
+    flex: none;
   }
   ul {
     list-style: none;

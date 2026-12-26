@@ -13,6 +13,7 @@
   import { ui } from '../../lib/ui.svelte';
   import { list } from '../../lib/list.svelte';
   import AgendaPanel from '../../lib/components/AgendaPanel.svelte';
+  import { slotOpen } from '../../lib/motion';
   import { calendar } from '../../lib/calendar/calendar.svelte';
 
   let { view, threadId }: { view: string; threadId: string | null } = $props();
@@ -147,7 +148,9 @@
       </section>
     {/if}
     {#if agendaOn}
-      <AgendaPanel onclose={() => calendar.togglePanel()} />
+      <div class="agenda-slot" transition:slotOpen={{ width: 280 }}>
+        <AgendaPanel onclose={() => calendar.togglePanel()} />
+      </div>
     {/if}
   </main>
 </div>
@@ -188,6 +191,12 @@
       0 0 0 1px var(--line),
       var(--shadow-sm);
     overflow: hidden;
+  }
+  .agenda-slot {
+    display: flex;
+    flex: none;
+    min-height: 0;
+    width: 280px;
   }
   .narrow .panel {
     margin: 0;
