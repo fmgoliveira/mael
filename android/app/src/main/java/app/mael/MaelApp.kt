@@ -16,6 +16,7 @@ import java.net.URLEncoder
 import app.mael.data.auth.AuthRepository
 import app.mael.data.auth.KeystoreSessionStore
 import app.mael.data.db.MaelDatabase
+import app.mael.data.proto.CalendarState
 import app.mael.data.db.RoomMailCache
 import app.mael.data.mail.Actions
 import app.mael.data.mail.Toast
@@ -151,7 +152,7 @@ class AppContainer(private val app: Application) {
         scope.launch {
             runCatching { settingsApi.agendaStatus() }.onSuccess { s ->
                 calendarEnabled.value = s.anyEnabled
-                calendarNeedsReconnect.value = s.accounts.filter { it.state == app.mael.data.proto.CalendarState.NeedsReconnect }.map { it.accountId }.toSet()
+                calendarNeedsReconnect.value = s.accounts.filter { it.state == CalendarState.NeedsReconnect }.map { it.accountId }.toSet()
             }
         }
     }

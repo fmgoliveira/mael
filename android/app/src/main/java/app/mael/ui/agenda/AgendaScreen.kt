@@ -39,6 +39,7 @@ import app.mael.AppContainer
 import app.mael.data.net.MaelJson
 import app.mael.data.proto.Agenda
 import app.mael.data.proto.CalendarEvent
+import app.mael.data.proto.CalendarState
 import app.mael.data.proto.Provider
 import app.mael.ui.components.Button
 import app.mael.ui.components.ButtonSize
@@ -135,7 +136,7 @@ fun AgendaScreen(container: AppContainer, onBack: () -> Unit) {
                     day("Today", first, now, zone) { picked = it }
                     if (second != null) day("Tomorrow", second, now, zone) { picked = it }
                     if (error) item { Note("Could not refresh. Showing the last answer.") }
-                    if (a.status.accounts.any { it.state == app.mael.data.proto.CalendarState.NeedsReconnect }) {
+                    if (a.status.accounts.any { it.state == CalendarState.NeedsReconnect }) {
                         item { Note("Some accounts do not share their calendar yet. Reconnect them in Settings → Accounts.") }
                     }
                 }
