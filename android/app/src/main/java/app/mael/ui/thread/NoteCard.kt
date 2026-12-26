@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +30,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,9 +69,20 @@ fun noteChanged(saved: String?, text: String): Boolean = saved.orEmpty().trim() 
  */
 @OptIn(FlowPreview::class)
 @Composable
-internal fun NoteCard(threadId: String, note: String?, onSave: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun NoteCard(
+    threadId: String,
+    note: String?,
+    onSave: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** True when the card was just added by "Add private note": open and take focus. */
+    autoFocus: Boolean = false,
+    /** The note was left empty, so the card can go away again. */
+    onEmpty: () -> Unit = {},
+) {
     val colors = MaelTheme.colors
-    var open by rememberSaveable(threadId) { mutableStateOf(!note.isNullOrEmpty()) }
+    var open by rememberSaveable(threadId) { mutableStateOf(true) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) { if (autoFocus) { open = true; withFrameNanos { }; runCatching { focusRequester.requestFocus() } } }
     val text = rememberTextFieldState(note.orEmpty())
     var focused by remember { mutableStateOf(false) }
     var sent by remember(threadId) { mutableStateOf(note) }
@@ -136,8 +150,12 @@ internal fun NoteCard(threadId: String, note: String?, onSave: (String) -> Unit,
                 modifier = Modifier
                     .padding(start = MaelSpacing.space3, end = MaelSpacing.space3, bottom = MaelSpacing.space3)
                     .semantics { contentDescription = "Private note" }
+                    .focusRequester(focusRequester)
                     .onFocusChanged {
-                        if (focused && !it.hasFocus) save(text.text.toString())
+                        if (focused && !it.hasFocus) {
+                            save(text.text.toString())
+                            if (text.text.isBlank()) onEmpty()
+                        }
                         focused = it.hasFocus
                     },
                 minHeight = 88.dp,
