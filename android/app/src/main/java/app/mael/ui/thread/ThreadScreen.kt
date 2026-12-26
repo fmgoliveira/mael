@@ -128,6 +128,8 @@ fun ThreadScreen(
     val accounts by produceState(emptyList<Account>()) { container.mail.accounts.collect { value = it } }
     var snoozing by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var addingNote by remember(threadId) { mutableStateOf(false) }
+    var noteAsked by remember(threadId) { mutableStateOf(false) }
     var labelError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<PickerKind?>(null) }
     LaunchedEffect(Unit) {
@@ -186,7 +188,15 @@ fun ThreadScreen(
                                 count = thread.messageCount,
                                 modifier = Modifier.sharedThread(thread.id, always = true),
                             )
-                            NoteCard(threadId = thread.id, note = thread.note, onSave = vm::setNote)
+                            if (!thread.note.isNullOrEmpty() || addingNote) {
+                                NoteCard(
+                                    threadId = thread.id,
+                                    note = thread.note,
+                                    onSave = vm::setNote,
+                                    autoFocus = noteAsked,
+                                    onEmpty = { if (thread.note.isNullOrEmpty()) { addingNote = false; noteAsked = false } },
+                                )
+                            }
                         }
                     },
                 ) { i, m ->
@@ -238,6 +248,9 @@ fun ThreadScreen(
         MenuItem("Move to…", onClick = { more = false; picking = PickerKind.Move }, icon = MaelIcons.Folder)
         MenuItem("Labels…", onClick = { more = false; picking = PickerKind.Label }, icon = MaelIcons.Tag)
         MenuItem("Mark as unread", onClick = { more = false; vm.markUnread(onBack) }, icon = MaelIcons.Mail)
+        if (thread?.let { it.note.isNullOrEmpty() } == true && !addingNote) {
+            MenuItem("Add private note", onClick = { more = false; addingNote = true; noteAsked = true }, icon = MaelIcons.Note)
+        }
         val sender = thread?.participants?.firstOrNull()?.email
         if (thread?.category == Category.Notifications && sender != null) {
             MenuItem("Never bundle this sender", onClick = { more = false; vm.setBundle(sender, BundleChoice.Never) }, icon = MaelIcons.X)

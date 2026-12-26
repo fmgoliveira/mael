@@ -56,8 +56,8 @@ class Ui {
       : [...this.expandedBundles, key];
   }
 
-  /** Bumped when "Add private note" is chosen, so the open conversation expands its note and focuses it. */
-  noteFocus = $state(0);
+  /** "Add private note": the conversation whose note card should open and take focus. */
+  noteRequest = $state<{ id: string } | null>(null);
 
   /** Bumped each time search is requested, so the field can take focus again. */
   searchFocus = $state(0);

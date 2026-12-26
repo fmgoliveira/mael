@@ -183,7 +183,7 @@ export const commands: Command[] = [
       const id = here()?.threadId ?? list.targets()[0];
       if (!id) return;
       if (!here()?.threadId) open(id);
-      ui.noteFocus++;
+      ui.noteRequest = { id };
     },
   },
   {

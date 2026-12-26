@@ -2,13 +2,24 @@
   import { untrack } from 'svelte';
   import * as actions from '../actions';
   import { MAX_NOTE_CHARS, noteChanged, notePreview } from '../mail/notes';
-  import { ui } from '../ui.svelte';
   import Icon from './Icon.svelte';
 
-  let { threadId, note }: { threadId: string; note: string | undefined } = $props();
+  let {
+    threadId,
+    note,
+    focusTick = 0,
+    onempty,
+  }: {
+    threadId: string;
+    note: string | undefined;
+    /** Goes up when the card is asked to open and take focus ("Add private note"). */
+    focusTick?: number;
+    /** The note was left empty, so the card can go away again. */
+    onempty?: () => void;
+  } = $props();
 
   let text = $state(untrack(() => note ?? ''));
-  let open = $state(untrack(() => !!note));
+  let open = $state(true);
   let focused = $state(false);
   let box: HTMLTextAreaElement | undefined = $state();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,11 +51,9 @@
   // Leaving the conversation never loses a half-typed note.
   $effect(() => () => save());
 
-  // "Add private note" (command palette) opens the card and focuses it.
-  let seen = untrack(() => ui.noteFocus);
+  // "Add private note" opens the card and focuses it (also when the card has just appeared).
   $effect(() => {
-    if (ui.noteFocus === seen) return;
-    seen = ui.noteFocus;
+    if (focusTick <= 0) return;
     open = true;
     queueMicrotask(() => box?.focus());
   });
@@ -81,6 +90,7 @@
       onblur={() => {
         focused = false;
         save();
+        if (!text.trim()) onempty?.();
       }}></textarea>
     {#if text.length > MAX_NOTE_CHARS - 500}
       <p class="count">{text.length} / {MAX_NOTE_CHARS}</p>

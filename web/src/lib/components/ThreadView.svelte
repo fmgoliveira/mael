@@ -29,6 +29,22 @@
   /** Per-message override of the default expanded state. */
   let toggled = $state<Record<string, boolean>>({});
   let starOverride = $state<boolean | null>(null);
+  /** The private note card shows once there is a note, or while one is being added. */
+  let addingNote = $state(false);
+  let noteFocusTick = $state(0);
+  $effect(() => {
+    void threadId;
+    addingNote = false;
+    noteFocusTick = 0;
+  });
+  // "Add private note" asks for this conversation's card, also when it was opened just now.
+  $effect(() => {
+    const req = ui.noteRequest;
+    if (!req || req.id !== threadId) return;
+    ui.noteRequest = null;
+    addingNote = true;
+    noteFocusTick++;
+  });
 
   // Load (and reload when the thread gains messages).
   $effect(() => {
@@ -217,13 +233,33 @@
               onchange={(v) => actions.remind([threadId], Number(v))}
             />
           {/if}
+          {#if !thread.note && !addingNote}
+            <button
+              class="addlabel"
+              onclick={() => {
+                addingNote = true;
+                noteFocusTick++;
+              }}
+            >
+              <Icon name="note" size={12} />Add private note
+            </button>
+          {/if}
           <span class="count">
             {thread.message_count}
             {thread.message_count === 1 ? 'message' : 'messages'}
           </span>
         </div>
 
-        <NoteCard {threadId} note={thread.note} />
+        {#if thread.note || addingNote}
+          <NoteCard
+            {threadId}
+            note={thread.note}
+            focusTick={noteFocusTick}
+            onempty={() => {
+              if (!thread.note) addingNote = false;
+            }}
+          />
+        {/if}
 
         {#if thread.screened}
           <div class="banner m-banner" role="status">
