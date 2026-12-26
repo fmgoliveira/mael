@@ -1,5 +1,7 @@
 import type { BrowserContext, Page, Route } from '@playwright/test';
 import type { Account } from '../src/lib/proto/Account';
+import type { Agenda } from '../src/lib/proto/Agenda';
+import type { FreeSlots } from '../src/lib/proto/FreeSlots';
 import type { Draft } from '../src/lib/proto/Draft';
 import type { Rule } from '../src/lib/proto/Rule';
 import type { ScheduledSend } from '../src/lib/proto/ScheduledSend';
@@ -46,6 +48,12 @@ const subjects = [
 ];
 
 export class MockServer {
+  /** Answer of `GET /agenda`: no calendar by default; tests turn it on. */
+  agenda: Agenda = { events: [], status: { accounts: [], any_enabled: false } };
+  /** Answer of `GET /agenda/free`. */
+  free: FreeSlots = { slots: [], time_zone: 'Europe/Lisbon', synced_at: Date.now() };
+  /** Query strings of the `/agenda/free` calls. */
+  freeQueries: string[] = [];
   /** Answer of `GET /status`: healthy by default; tests change it. */
   status: StatusResponse = {
     attention: { level: 'ok', reasons: [] },
@@ -356,6 +364,12 @@ export async function installMock(
       ]);
     }
     if (path === '/status') return json(route, server.status);
+    if (path === '/agenda') return json(route, server.agenda);
+    if (path === '/agenda/status') return json(route, server.agenda.status);
+    if (path === '/agenda/free') {
+      server.freeQueries.push(url.search);
+      return json(route, server.free);
+    }
     if (path === '/changes') {
       const since = Number(url.searchParams.get('since') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 500);
