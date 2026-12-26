@@ -71,12 +71,12 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0019_provider_scheduled.sql"),
     ),
     (
-        "0020_compose_check",
-        include_str!("../migrations/0020_compose_check.sql"),
+        "0021_compose_check",
+        include_str!("../migrations/0021_compose_check.sql"),
     ),
     (
-        "0021_shared_file",
-        include_str!("../migrations/0021_shared_file.sql"),
+        "0022_shared_file",
+        include_str!("../migrations/0022_shared_file.sql"),
     ),
 ];
 

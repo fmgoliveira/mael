@@ -382,8 +382,8 @@ async fn rebuilding_contacts_and_the_migration_backfill_agree_on_who_was_written
     .unwrap();
     // ann + john + bob via the personal address, carl via work.
     assert_eq!(n, 4);
-    // The one-off fill in migration 0020, run again on the same mail, gives the same rows.
-    let sql = include_str!("../../crates/store/migrations/0020_compose_check.sql");
+    // The one-off fill in migration 0021, run again on the same mail, gives the same rows.
+    let sql = include_str!("../../crates/store/migrations/0021_compose_check.sql");
     let fill = &sql[sql.find("INSERT INTO recipient_identity").unwrap()..];
     mael_store::sqlx::query("DELETE FROM recipient_identity")
         .execute(app.state.store.pool())
