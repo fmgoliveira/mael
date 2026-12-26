@@ -8,6 +8,7 @@
   import { Editor } from '@tiptap/core';
   import { editorExtensions, LINK_PATTERN } from '../editor/extensions';
   import Icon from './Icon.svelte';
+  import AvailabilityPopover from './AvailabilityPopover.svelte';
   import { TEXT_COLORS } from '../mail/lightTokens';
   import { toasts } from '../toast.svelte';
   import type { IconName } from './icons';
@@ -53,7 +54,7 @@
   let editor: Editor | undefined = $state.raw();
   /** Bumped on every transaction so the toolbar's active states re-derive. */
   let tick = $state(0);
-  let menu = $state<null | 'color' | 'size' | 'link'>(null);
+  let menu = $state<null | 'color' | 'size' | 'link' | 'availability'>(null);
   let linkText = $state('');
 
   const SIZES = [
@@ -431,7 +432,29 @@
         </form>
       {/if}
     </div>
-    <div class="grp end">
+    <div class="grp end tb-menu-host">
+      <button
+        type="button"
+        class="tb"
+        tabindex="-1"
+        title="Insert availability"
+        aria-label="Insert availability"
+        aria-haspopup="dialog"
+        aria-expanded={menu === 'availability'}
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => (menu = menu === 'availability' ? null : 'availability')}
+      >
+        <Icon name="calendar" size={15} />
+      </button>
+      {#if menu === 'availability'}
+        <AvailabilityPopover
+          oninsert={(html) => run((c) => c.insertContent(html))}
+          onclose={() => {
+            menu = null;
+            editor?.commands.focus();
+          }}
+        />
+      {/if}
       <input
         bind:this={picker}
         type="file"

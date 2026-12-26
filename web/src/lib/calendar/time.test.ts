@@ -23,8 +23,7 @@ function ev(over: Partial<CalendarEvent>): CalendarEvent {
   } as CalendarEvent;
 }
 
-const at = (h: number, m = 0, dayOffset = 0) =>
-  new Date(2027, 0, 12 + dayOffset, h, m).getTime();
+const at = (h: number, m = 0, dayOffset = 0) => new Date(2027, 0, 12 + dayOffset, h, m).getTime();
 
 describe('agenda', () => {
   it('shows today only while something is still to come', () => {

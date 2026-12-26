@@ -15,7 +15,9 @@
   let root: HTMLElement | undefined = $state();
 
   const dayName = (d: Date) =>
-    new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+    new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(
+      d,
+    );
   const empty = (d: AgendaDay) => d.allDay.length === 0 && d.timed.length === 0;
   const providerName = (e: CalendarEvent) =>
     mail.account(e.account_id)?.provider === 'graph' ? 'Outlook' : 'Google Calendar';
@@ -48,9 +50,9 @@
       <span class="bar" style:background="var(--account-{e.color})"></span>
       <span class="txt">
         <span class="title">{e.title || '(no title)'}</span>
-        <span class="when"
-          >{timeRange(e)}{#if state === 'current'}<b class="now"> · now</b>{/if}</span
-        >
+        <span class="when">
+          {timeRange(e)}{#if state === 'current'}<b class="now"> · now</b>{/if}
+        </span>
       </span>
     </button>
   </li>
@@ -75,9 +77,10 @@
                 onclick={(ev) => pick(e, ev)}
               >
                 <span class="bar" style:background="var(--account-{e.color})"></span>
-                <span class="txt"><span class="title">{e.title || '(no title)'}</span>
-                  <span class="when">All day</span></span
-                >
+                <span class="txt">
+                  <span class="title">{e.title || '(no title)'}</span>
+                  <span class="when">All day</span>
+                </span>
               </button>
             </li>
           {/each}

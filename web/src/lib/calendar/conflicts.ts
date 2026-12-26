@@ -7,7 +7,9 @@ export function conflictLine(list: readonly ConflictRef[], locale?: string): str
   const f = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
   const one = (c: ConflictRef) => {
     const title = c.title.trim() || 'Busy';
-    return c.all_day ? `${title}, all day` : `${title}, ${f.format(c.start_ms)} – ${f.format(c.end_ms)}`;
+    return c.all_day
+      ? `${title}, all day`
+      : `${title}, ${f.format(c.start_ms)} – ${f.format(c.end_ms)}`;
   };
   const shown = list.slice(0, MAX_NAMED).map(one);
   const more = list.length - shown.length;

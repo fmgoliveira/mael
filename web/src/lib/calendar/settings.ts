@@ -45,7 +45,9 @@ export const HALF_HOURS: { value: string; label: string }[] = Array.from({ lengt
 export function zoneOptions(current: string): { value: string; label: string }[] {
   let all: string[] = [];
   try {
-    all = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone');
+    all = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf(
+      'timeZone',
+    );
   } catch {
     /* older engines: only the device zone */
   }

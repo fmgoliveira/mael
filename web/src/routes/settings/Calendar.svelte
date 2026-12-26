@@ -69,8 +69,10 @@
             class="day"
             class:on={h.days.includes(i + 1)}
             aria-pressed={h.days.includes(i + 1)}
-            onclick={() => toggleDay(i + 1)}>{name}</button
+            onclick={() => toggleDay(i + 1)}
           >
+            {name}
+          </button>
         {/each}
       </div>
     </div>

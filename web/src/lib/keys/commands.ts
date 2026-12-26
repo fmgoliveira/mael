@@ -352,7 +352,9 @@ export const commands: Command[] = [
     keys: {},
     run: () => {
       if (!calendar.enabled) {
-        toasts.show('No calendar yet. Reconnect a Google or Microsoft account in Settings → Accounts.');
+        toasts.show(
+          'No calendar yet. Reconnect a Google or Microsoft account in Settings → Accounts.',
+        );
         return;
       }
       calendar.togglePanel();
