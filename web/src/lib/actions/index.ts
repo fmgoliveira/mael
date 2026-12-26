@@ -112,6 +112,25 @@ export async function markRead(
   );
 }
 
+/**
+ * Operations that put a conversation back where it was. The server's `label` op refuses system
+ * mailboxes (Inbox, Archive, Trash, ...), so the folder it sat in (Inbox, else Archive) comes back
+ * with a `move` and only its own labels with a `label` op. `remove` are mailboxes to take off again
+ * (system ones need no op: the `move` already leaves them).
+ */
+function restoreOps(t: ThreadSummary, remove: string[]): Op[] {
+  const folder =
+    t.labels.find((l) => mail.mb.roleOf(l) === 'inbox') ??
+    t.labels.find((l) => mail.mb.roleOf(l) === 'archive');
+  const own = t.labels.filter((l) => mail.mb.roleOf(l) === 'custom');
+  const off = remove.filter((l) => mail.mb.roleOf(l) === 'custom');
+  const ops: Op[] = [];
+  if (folder) ops.push({ op: 'move', thread_ids: [t.id], mailbox_id: folder });
+  if (own.length || off.length)
+    ops.push({ op: 'label', thread_ids: [t.id], add: own, remove: off });
+  return ops;
+}
+
 /** Delete (move to Trash). */
 export async function trash(ids?: string[]): Promise<void> {
   const ts = resolve(ids);
@@ -120,10 +139,7 @@ export async function trash(ids?: string[]): Promise<void> {
   leave(tids);
   // Restore every thread's exact previous labels (and pin) on undo.
   const inverse: Op[] = ts.flatMap((t) => {
-    const trashId = mail.mb.find(t.account_id, 'trash');
-    const ops: Op[] = [
-      { op: 'label', thread_ids: [t.id], add: t.labels, remove: trashId ? [trashId] : [] },
-    ];
+    const ops: Op[] = restoreOps(t, []);
     if (t.pinned) ops.push({ op: 'pin', thread_ids: [t.id], pinned: true });
     return ops;
   });
@@ -140,12 +156,7 @@ export async function move(ids: string[] | undefined, mailboxId: string): Promis
   if (!ts.length) return;
   const name = mail.mb.get(mailboxId)?.name ?? 'folder';
   leave(ts.map((t) => t.id));
-  const inverse: Op[] = ts.map((t) => ({
-    op: 'label',
-    thread_ids: [t.id],
-    add: t.labels,
-    remove: [mailboxId],
-  }));
+  const inverse: Op[] = ts.flatMap((t) => restoreOps(t, [mailboxId]));
   await perform(
     { op: 'move', thread_ids: ts.map((t) => t.id), mailbox_id: mailboxId },
     `Moved to ${name}`,

@@ -244,7 +244,7 @@ private fun Marks(thread: ThreadSummary) {
 @Composable
 private fun Status(thread: ThreadSummary) {
     val colors = MaelTheme.colors
-    if (thread.code != null) CodeChip(thread.code)
+    if (thread.code != null) CodeChip(thread.code, compact = true)
     when {
         thread.snoozedUntil != null -> LabelChip("Until ${whenText(thread.snoozedUntil)}", colors.snoozeSoft, colors.snooze)
         thread.wakeReason == WakeReason.Reminder -> LabelChip("No reply yet", colors.accentSoft, colors.accentInk)

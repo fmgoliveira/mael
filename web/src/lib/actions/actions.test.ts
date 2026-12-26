@@ -96,12 +96,8 @@ describe('action → op mapping', () => {
     expect(ops()[0]).toEqual({ op: 'trash', thread_ids: ['2'] });
     toasts.undoLatest();
     await vi.waitFor(() => expect(ops()).toHaveLength(3));
-    expect(ops()[1]).toEqual({
-      op: 'label',
-      thread_ids: ['2'],
-      add: ['inbox-a1'],
-      remove: ['trash-a1'],
-    });
+    // The server's label op refuses system mailboxes, so the inbox comes back with a move.
+    expect(ops()[1]).toEqual({ op: 'move', thread_ids: ['2'], mailbox_id: 'inbox-a1' });
     expect(ops()[2]).toEqual({ op: 'pin', thread_ids: ['2'], pinned: true });
   });
 
@@ -174,18 +170,13 @@ describe('action → op mapping', () => {
     expect(ops()).toEqual([]);
   });
 
-  it('move records the exact previous labels for undo', async () => {
+  it('move undo puts the conversation back in the folder it came from', async () => {
     state.cancelResult = false;
     await actions.move(['1'], 'archive-a1');
     expect(ops()[0]).toEqual({ op: 'move', thread_ids: ['1'], mailbox_id: 'archive-a1' });
     toasts.undoLatest();
     await vi.waitFor(() =>
-      expect(ops()[1]).toEqual({
-        op: 'label',
-        thread_ids: ['1'],
-        add: ['inbox-a1'],
-        remove: ['archive-a1'],
-      }),
+      expect(ops()[1]).toEqual({ op: 'move', thread_ids: ['1'], mailbox_id: 'inbox-a1' }),
     );
   });
 });
