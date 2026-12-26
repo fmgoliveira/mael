@@ -106,6 +106,13 @@ sealed interface Op {
         @SerialName("after_days") val afterDays: Int? = null,
     ) : Op
 
+    /** A private note on a conversation (empty text removes it). Never leaves the server. */
+    @Serializable @SerialName("set_note")
+    data class SetNote(
+        @SerialName("thread_id") val threadId: ThreadId,
+        val text: String,
+    ) : Op
+
     @Serializable @SerialName("cancel_send")
     data class CancelSend(@SerialName("draft_id") val draftId: DraftId) : Op
 
@@ -205,6 +212,7 @@ val Op.threadIds: List<ThreadId>
         is Op.Unsnooze -> threadIds
         is Op.Remind -> threadIds
         is Op.Unsubscribe -> listOf(threadId)
+        is Op.SetNote -> listOf(threadId)
         is Op.CreateLabel, is Op.SaveDraft, is Op.DeleteDraft, is Op.DiscardDraftMessage, is Op.Send, is Op.CancelSend,
         is Op.BlockSender, is Op.AllowSender, is Op.TrustSender, is Op.SetSetting -> emptyList()
     }

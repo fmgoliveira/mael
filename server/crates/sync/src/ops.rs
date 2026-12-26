@@ -376,6 +376,7 @@ impl OpsEngine {
                     .await
             }
             Op::Pin { thread_ids, pinned } => self.pin(user_id, thread_ids, *pinned).await,
+            Op::SetNote { thread_id, text } => self.set_note(user_id, thread_id, text).await,
             Op::SetCategory {
                 thread_ids,
                 category,
@@ -521,6 +522,24 @@ impl OpsEngine {
                 .await
                 .map_err(db)?;
         }
+        tx.commit().await.map_err(db)?;
+        self.store.announce().await;
+        Ok(())
+    }
+
+    /// The `set_note` operation: local only, like pins. The text is never logged.
+    async fn set_note(
+        &self,
+        user_id: &str,
+        thread_id: &mael_proto::ThreadId,
+        text: &str,
+    ) -> Result<(), Failure> {
+        self.load_threads(user_id, std::slice::from_ref(thread_id))
+            .await?;
+        let mut tx = self.store.begin().await.map_err(db)?;
+        mael_store::notes::set_note(&mut tx, user_id, thread_id.as_str(), text, now_ms())
+            .await
+            .map_err(db)?;
         tx.commit().await.map_err(db)?;
         self.store.announce().await;
         Ok(())

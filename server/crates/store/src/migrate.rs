@@ -79,6 +79,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0023_warnings.sql"),
     ),
     ("0024_code", include_str!("../migrations/0024_code.sql")),
+    ("0025_notes", include_str!("../migrations/0025_notes.sql")),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {

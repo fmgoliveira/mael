@@ -3,12 +3,13 @@
 //! ```text
 //! from:ann  to:bob@x.test  subject:"q1 plan"  has:attachment
 //! is:unread is:read is:starred is:pinned is:draft
-//! in:inbox  label:clients  account:me@gmail.com  category:newsletters
+//! note:"call back"  in:inbox  label:clients  account:me@gmail.com  category:newsletters
 //! before:2025-01-31  after:2024-12-01
 //! budget "exact phrase" -draft  -from:noreply
 //! ```
 //!
-//! Everything else is free text matched against subject, people, body and attachment names. A
+//! Everything else is free text matched against subject, people, body, attachment names and your
+//! private notes. A
 //! leading `-` negates a term. Unknown operators and malformed dates degrade to free text instead
 //! of failing: a search box should always answer.
 
@@ -58,6 +59,8 @@ pub enum Clause {
     To(String),
     /// Subject words.
     Subject(String),
+    /// Words of the private note on the conversation.
+    Note(String),
     /// A message property.
     Is(Flag),
     /// Mailbox role (`inbox`, `sent`, `trash`, ...) or name.
@@ -172,6 +175,7 @@ fn clause_for(op: &str, value: &str) -> Option<Clause> {
         "from" => Clause::From(v),
         "to" | "cc" => Clause::To(v),
         "subject" => Clause::Subject(v),
+        "note" | "notes" => Clause::Note(v),
         "has" if lower == "attachment" || lower == "attachments" => Clause::Is(Flag::Attachment),
         "is" => Clause::Is(match lower.as_str() {
             "unread" => Flag::Unread,
@@ -243,6 +247,17 @@ mod tests {
                 Clause::Subject("q1 plan".into()),
                 Clause::Text("exact phrase".into()),
                 Clause::To("Ann Lee".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn note_is_an_operator() {
+        assert_eq!(
+            clauses("note:invoice note:\"call back\""),
+            vec![
+                Clause::Note("invoice".into()),
+                Clause::Note("call back".into())
             ]
         );
     }

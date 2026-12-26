@@ -117,6 +117,10 @@ fn all_ops() -> Vec<Op> {
         Op::AllowSender {
             email: "friend@example.com".into(),
         },
+        Op::SetNote {
+            thread_id: ThreadId::new("t1"),
+            text: "call back on Monday".into(),
+        },
         Op::TrustSender {
             email: "friend@example.com".into(),
         },
@@ -158,6 +162,7 @@ fn all_ops() -> Vec<Op> {
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
             | Op::TrustSender { .. }
+            | Op::SetNote { .. }
             | Op::Unsubscribe { .. }
             | Op::SetSetting { .. } => {}
         }
@@ -264,6 +269,7 @@ fn changes_response_snapshot() {
                 screened: false,
                 muted: false,
                 code: None,
+                note: None,
             }],
             ..Upserts::default()
         },

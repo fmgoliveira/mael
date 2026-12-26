@@ -155,7 +155,15 @@ email: string, } | { "op": "allow_sender",
 /**
  * Sender address.
  */
-email: string, } | { "op": "trust_sender", 
+email: string, } | { "op": "set_note", 
+/**
+ * Conversation.
+ */
+thread_id: ThreadId, 
+/**
+ * New note text.
+ */
+text: string, } | { "op": "trust_sender", 
 /**
  * Sender address.
  */

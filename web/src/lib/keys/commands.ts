@@ -167,6 +167,20 @@ export const commands: Command[] = [
     run: () => ui.openPicker('move', list.targets()),
   },
   {
+    id: 'note',
+    title: 'Add private note',
+    group: 'Actions',
+    icon: 'note',
+    needsThread: true,
+    keys: { default: [] },
+    run: () => {
+      const id = here()?.threadId ?? list.targets()[0];
+      if (!id) return;
+      if (!here()?.threadId) open(id);
+      ui.noteFocus++;
+    },
+  },
+  {
     id: 'snooze',
     title: 'Snooze…',
     group: 'Actions',

@@ -30,6 +30,7 @@ fn fixture() -> std::sync::Arc<SearchIndex> {
     a.body = "Please review the attached budget before Friday".into();
     a.attachments = "budget-q1.xlsx".into();
     a.flags = vec!["unread".into(), "attachment".into()];
+    a.note = "Waiting for finance sign-off, call Marta on Monday".into();
     let mut b = doc("m2", "t2", 1);
     b.from = "Bob Stone bob@other.test".into();
     b.to = "me@example.com ann@acme.test".into();
@@ -210,4 +211,14 @@ fn an_empty_query_lists_everything_visible() {
         "t1, t2, t3; the spam thread is hidden"
     );
     assert_eq!(find(&ix, "!!!").len(), 3, "punctuation alone asks nothing");
+}
+
+#[test]
+fn notes_are_found_by_the_operator_and_by_plain_search() {
+    let ix = fixture();
+    assert_eq!(find(&ix, "note:marta"), ["t1"]);
+    assert_eq!(find(&ix, "note:\"call marta\""), ["t1"]);
+    assert_eq!(find(&ix, "finance"), ["t1"]);
+    // Operators on the note never match the subject or body of another thread.
+    assert!(find(&ix, "note:lunch").is_empty());
 }

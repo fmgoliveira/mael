@@ -21,6 +21,7 @@ pub mod library;
 pub mod mailboxes;
 pub mod messages;
 mod migrate;
+pub mod notes;
 pub mod oauth_state;
 pub mod oplog;
 pub mod outbox;

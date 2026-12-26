@@ -174,14 +174,17 @@ fun ThreadScreen(
                         }
                     },
                     head = {
-                        Head(
-                            subject = thread.subject,
-                            account = accounts.firstOrNull { it.id == thread.accountId }?.takeIf { accounts.size > 1 },
-                            pinned = thread.pinned,
-                            snoozedUntil = thread.snoozedUntil,
-                            count = thread.messageCount,
-                            modifier = Modifier.sharedThread(thread.id),
-                        )
+                        Column {
+                            Head(
+                                subject = thread.subject,
+                                account = accounts.firstOrNull { it.id == thread.accountId }?.takeIf { accounts.size > 1 },
+                                pinned = thread.pinned,
+                                snoozedUntil = thread.snoozedUntil,
+                                count = thread.messageCount,
+                                modifier = Modifier.sharedThread(thread.id),
+                            )
+                            NoteCard(threadId = thread.id, note = thread.note, onSave = vm::setNote)
+                        }
                     },
                 ) { i, m ->
                     val open = state.isOpen(m, i)

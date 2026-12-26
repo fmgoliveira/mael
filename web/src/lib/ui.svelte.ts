@@ -47,6 +47,9 @@ class Ui {
     if (ids.length) this.snoozing = { ids };
   }
 
+  /** Bumped when "Add private note" is chosen, so the open conversation expands its note and focuses it. */
+  noteFocus = $state(0);
+
   /** Bumped each time search is requested, so the field can take focus again. */
   searchFocus = $state(0);
 

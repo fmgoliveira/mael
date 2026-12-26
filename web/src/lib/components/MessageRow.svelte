@@ -92,6 +92,9 @@
     </span>
     <span class="content">
       {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
+      {#if thread.note}<span class="pin" title="Private note" aria-label="Has a private note">
+          <Icon name="note" size={12} />
+        </span>{/if}
       {#if status}<LabelChip text={status.text} tone={status.tone} />{/if}
       {#each chips.slice(0, 2) as c (c)}<LabelChip text={c} hue={hue(c)} />{/each}
       {#if chips.length > 2}<LabelChip text="+{chips.length - 2}" />{/if}
@@ -116,6 +119,9 @@
           {sender}{#if thread.message_count > 1}<em>{thread.message_count}</em>{/if}
         </span>
         {#if thread.pinned}<span class="pin"><Icon name="pin" size={12} /></span>{/if}
+        {#if thread.note}<span class="pin" title="Private note">
+            <Icon name="note" size={12} />
+          </span>{/if}
         {#if thread.has_attachments}<span class="clip">
             <Icon name="paperclip" size={13} />
           </span>{/if}

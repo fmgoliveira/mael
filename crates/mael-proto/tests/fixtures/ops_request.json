@@ -193,18 +193,24 @@
       "op": "allow_sender"
     },
     {
-      "email": "friend@example.com",
       "id": "o21",
+      "op": "set_note",
+      "text": "call back on Monday",
+      "thread_id": "t1"
+    },
+    {
+      "email": "friend@example.com",
+      "id": "o22",
       "op": "trust_sender"
     },
     {
-      "id": "o22",
+      "id": "o23",
       "mark_done": true,
       "op": "unsubscribe",
       "thread_id": "t1"
     },
     {
-      "id": "o23",
+      "id": "o24",
       "key": "density",
       "op": "set_setting",
       "value": {

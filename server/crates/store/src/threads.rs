@@ -51,6 +51,8 @@ pub struct ThreadRecord {
     pub muted: bool,
     /// The newest fresh one-time code of the conversation.
     pub code: Option<String>,
+    /// Private note on the conversation (never leaves the server).
+    pub note: Option<String>,
 }
 
 impl ThreadRecord {
@@ -81,6 +83,7 @@ impl ThreadRecord {
             screened: self.screened,
             muted: self.muted,
             code: self.code.clone(),
+            note: self.note.clone(),
         }
     }
 
@@ -108,6 +111,7 @@ impl ThreadRecord {
             screened: r.get("screened"),
             muted: r.get("muted"),
             code: r.get("code"),
+            note: r.get("note"),
         })
     }
 }
@@ -120,8 +124,9 @@ pub async fn upsert_thread(conn: &mut SqliteConnection, t: &ThreadRecord) -> Res
         .await?;
     let res = sqlx::query(
         "INSERT INTO thread (id, user_id, account_id, subject, participants, snippet, last_date, unread,
-                             pinned, category, labels, has_attachments, message_count)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8, COALESCE((SELECT 1 FROM pin WHERE thread_id = ?1 AND deleted = 0), 0), ?9,?10,?11,?12)
+                             pinned, category, labels, has_attachments, message_count, note)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8, COALESCE((SELECT 1 FROM pin WHERE thread_id = ?1 AND deleted = 0), 0), ?9,?10,?11,?12,
+                 (SELECT text FROM thread_note WHERE thread_id = ?1 AND deleted = 0))
          ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, subject = excluded.subject,
              participants = excluded.participants, snippet = excluded.snippet, last_date = excluded.last_date,
              unread = excluded.unread, category = excluded.category, labels = excluded.labels,

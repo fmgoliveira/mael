@@ -149,6 +149,14 @@ pub enum Op {
         /// Sender address.
         email: String,
     },
+    /// Set (or, with empty text, remove) the private note of conversations: plain text up to
+    /// 10,000 characters, local to Mael.
+    SetNote {
+        /// Conversation.
+        thread_id: ThreadId,
+        /// New note text.
+        text: String,
+    },
     /// Never show phishing warnings for this sender again; warnings already on its mail go away.
     TrustSender {
         /// Sender address.

@@ -222,6 +222,11 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub code: Option<String>,
+    /// Your private note on the conversation. Local to Mael: never sent to anyone or written to
+    /// the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 /// Why a thread returned to the top of the inbox.

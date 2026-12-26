@@ -219,6 +219,8 @@ export function applyOp(t: ThreadSummary, op: Op, mb: MailboxIndex): ThreadSumma
         ...t,
         reminder_at: op.after_days ? Date.now() + op.after_days * 86_400_000 : null,
       };
+    case 'set_note':
+      return (t.note ?? '') === op.text.trim() ? t : { ...t, note: op.text.trim() || undefined };
     case 'pin':
       return t.pinned === op.pinned ? t : { ...t, pinned: op.pinned };
     case 'set_category':

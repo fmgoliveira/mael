@@ -236,6 +236,7 @@ private fun AccountMark(color: Color) {
 private fun Marks(thread: ThreadSummary) {
     val colors = MaelTheme.colors
     if (thread.pinned) Icon(MaelIcons.Pin, size = 12.dp, tint = colors.snooze, label = "Pinned")
+    if (thread.note != null) Icon(MaelIcons.Note, size = 12.dp, tint = colors.inkSubtle, label = "Has a private note")
     if (thread.hasAttachments) Icon(MaelIcons.Paperclip, size = 13.dp, tint = colors.inkSubtle, label = "Has attachments")
 }
 

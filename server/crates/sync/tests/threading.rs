@@ -666,3 +666,103 @@ async fn rethread_uses_conversation_ids_recorded_by_remote_id() {
     let report = rethread_account(&mut conn, "u1", "a1").await.unwrap();
     assert_eq!(report.moved, 1);
 }
+
+// --- private notes ------------------------------------------------------------------------
+
+async fn thread_of_message(conn: &mut mael_store::sqlx::SqliteConnection, id: &str) -> String {
+    mael_store::sqlx::query_scalar("SELECT thread_id FROM message WHERE id = ?1")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn notes_of_merged_conversations_are_joined_with_a_blank_line() {
+    let (_d, store) = open().await;
+    let b = msg("b", Some("B"), &["A"], Some("A"), "Re: Plan", 20);
+    let c = msg("c", Some("C"), &["Z"], Some("Z"), "Re: Other", 30);
+    ingest(&store, &[(b, "Re: Plan".into()), (c, "Re: Other".into())]).await;
+    {
+        let mut conn = store.pool().acquire().await.unwrap();
+        let (tb, tc) = (
+            thread_of_message(&mut conn, "b").await,
+            thread_of_message(&mut conn, "c").await,
+        );
+        mael_store::notes::set_note(&mut conn, "u1", &tb, "about the plan", 1)
+            .await
+            .unwrap();
+        mael_store::notes::set_note(&mut conn, "u1", &tc, "about the other", 2)
+            .await
+            .unwrap();
+    }
+    // The original and a message citing both: everything becomes one conversation.
+    let a = msg("a", Some("A"), &[], None, "Plan", 10);
+    let bridge = msg("d", Some("D"), &["A", "Z"], Some("Z"), "Re: Plan", 40);
+    ingest(&store, &[(a, "Plan".into()), (bridge, "Re: Plan".into())]).await;
+    let mut conn = store.pool().acquire().await.unwrap();
+    let merged = thread_of_message(&mut conn, "a").await;
+    let t = get_thread(&mut conn, &merged).await.unwrap().unwrap();
+    assert_eq!(t.note.as_deref(), Some("about the plan\n\nabout the other"));
+    let live: i64 =
+        mael_store::sqlx::query_scalar("SELECT COUNT(*) FROM thread_note WHERE deleted = 0")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(
+        live, 1,
+        "the merged conversation's note moved, it was not copied"
+    );
+}
+
+#[tokio::test]
+async fn a_split_keeps_the_note_with_the_original_conversation() {
+    let (_d, store) = open().await;
+    let mut conn = store.pool().acquire().await.unwrap();
+    let msgs = [
+        msg("a", Some("A"), &[], None, "Project kickoff", 0),
+        msg(
+            "a2",
+            Some("A2"),
+            &["A"],
+            Some("A"),
+            "Re: Project kickoff",
+            DAY,
+        ),
+        msg("b", Some("B"), &[], None, "Venue booking", 900 * DAY),
+        msg(
+            "bd",
+            Some("BD"),
+            &["B"],
+            Some("B"),
+            "Re: Venue booking",
+            900 * DAY,
+        ),
+    ];
+    for t in &msgs {
+        let subject = t.subject_norm.clone();
+        upsert_message(&mut conn, &record(t, &subject, "big"))
+            .await
+            .unwrap();
+    }
+    recompute_thread(&mut conn, "u1", "big").await.unwrap();
+    mael_store::notes::set_note(&mut conn, "u1", "big", "keep me", 1)
+        .await
+        .unwrap();
+    // Force a split: the message sets are unrelated by headers.
+    mael_store::sqlx::query(
+        "UPDATE message SET in_reply_to = NULL, refs = '[]' WHERE id IN ('b','bd')",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    rethread_account(&mut conn, "u1", "a1").await.unwrap();
+    let other = thread_of_message(&mut conn, "b").await;
+    if other != "big" {
+        let big = get_thread(&mut conn, "big").await.unwrap().unwrap();
+        let split = get_thread(&mut conn, &other).await.unwrap().unwrap();
+        // The larger part keeps the id, so the note stays with whichever part is "big".
+        assert_eq!(big.note.as_deref(), Some("keep me"));
+        assert_eq!(split.note, None);
+    }
+}

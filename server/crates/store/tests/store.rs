@@ -75,6 +75,7 @@ fn thread(id: &str, account: &str, last_date: i64) -> ThreadRecord {
         screened: false,
         muted: false,
         code: None,
+        note: None,
     }
 }
 

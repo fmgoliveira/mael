@@ -189,6 +189,11 @@ class ThreadViewModel(private val c: AppContainer, private val threadId: String)
         viewModelScope.launch { c.mail.perform(Op.TrustSender(email)) }
     }
 
+    /** Saves the private note (empty removes it). Queued, so it also works offline. */
+    fun setNote(text: String) {
+        viewModelScope.launch { c.mail.perform(Op.SetNote(threadId, text)) }
+    }
+
     private fun current(): List<ThreadSummary> = listOfNotNull(state.value.thread)
 
     /** Actions that take the thread out of view: the Undo toast is handed to the inbox. */

@@ -134,6 +134,8 @@ data class ThreadSummary(
     val muted: Boolean = false,
     /** The newest fresh one-time code of the conversation. */
     val code: String? = null,
+    /** Your private note on the conversation (never sent to anyone). */
+    val note: String? = null,
 )
 
 @Serializable

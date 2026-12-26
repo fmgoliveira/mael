@@ -259,6 +259,11 @@ export async function allowSender(email: string): Promise<void> {
   ]);
 }
 
+/** Saves the private note of a conversation (empty removes it). Quiet: no toast, the note card shows the state. */
+export async function setNote(threadId: string, text: string): Promise<void> {
+  await mail.dispatch({ op: 'set_note', thread_id: threadId, text });
+}
+
 /** Stop phishing warnings for a sender, on every device. Their current warnings go away. */
 export async function trustSender(email: string): Promise<void> {
   await mail.dispatch({ op: 'trust_sender', email });

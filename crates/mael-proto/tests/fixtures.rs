@@ -43,6 +43,7 @@ fn thread() -> ThreadSummary {
         screened: false,
         muted: true,
         code: Some("482913".into()),
+        note: Some("call back on Monday".into()),
     }
 }
 
@@ -290,6 +291,10 @@ fn ops() -> OpsRequest {
         },
         Op::AllowSender {
             email: "friend@example.com".into(),
+        },
+        Op::SetNote {
+            thread_id: ThreadId::new("t1"),
+            text: "call back on Monday".into(),
         },
         Op::TrustSender {
             email: "friend@example.com".into(),

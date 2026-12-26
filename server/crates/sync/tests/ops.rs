@@ -3161,3 +3161,113 @@ async fn a_code_in_a_fresh_notification_is_kept_for_thirty_minutes() {
     e.pass(11 * 60).await;
     assert_eq!(e.code_of("Your sign-in code").await, None);
 }
+
+// ---- private notes ----
+
+#[tokio::test]
+async fn a_note_syncs_through_the_thread_and_survives_a_restart_but_never_leaves_the_server() {
+    let e = env().await;
+    e.sync().await;
+    e.server.add_message(
+        "INBOX",
+        &mail("Ana <ana@friend.example>", "lunch", ""),
+        false,
+    );
+    e.sync().await;
+    let thread = e.thread_named("lunch").await;
+
+    let before = e.store.current_modseq().await.unwrap();
+    let out = e
+        .run(
+            "n1",
+            Op::SetNote {
+                thread_id: thread.clone(),
+                text: "  she is vegetarian  ".into(),
+            },
+        )
+        .await;
+    assert!(applied(&out), "{out:?}");
+    let t = thread_row(&e, &thread).await;
+    assert_eq!(t.note.as_deref(), Some("she is vegetarian"));
+    assert_eq!(t.to_proto().note.as_deref(), Some("she is vegetarian"));
+    assert!(
+        e.store.current_modseq().await.unwrap() > before,
+        "clients get it through the change feed"
+    );
+
+    // Reopening the database keeps it.
+    let path = e._dir.path().join("t.db");
+    let again = mael_store::Store::open(&path).await.unwrap();
+    let mut conn = again.pool().acquire().await.unwrap();
+    let kept = mael_store::threads::get_thread(&mut conn, thread.as_str())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.note.as_deref(), Some("she is vegetarian"));
+    drop(conn);
+
+    // A reply goes out without it, and nothing about the note reaches the provider.
+    let draft = Draft {
+        id: DraftId::new("d1"),
+        identity_id: IdentityId::new("i1"),
+        in_reply_to: None,
+        to: vec![Address {
+            name: None,
+            email: "ana@friend.example".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Re: lunch".into(),
+        body_html: "<p>Sounds good</p>".into(),
+        body_text: String::new(),
+        attachments: vec![],
+    };
+    assert!(applied(&e.run("s", Op::SaveDraft { draft }).await));
+    e.run(
+        "send",
+        Op::Send {
+            draft_id: DraftId::new("d1"),
+            send_at: None,
+            remind_after_days: None,
+        },
+    )
+    .await;
+    e.pass(11).await;
+    let raw = String::from_utf8_lossy(&e.server.sent().remove(0)).into_owned();
+    assert!(!raw.contains("vegetarian"));
+
+    // Empty text removes the note.
+    assert!(applied(
+        &e.run(
+            "n2",
+            Op::SetNote {
+                thread_id: thread.clone(),
+                text: "  ".into()
+            }
+        )
+        .await
+    ));
+    assert_eq!(thread_row(&e, &thread).await.note, None);
+    // Someone else's conversation is refused.
+    let foreign = e
+        .ops
+        .execute(
+            "u2",
+            vec![OpEnvelope {
+                id: OpId::new("n3"),
+                op: Op::SetNote {
+                    thread_id: thread,
+                    text: "x".into(),
+                },
+            }],
+        )
+        .await;
+    assert!(!applied(&foreign[0].outcome), "{:?}", foreign[0].outcome);
+}
+
+#[test]
+fn notes_are_cut_to_ten_thousand_characters() {
+    let long = "x".repeat(12_000);
+    assert_eq!(mael_store::notes::clean_note(&long).chars().count(), 10_000);
+    assert_eq!(mael_store::notes::clean_note("   "), "");
+}

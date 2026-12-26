@@ -87,4 +87,9 @@ muted: boolean,
 /**
  * The newest fresh one-time code of the conversation (see [`Message::code`]).
  */
-code?: string, };
+code?: string, 
+/**
+ * Your private note on the conversation. Local to Mael: never sent to anyone or written to
+ * the provider.
+ */
+note?: string, };
