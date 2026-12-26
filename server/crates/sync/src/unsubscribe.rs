@@ -18,6 +18,15 @@ pub trait OneClickPoster: Send + Sync {
     async fn post(&self, url: &str) -> Result<(), String>;
 }
 
+/// How leaving a list went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Left {
+    /// The list was told (one-click POST or a mail).
+    Done,
+    /// Only a web page: the person has to finish there.
+    Page(String),
+}
+
 /// A way to leave a list found in the headers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -164,6 +173,34 @@ impl OpsEngine {
         thread_id: &ThreadId,
         mark_done: bool,
     ) -> Result<(), Failure> {
+        let (outcome, sender) = self.leave_list(s, user_id, thread_id).await?;
+        if let Left::Page(_) = outcome {
+            return Err("this list only has a web page; open it to unsubscribe".into());
+        }
+        if mark_done {
+            if let Some(sender) = sender {
+                let ids = {
+                    let mut conn = self.store.pool().acquire().await.map_err(db)?;
+                    threads_from_sender(&mut conn, user_id, &sender, 200)
+                        .await
+                        .map_err(db)?
+                };
+                let ids: Vec<ThreadId> = ids.iter().map(ThreadId::new).collect();
+                if !ids.is_empty() {
+                    self.move_threads(s, user_id, &ids, Kind::Done).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Leaves the list a conversation came from. Returns what was done and the sender's address.
+    pub(crate) async fn leave_list(
+        &self,
+        s: &mut Session<'_>,
+        user_id: &str,
+        thread_id: &ThreadId,
+    ) -> Result<(Left, Option<String>), Failure> {
         let threads = self
             .load_threads(user_id, std::slice::from_ref(thread_id))
             .await?;
@@ -205,30 +242,21 @@ impl OpsEngine {
                 self.unsubscribe_by_mail(s, account_id, &to, subject, body)
                     .await?;
             }
-            Target::Page(_) => {
-                return Err("this list only has a web page; open it to unsubscribe".into());
+            Target::Page(url) => {
+                let sender = message
+                    .headers
+                    .from
+                    .first()
+                    .map(|a| a.email.to_ascii_lowercase());
+                return Ok((Left::Page(url), sender));
             }
         }
-        if mark_done {
-            let sender = message
-                .headers
-                .from
-                .first()
-                .map(|a| a.email.to_ascii_lowercase());
-            if let Some(sender) = sender {
-                let ids = {
-                    let mut conn = self.store.pool().acquire().await.map_err(db)?;
-                    threads_from_sender(&mut conn, user_id, &sender, 200)
-                        .await
-                        .map_err(db)?
-                };
-                let ids: Vec<ThreadId> = ids.iter().map(ThreadId::new).collect();
-                if !ids.is_empty() {
-                    self.move_threads(s, user_id, &ids, Kind::Done).await?;
-                }
-            }
-        }
-        Ok(())
+        let sender = message
+            .headers
+            .from
+            .first()
+            .map(|a| a.email.to_ascii_lowercase());
+        Ok((Left::Done, sender))
     }
 
     async fn unsubscribe_by_mail(

@@ -207,7 +207,7 @@ impl Indexer {
         id: &str,
     ) -> Result<Option<DocInput>, SearchError> {
         let Some(m) = sqlx::query(
-            "SELECT m.*, a.email AS account_email, t.pinned AS t_pinned, t.category AS t_category
+            "SELECT m.*, a.email AS account_email, t.pinned AS t_pinned, t.category AS t_category, t.note AS t_note
              FROM message m
              JOIN account a ON a.id = m.account_id
              LEFT JOIN thread t ON t.id = m.thread_id
@@ -316,6 +316,7 @@ impl Indexer {
             subject: m.get("subject"),
             body,
             attachments,
+            note: m.get::<Option<String>, _>("t_note").unwrap_or_default(),
             date: m.get("date"),
         }))
     }

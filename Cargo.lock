@@ -1994,6 +1994,7 @@ dependencies = [
  "mael-gmail",
  "mael-graph",
  "mael-imap",
+ "mael-mime",
  "mael-proto",
  "mael-push",
  "mael-search",

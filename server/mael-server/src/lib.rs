@@ -211,6 +211,35 @@ pub async fn serve(
         ),
         Err(e) => tracing::warn!(error = %e, "could not restore missing message headers"),
     }
+    {
+        // Bodies cached before tracker detection existed are analysed in the background.
+        let (store, blobs) = (state.store.clone(), state.blobs.clone());
+        tokio::spawn(async move {
+            match mael_sync::ingest::analyse_cached_trackers(&store, &blobs).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(
+                    count = n,
+                    "cached message bodies were analysed for trackers"
+                ),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not analyse cached bodies for trackers")
+                }
+            }
+        });
+    }
+    {
+        // Conversations that predate bundles get theirs in the background.
+        let store = state.store.clone();
+        tokio::spawn(async move {
+            match mael_sync::bundles::assign_existing(&store).await {
+                Ok(0) => {}
+                Ok(n) => {
+                    tracing::info!(count = n, "existing conversations were sorted into bundles")
+                }
+                Err(e) => tracing::warn!(error = %e, "could not sort conversations into bundles"),
+            }
+        });
+    }
     // Catches up on everything that came due while the server was down, then keeps time.
     let jobs = state.ops.scheduler().spawn();
     let supervisor = state.supervisor.clone();

@@ -11,11 +11,14 @@
   import { ApiException } from '../api';
   import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
+  import CodeChip from './CodeChip.svelte';
   import Icon from './Icon.svelte';
   import InviteCard from './InviteCard.svelte';
   import LabelChip from './LabelChip.svelte';
   import MessageFrame from './MessageFrame.svelte';
+  import PhishingBanner from './PhishingBanner.svelte';
   import SenderPopover from './SenderPopover.svelte';
+  import TrackerChip from './TrackerChip.svelte';
 
   let {
     message,
@@ -93,6 +96,8 @@
         <span class="t-heading">{displayName(from)}</span>
         {#if isDraft}<LabelChip text="Draft" tone="danger" />{/if}
         {#if expanded && from}<SenderPopover address={from} />{/if}
+        {#if expanded && !isDraft}<TrackerChip hits={message.trackers} />{/if}
+        {#if message.code && !isDraft}<CodeChip code={message.code} />{/if}
       </div>
       {#if expanded}
         <div class="sub">{recipients}</div>
@@ -227,6 +232,12 @@
           <dd>{fullTime(message.headers.date)}</dd>
         </dl>
       {/if}
+
+      {#if !isDraft}<PhishingBanner
+          messageId={message.id}
+          warnings={message.warnings}
+          {from}
+        />{/if}
 
       {#if blocked > 0 && !showImages && !trusted}
         <div class="banner m-banner" role="status">

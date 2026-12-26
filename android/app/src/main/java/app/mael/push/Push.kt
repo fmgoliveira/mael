@@ -210,7 +210,8 @@ class PushManager(
         val account = mail.accounts.first().firstOrNull { it.id == n.accountId }
         val last = mail.messages(n.threadId).first().maxByOrNull { it.headers.date }
         val text = notificationText(last?.headers?.from?.firstOrNull(), thread.subject, last?.snippet ?: thread.snippet)
-        notifier.show(n, account, text, replyable = last != null, buttons = buttons(), quiet = quiet)
+        val hasCode = uniqueCode(mail.messages(n.threadId).first()) != null
+        notifier.show(n, account, text, replyable = last != null, buttons = buttons(), quiet = quiet, hasCode = hasCode)
         return true
     }
 

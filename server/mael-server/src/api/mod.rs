@@ -14,6 +14,7 @@ mod ops;
 mod productivity;
 mod push;
 mod search;
+mod senders;
 pub mod status;
 mod threads;
 mod uploads;
@@ -88,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         .merge(uploads::routes())
         .merge(library::routes())
         .merge(productivity::routes())
+        .merge(senders::routes())
         .merge(search::routes())
         .merge(avatars::routes())
         .merge(push::routes())

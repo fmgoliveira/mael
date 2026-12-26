@@ -27,7 +27,7 @@ pub fn indexable_body(body: &str) -> String {
 }
 
 /// Schema version recorded next to the index; a different one forces a rebuild.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Errors from the index.
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +76,8 @@ pub struct DocInput {
     pub body: String,
     /// Attachment file names.
     pub attachments: String,
+    /// Private note of the conversation.
+    pub note: String,
     /// Sent date, unix ms.
     pub date: i64,
 }
@@ -114,6 +116,7 @@ struct Fields {
     subject: Field,
     body: Field,
     att: Field,
+    note: Field,
     date: Field,
 }
 
@@ -143,7 +146,8 @@ fn schema() -> (Schema, Fields) {
         to: b.add_text_field("to", text.clone()),
         subject: b.add_text_field("subject", text.clone()),
         body: b.add_text_field("body", body_opts),
-        att: b.add_text_field("att", text),
+        att: b.add_text_field("att", text.clone()),
+        note: b.add_text_field("note", text),
         date: b.add_i64_field("date", INDEXED | FAST | STORED),
     };
     (b.build(), f)
@@ -215,6 +219,7 @@ impl SearchIndex {
             t.add_text(self.f.subject, &d.subject);
             t.add_text(self.f.body, &d.body);
             t.add_text(self.f.att, &d.attachments);
+            t.add_text(self.f.note, &d.note);
             t.add_i64(self.f.date, d.date);
             w.add_document(t)?;
         }
@@ -348,7 +353,10 @@ impl SearchIndex {
     fn clause(&self, c: &Clause) -> Option<Box<dyn TQuery>> {
         let f = &self.f;
         match c {
-            Clause::Text(t) => self.text_query(t, &[f.subject, f.from, f.to, f.body, f.att]),
+            Clause::Text(t) => {
+                self.text_query(t, &[f.subject, f.from, f.to, f.body, f.att, f.note])
+            }
+            Clause::Note(t) => self.text_query(t, &[f.note]),
             Clause::From(t) => self.text_query(t, &[f.from]),
             Clause::To(t) => self.text_query(t, &[f.to]),
             Clause::Subject(t) => self.text_query(t, &[f.subject]),

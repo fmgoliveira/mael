@@ -61,7 +61,7 @@ class ProtoFixturesTest {
 
     @Test fun ops() {
         val r = check("ops_request", OpsRequest.serializer())
-        assertEquals(23, r.ops.size)
+        assertEquals(26, r.ops.size)
         assertEquals(Op.CreateLabel("mb-new", "a1", "Receipts"), r.ops.first { it.op is Op.CreateLabel }.op)
         assertEquals(OpEnvelope("o0", Op.Archive(listOf("t1", "t2"))), r.ops.first())
     }

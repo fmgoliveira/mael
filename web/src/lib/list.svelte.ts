@@ -13,6 +13,8 @@ class ListState {
   order = $state.raw<string[]>([]);
   /** Thread the mouse pointer is over: shortcuts act on what the person is pointing at. */
   hoverId = $state<string | null>(null);
+  /** Bundle row key → its conversations (set by the list), so an action on the row covers them all. */
+  bundles = $state.raw<Record<string, string[]>>({});
   private anchor: string | null = null;
 
   /** The thread a single-thread shortcut means: the one under the pointer, else the keyboard cursor. */
@@ -26,10 +28,15 @@ class ListState {
 
   /** Threads an action applies to: the selection, else the pointed-at row, else the cursor, else the open thread. */
   targets(): string[] {
-    if (this.selected.length) return this.selected;
+    if (this.selected.length) return this.expand(this.selected);
     const open = router.route.name === 'mail' ? router.route.threadId : null;
     const id = this.current ?? open;
-    return id ? [id] : [];
+    return id ? this.expand([id]) : [];
+  }
+
+  /** Replaces bundle row keys with the conversations they hold. */
+  private expand(ids: string[]): string[] {
+    return ids.flatMap((id) => this.bundles[id] ?? [id]);
   }
 
   isSelected(id: string): boolean {

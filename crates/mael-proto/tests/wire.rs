@@ -117,6 +117,17 @@ fn all_ops() -> Vec<Op> {
         Op::AllowSender {
             email: "friend@example.com".into(),
         },
+        Op::SetNote {
+            thread_id: ThreadId::new("t1"),
+            text: "call back on Monday".into(),
+        },
+        Op::SetBundle {
+            email: "orders@example.com".into(),
+            choice: BundleChoice::Receipts,
+        },
+        Op::TrustSender {
+            email: "friend@example.com".into(),
+        },
         Op::Unsubscribe {
             thread_id: ThreadId::new("t1"),
             mark_done: true,
@@ -154,6 +165,9 @@ fn all_ops() -> Vec<Op> {
             | Op::CancelSend { .. }
             | Op::BlockSender { .. }
             | Op::AllowSender { .. }
+            | Op::TrustSender { .. }
+            | Op::SetNote { .. }
+            | Op::SetBundle { .. }
             | Op::Unsubscribe { .. }
             | Op::SetSetting { .. } => {}
         }
@@ -259,6 +273,9 @@ fn changes_response_snapshot() {
                 wake_reason: None,
                 screened: false,
                 muted: false,
+                code: None,
+                note: None,
+                bundle: None,
             }],
             ..Upserts::default()
         },
@@ -421,6 +438,15 @@ fn core_types_round_trip() {
         snippet: "s".into(),
         has_attachments: false,
         size: 1234,
+        trackers: Some(vec![TrackerHit {
+            host: "t.example.com".into(),
+            kind: TrackerKind::Pixel,
+        }]),
+        warnings: Some(vec![MessageWarning {
+            kind: WarningKind::LookalikeDomain,
+            detail: Some("paypal.com".into()),
+        }]),
+        code: Some("482913".into()),
     });
 }
 

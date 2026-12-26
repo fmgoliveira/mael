@@ -102,6 +102,8 @@ pub enum Action {
         /// The category.
         category: Category,
     },
+    /// Move to the Trash of the account (never deletes for good).
+    Trash,
     /// Do not notify about this conversation.
     Mute,
 }

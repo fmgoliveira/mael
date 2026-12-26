@@ -34,6 +34,7 @@ import app.mael.ui.components.ButtonSize
 import app.mael.ui.components.ButtonVariant
 import app.mael.ui.components.Icon
 import app.mael.ui.components.MaelIcons
+import app.mael.data.proto.Bundle
 import app.mael.ui.format.Hue
 import app.mael.ui.theme.MaelColors
 import app.mael.ui.theme.MaelRadius
@@ -182,6 +183,56 @@ fun StackRow(
         if (s.unread > 0) NewPill(s.unread)
         Text(s.count.toString(), style = MaelTheme.type.caption, color = colors.inkSubtle)
         Icon(MaelIcons.ChevronDown, size = 14.dp, tint = colors.inkMuted)
+    }
+}
+
+/** A bundle row (web `BundleRow`): tile, name, latest senders, "N new", time, count. Swiping it is "Done all". */
+@Composable
+fun BundleRowView(
+    b: Entry.BundleRow,
+    density: Density,
+    swipe: SwipeConfig,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onDoneAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: CategoryRowStyle = CategoryRowStyle(),
+) {
+    val colors = MaelTheme.colors
+    val shape = RoundedCornerShape(MaelRadius.radiusMd)
+    val hue = when (b.bundle) {
+        Bundle.Receipts -> Hue.Green
+        Bundle.Deliveries -> Hue.Orange
+        Bundle.Dev -> Hue.Blue
+    }
+    val icon = when (b.bundle) {
+        Bundle.Receipts -> MaelIcons.Receipt
+        Bundle.Deliveries -> MaelIcons.Package
+        Bundle.Dev -> MaelIcons.Code
+    }
+    // Any swipe clears the bundle (the 72 / 180 dp thresholds are the list's own).
+    val all = SwipeConfig(SwipeAction.Done, SwipeAction.Done, SwipeAction.Done, SwipeAction.Done)
+    SwipeableRow(config = all, enabled = enabled, onAction = { onDoneAll() }, modifier = modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(style.stackHeight(density))
+                .clip(shape)
+                .clickable(role = Role.Button, onClickLabel = if (b.expanded) "Fold ${b.bundle.title}" else "Show ${b.bundle.title}", onClick = onToggle)
+                .semantics { stateDescription = if (b.expanded) "Expanded" else "Collapsed" }
+                .padding(start = style.inset, end = MaelSpacing.space3),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(style.gap),
+        ) {
+            Box(Modifier.size(style.tile).background(colors.labelBg[hue.ordinal], CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, size = style.icon, tint = colors.labelInk[hue.ordinal])
+            }
+            Text(b.bundle.title, style = MaelTheme.type.body.copy(fontWeight = FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+            Text(b.summary, style = MaelTheme.type.body, color = colors.inkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (b.unread > 0) NewPill(b.unread)
+            Text(b.count.toString(), style = MaelTheme.type.caption, color = colors.inkSubtle)
+            Icon(MaelIcons.ChevronDown, size = 14.dp, tint = colors.inkMuted, modifier = Modifier.rotate(if (b.expanded) 180f else 0f))
+        }
     }
 }
 

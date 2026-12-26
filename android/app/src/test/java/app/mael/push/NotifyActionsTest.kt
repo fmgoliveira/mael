@@ -1,10 +1,14 @@
 package app.mael.push
 
+import app.mael.data.proto.Message
+import app.mael.data.proto.MessageFlags
+import app.mael.data.proto.MessageHeaders
 import app.mael.data.proto.Op
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotifyActionsTest {
@@ -46,5 +50,35 @@ class NotifyActionsTest {
     @Test fun `every button has its own intent action`() {
         assertEquals(NotifyAction.entries.size, NotifyAction.entries.map { it.wire }.toSet().size)
         NotifyAction.entries.forEach { assertEquals(it, NotifyAction.fromWire(it.wire)) }
+    }
+
+    private fun msg(id: String, code: String?) = Message(
+        id = id, threadId = "t1", accountId = "a1", mailboxIds = listOf("inbox"),
+        headers = MessageHeaders(
+            subject = "Code", from = emptyList(), to = emptyList(), cc = emptyList(), bcc = emptyList(),
+            replyTo = emptyList(), date = 0, references = emptyList(),
+        ),
+        flags = MessageFlags(), snippet = "", hasAttachments = false, size = 0, code = code,
+    )
+
+    @Test fun `copy code comes first when the mail has a code and pushes the last choice out`() {
+        val chosen = listOf(NotifyAction.Done, NotifyAction.MarkRead, NotifyAction.Reply)
+        assertEquals(
+            listOf(NotifyAction.CopyCode, NotifyAction.Done, NotifyAction.MarkRead),
+            notificationButtons(chosen, replyable = true, hasCode = true),
+        )
+        assertEquals(chosen, notificationButtons(chosen, replyable = true, hasCode = false))
+    }
+
+    @Test fun `copy code is never a choice in Settings`() {
+        assertTrue(NotifyAction.CopyCode !in NotifyAction.choosable)
+        assertEquals(listOf(NotifyAction.Done), NotifyAction.parse("CopyCode,Done"))
+    }
+
+    @Test fun `a notification copies only when exactly one code exists`() {
+        assertEquals("482913", uniqueCode(listOf(msg("m1", "482913"), msg("m2", null))))
+        assertEquals("482913", uniqueCode(listOf(msg("m1", "482913"), msg("m2", "482913"))))
+        assertNull(uniqueCode(listOf(msg("m1", null))))
+        assertNull(uniqueCode(listOf(msg("m1", "111111"), msg("m2", "222222"))))
     }
 }

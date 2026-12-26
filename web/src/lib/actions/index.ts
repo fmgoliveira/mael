@@ -1,4 +1,5 @@
 import { markLeave } from '../motion';
+import type { BundleChoice } from '../proto/BundleChoice';
 import type { Category } from '../proto/Category';
 import type { Op } from '../proto/Op';
 import type { ThreadSummary } from '../proto/ThreadSummary';
@@ -257,6 +258,31 @@ export async function allowSender(email: string): Promise<void> {
   await perform({ op: 'allow_sender', email }, `Allowed ${email}. Their mail goes to your inbox.`, [
     { op: 'block_sender', email },
   ]);
+}
+
+/** Saves the private note of a conversation (empty removes it). Quiet: no toast, the note card shows the state. */
+export async function setNote(threadId: string, text: string): Promise<void> {
+  await mail.dispatch({ op: 'set_note', thread_id: threadId, text });
+}
+
+/** Choose how conversations from a sender are bundled: automatically, never, or always in one bundle. */
+export async function setBundle(email: string, choice: BundleChoice): Promise<void> {
+  const text: Record<BundleChoice, string> = {
+    auto: `Mael decides how to bundle ${email} again.`,
+    never: `${email} will no longer be bundled.`,
+    receipts: `${email} is always bundled with Receipts.`,
+    deliveries: `${email} is always bundled with Deliveries.`,
+    dev: `${email} is always bundled with Code & dev.`,
+  };
+  await perform({ op: 'set_bundle', email, choice }, text[choice], [
+    { op: 'set_bundle', email, choice: 'auto' },
+  ]);
+}
+
+/** Stop phishing warnings for a sender, on every device. Their current warnings go away. */
+export async function trustSender(email: string): Promise<void> {
+  await mail.dispatch({ op: 'trust_sender', email });
+  toasts.show(`Trusted ${email}. Mael will not warn about their mail.`);
 }
 
 /** Block a sender: their mail is moved to Spam (or Trash, see Settings → Gatekeeper). `threadIds` leave the list with them. */

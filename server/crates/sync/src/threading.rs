@@ -372,6 +372,8 @@ async fn place(
     let mut merged = Vec::new();
     for t in thread_ids.into_iter().filter(|t| *t != target) {
         reassign_thread(conn, user_id, &t, &target).await?;
+        // The merged conversation's private note goes with it.
+        mael_store::notes::merge_note(conn, user_id, &t, &target, now_ms()).await?;
         delete_thread(conn, user_id, &t).await?;
         merged.push(t);
     }
@@ -443,6 +445,9 @@ pub async fn recompute_thread(
         reminder_at: existing.as_ref().and_then(|t| t.reminder_at),
         screened: existing.as_ref().is_some_and(|t| t.screened),
         muted: existing.as_ref().is_some_and(|t| t.muted),
+        code: existing.as_ref().and_then(|t| t.code.clone()),
+        note: existing.as_ref().and_then(|t| t.note.clone()),
+        bundle: existing.as_ref().and_then(|t| t.bundle),
     };
     upsert_thread(conn, &record).await?;
     Ok(Some(record))
@@ -540,4 +545,10 @@ pub async fn rethread_account(
         recompute_thread(conn, user_id, t).await?;
     }
     Ok(report)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }

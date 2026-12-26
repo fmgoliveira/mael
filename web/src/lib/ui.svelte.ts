@@ -47,6 +47,18 @@ class Ui {
     if (ids.length) this.snoozing = { ids };
   }
 
+  /** Bundle rows (`b:receipts`) opened in the list. Kept for the session, so new mail does not close one. */
+  expandedBundles = $state.raw<string[]>([]);
+
+  toggleBundle(key: string): void {
+    this.expandedBundles = this.expandedBundles.includes(key)
+      ? this.expandedBundles.filter((k) => k !== key)
+      : [...this.expandedBundles, key];
+  }
+
+  /** Bumped when "Add private note" is chosen, so the open conversation expands its note and focuses it. */
+  noteFocus = $state(0);
+
   /** Bumped each time search is requested, so the field can take focus again. */
   searchFocus = $state(0);
 

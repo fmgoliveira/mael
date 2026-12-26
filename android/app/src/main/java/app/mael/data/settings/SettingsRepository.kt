@@ -3,11 +3,15 @@ package app.mael.data.settings
 import app.mael.data.net.ApiClient
 import app.mael.data.proto.Account
 import app.mael.data.proto.AccountPatch
+import app.mael.data.proto.CleanupRequest
+import app.mael.data.proto.CleanupResponse
 import app.mael.data.proto.CreateAccountRequest
 import app.mael.data.proto.Device
 import app.mael.data.proto.Identity
 import app.mael.data.proto.IdentityCreate
 import app.mael.data.proto.IdentityPatch
+import app.mael.data.proto.NewsletterPage
+import app.mael.data.proto.NewsletterSort
 import app.mael.data.proto.OAuthProviders
 import app.mael.data.proto.OAuthStartRequest
 import app.mael.data.proto.OAuthStartResponse
@@ -93,6 +97,23 @@ class SettingsRepository(private val api: ApiClient, private val afterChange: su
 
     /** How many of the 200 most recent inbox conversations [r] would match. */
     suspend fun testRule(r: Rule): Int = api.post("rules/test", r, Rule.serializer(), RuleTest.serializer()).matches
+
+    // Newsletter cleanup
+
+    /** One page of subscription senders; [cursor] comes from the page before. */
+    suspend fun newsletters(window: String, sort: NewsletterSort, account: String?, includePeople: Boolean, cursor: String?): NewsletterPage {
+        val q = buildList {
+            add("window=$window"); add("sort=${sort.query}")
+            if (!account.isNullOrEmpty()) add("account=${enc(account)}")
+            if (includePeople) add("include_people=true")
+            if (cursor != null) add("cursor=${enc(cursor)}")
+        }
+        return api.get("senders/newsletters?" + q.joinToString("&"), NewsletterPage.serializer())
+    }
+
+    /** Unsubscribes from and/or moves to Trash the mail of [req]'s senders (never deletes for good). */
+    suspend fun cleanup(req: CleanupRequest): CleanupResponse =
+        api.post("senders/cleanup", req, CleanupRequest.serializer(), CleanupResponse.serializer())
 
     // Devices and push
 

@@ -71,6 +71,24 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0019_provider_scheduled.sql"),
     ),
     ("0020_health", include_str!("../migrations/0020_health.sql")),
+    (
+        "0023_trackers",
+        include_str!("../migrations/0023_trackers.sql"),
+    ),
+    (
+        "0024_warnings",
+        include_str!("../migrations/0024_warnings.sql"),
+    ),
+    ("0025_code", include_str!("../migrations/0025_code.sql")),
+    ("0026_notes", include_str!("../migrations/0026_notes.sql")),
+    (
+        "0027_bundles",
+        include_str!("../migrations/0027_bundles.sql"),
+    ),
+    (
+        "0028_cleanup",
+        include_str!("../migrations/0028_cleanup.sql"),
+    ),
 ];
 
 pub(crate) async fn run(pool: &SqlitePool) -> Result<()> {
