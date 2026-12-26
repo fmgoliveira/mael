@@ -3,6 +3,7 @@ package app.mael.ui.settings
 import app.mael.data.proto.CleanupResult
 import app.mael.data.proto.CleanupStep
 import app.mael.data.proto.NewsletterSender
+import app.mael.data.proto.MailboxRole
 import app.mael.data.proto.Op
 import app.mael.data.proto.TrashedThread
 import org.junit.Assert.assertEquals
@@ -44,20 +45,25 @@ class CleanupTextTest {
         assertEquals(listOf("c@x.example" to "no unsubscribe option"), s.failed)
     }
 
-    @Test fun `undo restores each set of labels with one op and drops the Trash label`() {
+    private val roles = mapOf(
+        "inbox" to MailboxRole.Inbox, "archive" to MailboxRole.Archive, "trash" to MailboxRole.Trash, "news" to MailboxRole.Custom,
+    )
+
+    @Test fun `undo moves each conversation back to its folder and re-adds its own labels`() {
         val ops = undoOps(
             listOf(TrashedThread("t1", listOf("inbox")), TrashedThread("t2", listOf("inbox")), TrashedThread("t3", listOf("archive", "news"))),
-            setOf("trash"),
+            roles,
         )
         assertEquals(
             listOf<Op>(
-                Op.Label(listOf("t1", "t2"), listOf("inbox"), listOf("trash")),
-                Op.Label(listOf("t3"), listOf("archive", "news"), listOf("trash")),
+                Op.Move(listOf("t1", "t2"), "inbox"),
+                Op.Move(listOf("t3"), "archive"),
+                Op.Label(listOf("t3"), listOf("news"), emptyList()),
             ),
             ops,
         )
     }
 
     @Test fun `big groups are split`() =
-        assertEquals(3, undoOps(List(250) { TrashedThread("t$it", listOf("inbox")) }, setOf("trash")).size)
+        assertEquals(3, undoOps(List(250) { TrashedThread("t$it", listOf("inbox")) }, roles).size)
 }

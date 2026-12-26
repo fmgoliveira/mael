@@ -96,18 +96,25 @@ describe('summarize', () => {
 });
 
 describe('undoOps', () => {
-  it('restores each distinct set of labels with one op and drops the Trash label', () => {
+  const roles = new Map([
+    ['inbox', 'inbox'],
+    ['archive', 'archive'],
+    ['trash', 'trash'],
+    ['news', 'custom'],
+  ]);
+  it('moves each conversation back to its folder and re-adds its own labels', () => {
     const ops = undoOps(
       [
         { id: th('t1'), labels: [mb('inbox')] },
         { id: th('t2'), labels: [mb('inbox')] },
         { id: th('t3'), labels: [mb('archive'), mb('news')] },
       ],
-      new Set(['trash']),
+      roles,
     );
     expect(ops).toEqual([
-      { op: 'label', thread_ids: ['t1', 't2'], add: ['inbox'], remove: ['trash'] },
-      { op: 'label', thread_ids: ['t3'], add: ['archive', 'news'], remove: ['trash'] },
+      { op: 'move', thread_ids: ['t1', 't2'], mailbox_id: 'inbox' },
+      { op: 'move', thread_ids: ['t3'], mailbox_id: 'archive' },
+      { op: 'label', thread_ids: ['t3'], add: ['news'], remove: [] },
     ]);
   });
   it('splits big groups', () => {
@@ -115,7 +122,7 @@ describe('undoOps', () => {
       id: th(`t${i}`),
       labels: [mb('inbox')],
     }));
-    expect(undoOps(many, new Set(['trash']))).toHaveLength(3);
+    expect(undoOps(many, roles)).toHaveLength(3);
   });
 });
 

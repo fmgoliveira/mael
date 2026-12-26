@@ -103,7 +103,7 @@
       report = s;
       asking = null;
       const trashed = res.results.flatMap((r) => r.trashed);
-      const trashIds = new Set(mail.mailboxes.filter((m) => m.role === 'trash').map((m) => m.id));
+      const roles = new Map(mail.mailboxes.map((m) => [m.id as string, m.role as string]));
       toasts.show(
         s.text,
         trashed.length
@@ -111,7 +111,7 @@
               action: {
                 label: 'Undo',
                 run: async () => {
-                  for (const op of undoOps(trashed, trashIds)) await mail.dispatch(op);
+                  for (const op of undoOps(trashed, roles)) await mail.dispatch(op);
                   void load();
                 },
               },

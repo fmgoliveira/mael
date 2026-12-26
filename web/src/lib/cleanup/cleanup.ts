@@ -3,6 +3,7 @@ import type { MailboxId } from '../proto/MailboxId';
 import type { NewsletterSender } from '../proto/NewsletterSender';
 import type { NewsletterSort } from '../proto/NewsletterSort';
 import type { Op } from '../proto/Op';
+import type { ThreadId } from '../proto/ThreadId';
 import type { TrashedThread } from '../proto/TrashedThread';
 
 export type CleanupWindow = '30' | '90' | '365' | 'all';
@@ -88,10 +89,15 @@ export function summarize(results: readonly CleanupResult[]): {
 }
 
 /**
- * Operations that put trashed conversations back where they were: one `label` op per distinct set
- * of labels they had, taking the Trash label off again.
+ * Operations that put trashed conversations back where they were. A conversation's old labels are
+ * split: the folder it sat in (Inbox, or Archive) is restored with a `move`, because the server's
+ * `label` op refuses system mailboxes; its own labels come back with one `label` op. Conversations
+ * with the same labels share ops (at most 100 conversations each).
  */
-export function undoOps(trashed: readonly TrashedThread[], trashIds: ReadonlySet<string>): Op[] {
+export function undoOps(
+  trashed: readonly TrashedThread[],
+  roles: ReadonlyMap<string, string>,
+): Op[] {
   const groups = new Map<string, { labels: MailboxId[]; ids: string[] }>();
   for (const t of trashed) {
     const key = [...t.labels].sort().join('|');
@@ -99,17 +105,18 @@ export function undoOps(trashed: readonly TrashedThread[], trashIds: ReadonlySet
     g.ids.push(t.id);
     groups.set(key, g);
   }
-  const remove = [...trashIds] as MailboxId[];
   return [...groups.values()].flatMap((g) => {
+    const system = g.labels.filter((l) => (roles.get(l) ?? 'custom') !== 'custom');
+    const own = g.labels.filter((l) => !system.includes(l));
+    const folder =
+      system.find((l) => roles.get(l) === 'inbox') ??
+      system.find((l) => roles.get(l) === 'archive');
     const ops: Op[] = [];
-    // `label` ops take at most the ids of one request; keep them modest.
+    // `label` and `move` ops take at most the ids of one request; keep them modest.
     for (let i = 0; i < g.ids.length; i += 100) {
-      ops.push({
-        op: 'label',
-        thread_ids: g.ids.slice(i, i + 100),
-        add: g.labels.filter((l) => !trashIds.has(l)),
-        remove,
-      });
+      const ids = g.ids.slice(i, i + 100) as ThreadId[];
+      if (folder) ops.push({ op: 'move', thread_ids: ids, mailbox_id: folder });
+      if (own.length) ops.push({ op: 'label', thread_ids: ids, add: own, remove: [] });
     }
     return ops;
   });
