@@ -2,11 +2,11 @@
 //! conflicts and finding free slots. Time zones come from the IANA database (`chrono-tz`), so
 //! DST changes are handled; nothing here logs event content.
 
-use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike};
-use chrono_tz::Tz;
-use crate::adapter::{
-    CalendarWindow, ProviderAdapter, ProviderError, RemoteCalendar, RemoteEvent,
+use crate::adapter::{CalendarWindow, ProviderAdapter, ProviderError, RemoteCalendar, RemoteEvent};
+use chrono::{
+    DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike,
 };
+use chrono_tz::Tz;
 use mael_proto::{CalendarEvent, CalendarState, ConflictRef, EventResponse, FreeSlot, Timestamp};
 
 const MIN_MS: i64 = 60_000;
@@ -133,7 +133,10 @@ pub fn free_slots(busy: &[CalendarEvent], q: &FreeQuery) -> Vec<FreeSlot> {
         .collect();
     blocks.sort_unstable();
 
-    let today = q.tz.timestamp_millis_opt(q.now_ms).single().map(|d| d.date_naive());
+    let today =
+        q.tz.timestamp_millis_opt(q.now_ms)
+            .single()
+            .map(|d| d.date_naive());
     let Some(mut day) = today else {
         return Vec::new();
     };
@@ -243,7 +246,12 @@ async fn read_all(
     Some(
         async {
             let mut out = Vec::new();
-            for cal in source.list_calendars().await?.into_iter().take(MAX_CALENDARS) {
+            for cal in source
+                .list_calendars()
+                .await?
+                .into_iter()
+                .take(MAX_CALENDARS)
+            {
                 let events = source.sync_events(&cal, window).await?;
                 out.push((cal, events));
             }
@@ -274,7 +282,10 @@ pub async fn refresh_calendar(
     };
     let known = db::get_state(&mut conn, account_id).await.ok().flatten();
     drop(conn);
-    if matches!(known.and_then(|k| k.state), Some(CalendarState::NeedsReconnect)) {
+    if matches!(
+        known.and_then(|k| k.state),
+        Some(CalendarState::NeedsReconnect)
+    ) {
         return;
     }
     let now_ms = now * 1000;
@@ -304,8 +315,15 @@ pub async fn refresh_calendar(
                     })
                     .collect();
                 db::replace_account_events(&mut tx, user_id, account_id, &rows).await?;
-                db::set_state(&mut tx, user_id, account_id, CalendarState::Enabled, Some(now_ms), None)
-                    .await?;
+                db::set_state(
+                    &mut tx,
+                    user_id,
+                    account_id,
+                    CalendarState::Enabled,
+                    Some(now_ms),
+                    None,
+                )
+                .await?;
             }
             // 401/403: the sign-in has no calendar scope (or it was withdrawn).
             Err(ProviderError::Auth(_) | ProviderError::Rejected(_)) => {
@@ -401,8 +419,20 @@ mod tests {
         let t = |h: i64| h * 3_600_000;
         let cases: [(&str, (i64, i64), (i64, i64), bool, bool); 5] = [
             ("overlap", (t(10), t(11)), (t(10) + 1, t(12)), true, true),
-            ("adjacent after", (t(10), t(11)), (t(11), t(12)), true, false),
-            ("adjacent before", (t(10), t(11)), (t(9), t(10)), true, false),
+            (
+                "adjacent after",
+                (t(10), t(11)),
+                (t(11), t(12)),
+                true,
+                false,
+            ),
+            (
+                "adjacent before",
+                (t(10), t(11)),
+                (t(9), t(10)),
+                true,
+                false,
+            ),
             ("free event", (t(10), t(11)), (t(10), t(11)), false, false),
             ("contained", (t(9), t(17)), (t(12), t(13)), true, true),
         ];
@@ -441,7 +471,11 @@ mod tests {
         );
         // Unknown (Windows) names fall back to the user's zone.
         assert_eq!(
-            invite_time_ms("2027-01-12T10:00:00", Some("W. Europe Standard Time"), fallback),
+            invite_time_ms(
+                "2027-01-12T10:00:00",
+                Some("W. Europe Standard Time"),
+                fallback
+            ),
             Some(w)
         );
     }
@@ -451,12 +485,26 @@ mod tests {
         let tz: Tz = "Europe/Lisbon".parse().unwrap();
         let now = at(tz, "2027-01-12", 7, 0); // a Tuesday
         let mut q = query(tz, now);
-        let busy = vec![ev(at(tz, "2027-01-12", 10, 0), at(tz, "2027-01-12", 11, 0), true)];
+        let busy = vec![ev(
+            at(tz, "2027-01-12", 10, 0),
+            at(tz, "2027-01-12", 11, 0),
+            true,
+        )];
         let slots = free_slots(&busy, &q);
-        assert_eq!(slots.first().unwrap().start_ms.0, at(tz, "2027-01-12", 9, 0));
-        assert!(slots.iter().all(|s| s.end_ms.0 <= at(tz, "2027-01-12", 18, 0)));
+        assert_eq!(
+            slots.first().unwrap().start_ms.0,
+            at(tz, "2027-01-12", 9, 0)
+        );
+        assert!(slots
+            .iter()
+            .all(|s| s.end_ms.0 <= at(tz, "2027-01-12", 18, 0)));
         for s in &slots {
-            assert!(!overlaps(s.start_ms.0, s.end_ms.0, busy[0].start_ms.0, busy[0].end_ms.0));
+            assert!(!overlaps(
+                s.start_ms.0,
+                s.end_ms.0,
+                busy[0].start_ms.0,
+                busy[0].end_ms.0
+            ));
         }
         // 09:00-09:30, 09:30-10:00, then 11:00 on.
         assert_eq!(slots[2].start_ms.0, at(tz, "2027-01-12", 11, 0));

@@ -233,7 +233,10 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(e.start_ms, parse_rfc3339_ms("2027-01-12T09:00:00Z").unwrap());
+        assert_eq!(
+            e.start_ms,
+            parse_rfc3339_ms("2027-01-12T09:00:00Z").unwrap()
+        );
         assert_eq!(e.series_id.as_deref(), Some("s1"));
         assert_eq!(e.response, EventResponse::Tentative);
         assert_eq!(e.attendee_count, 2);
@@ -252,7 +255,10 @@ mod tests {
         )
         .unwrap();
         assert!(e.all_day && !e.busy);
-        assert_eq!(e.start_ms, parse_rfc3339_ms("2027-01-11T15:00:00Z").unwrap());
+        assert_eq!(
+            e.start_ms,
+            parse_rfc3339_ms("2027-01-11T15:00:00Z").unwrap()
+        );
         assert_eq!(e.end_ms - e.start_ms, 86_400_000);
         assert_eq!(e.title, "");
     }

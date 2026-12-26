@@ -68,6 +68,49 @@ impl OpsEngine {
         ical::parse(&String::from_utf8_lossy(&bytes))
     }
 
+    /// Events in the person's calendars that overlap the invitation. Empty when no account has
+    /// calendar access. The invitation's own copy (same title and times, which Google and
+    /// Outlook add to the calendar as "not answered") is not a conflict.
+    async fn conflicts_of(&self, user_id: &str, event: &Event) -> Vec<mael_proto::ConflictRef> {
+        use crate::calendar::{conflicts, invite_time_ms, parse_zone};
+        let Ok(mut conn) = self.store.pool().acquire().await else {
+            return Vec::new();
+        };
+        let tz_name = get_value(&mut conn, user_id, "calendar.time_zone")
+            .await
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_str().map(str::to_owned));
+        let fallback = tz_name
+            .as_deref()
+            .and_then(parse_zone)
+            .or_else(|| parse_zone("UTC"));
+        let (Some(fallback), Some(start)) = (fallback, event.start.as_ref()) else {
+            return Vec::new();
+        };
+        let Some(start_ms) = invite_time_ms(&start.iso, start.tzid.as_deref(), fallback) else {
+            return Vec::new();
+        };
+        let end_ms = event
+            .end
+            .as_ref()
+            .and_then(|e| invite_time_ms(&e.iso, e.tzid.as_deref(), fallback))
+            .filter(|e| *e > start_ms)
+            .unwrap_or(start_ms + if start.all_day { 86_400_000 } else { 3_600_000 });
+        let Ok(events) =
+            mael_store::calendar::events_between(&mut conn, user_id, start_ms, end_ms).await
+        else {
+            return Vec::new();
+        };
+        let others: Vec<_> = events
+            .into_iter()
+            .filter(|e| {
+                !(e.title == event.title && e.start_ms.0 == start_ms && e.end_ms.0 == end_ms)
+            })
+            .collect();
+        conflicts(start_ms, end_ms, &others)
+    }
+
     /// The invitation shown above a message, if it carries one.
     pub async fn invite_for(&self, user_id: &str, message_id: &str) -> Option<Invite> {
         let event = self.event_of(message_id).await?;
@@ -82,6 +125,7 @@ impl OpsEngine {
             .ok()
             .flatten()
             .and_then(|v| serde_json::from_value::<RsvpResponse>(v).ok());
+        let conflicts = self.conflicts_of(user_id, &event).await;
         let mine = me(&event, &own);
         let from_me = msg
             .headers
@@ -111,7 +155,7 @@ impl OpsEngine {
                 .collect(),
             recurring: event.recurring,
             my_status: saved.or_else(|| mine.and_then(|p| response_of(p.status))),
-            conflicts: Vec::new(),
+            conflicts,
             can_respond: event.method == Method::Request
                 && mine.is_some()
                 && event.organizer.is_some()

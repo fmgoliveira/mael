@@ -23,6 +23,7 @@ You need the public HTTPS address of your Mael server (`MAEL_PUBLIC_URL`, for ex
 
 - **Gmail API**
 - **People API** (used for contact suggestions)
+- **Google Calendar API** (read-only agenda, invitation conflicts and free times)
 
 ## 3. Consent screen
 
@@ -40,10 +41,17 @@ You need the public HTTPS address of your Mael server (`MAEL_PUBLIC_URL`, for ex
    profile
    https://mail.google.com/
    https://www.googleapis.com/auth/contacts.readonly
+   https://www.googleapis.com/auth/calendar.events.readonly
+   https://www.googleapis.com/auth/calendar.calendarlist.readonly
    ```
 
    `https://mail.google.com/` is the full-mailbox scope that Mael needs to read, label, archive and send.
-   Google marks it *restricted*; unverified personal apps may still use it.
+   Google marks it *restricted*; unverified personal apps may still use it. The two calendar scopes are
+   read-only: Mael lists your calendars and reads events, and never creates, edits or deletes any.
+
+   **Upgrading from a version without calendar?** Enable the Calendar API, add the two scopes here, then
+   in Mael open **Settings → Accounts** and press **Reconnect to enable calendar** on each Google account
+   (Google asks for the new permission once). Mail keeps working until you do.
 4. **Audience** → under *Publishing status* click **Publish app** → **Confirm**. The status must read
    **In production**.
 

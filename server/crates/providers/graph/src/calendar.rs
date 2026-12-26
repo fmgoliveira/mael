@@ -95,7 +95,11 @@ fn when_ms(w: &When, all_day: bool) -> Option<i64> {
     if all_day {
         return invite_time_ms(w.date_time.get(..10)?, None, utc);
     }
-    invite_time_ms(&format!("{}Z", w.date_time.trim_end_matches('Z')), None, utc)
+    invite_time_ms(
+        &format!("{}Z", w.date_time.trim_end_matches('Z')),
+        None,
+        utc,
+    )
 }
 
 fn to_remote(i: Item) -> Option<RemoteEvent> {
@@ -195,7 +199,10 @@ mod tests {
             "attendees": [{}, {}]
         })))
         .unwrap();
-        assert_eq!(e.start_ms, parse_rfc3339_ms("2027-01-12T09:00:00Z").unwrap());
+        assert_eq!(
+            e.start_ms,
+            parse_rfc3339_ms("2027-01-12T09:00:00Z").unwrap()
+        );
         assert_eq!(e.response, EventResponse::Tentative);
         assert_eq!(e.attendee_count, 2);
         assert!(e.busy && !e.all_day);

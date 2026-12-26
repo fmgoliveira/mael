@@ -2761,6 +2761,66 @@ async fn an_invitation_is_shown_and_answered_with_an_itip_reply() {
 }
 
 #[tokio::test]
+async fn an_invitation_lists_the_events_it_overlaps() {
+    use mael_proto::EventResponse;
+    use mael_store::calendar::{replace_account_events, NewCalendar, NewEvent};
+    let e = env().await;
+    e.server.add_message("INBOX", INVITE.as_bytes(), false);
+    e.sync().await;
+    let message_id: String = mael_store::sqlx::query_scalar("SELECT id FROM message")
+        .fetch_one(e.store.pool())
+        .await
+        .unwrap();
+    e.ops.ensure_body(USER, &message_id).await.unwrap();
+    // The invitation is 2024-12-05 15:00-16:00 UTC.
+    let at = |h: i64, m: i64| 1_733_356_800_000 + (h * 60 + m) * 60_000; // 2024-12-05 00:00 UTC
+    let ev = |id: &str, title: &str, s: (i64, i64), t: (i64, i64), busy: bool| NewEvent {
+        provider_event_id: id.into(),
+        series_id: None,
+        etag: None,
+        title: title.into(),
+        start_ms: at(s.0, s.1),
+        end_ms: at(t.0, t.1),
+        tz: None,
+        all_day: false,
+        location: None,
+        status: "confirmed".into(),
+        response: EventResponse::Accepted,
+        busy,
+        web_link: None,
+        attendee_count: 0,
+    };
+    let cal = NewCalendar {
+        remote_id: "c".into(),
+        name: "Calendar".into(),
+        is_primary: true,
+    };
+    let mut conn = e.store.pool().acquire().await.unwrap();
+    replace_account_events(
+        &mut conn,
+        USER,
+        "a1",
+        &[(
+            cal,
+            vec![
+                ev("1", "Planning", (14, 30), (15, 30), true),
+                ev("2", "Adjacent", (16, 0), (17, 0), true),
+                ev("3", "Own copy", (15, 0), (16, 0), true),
+                ev("4", "Sync", (15, 0), (16, 0), true),
+                ev("5", "Lunch", (15, 0), (16, 0), false),
+            ],
+        )],
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let invite = e.ops.invite_for(USER, &message_id).await.unwrap();
+    let titles: Vec<_> = invite.conflicts.iter().map(|c| c.title.as_str()).collect();
+    // "Sync" is the invitation's own copy; "Lunch" is marked free; "Adjacent" only touches.
+    assert_eq!(titles, ["Planning", "Own copy"]);
+}
+
+#[tokio::test]
 async fn a_message_without_an_invitation_has_none_and_cannot_be_answered() {
     use mael_proto::RsvpResponse;
     let e = env().await;

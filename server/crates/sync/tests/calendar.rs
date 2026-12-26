@@ -90,12 +90,17 @@ async fn pass(store: &Store, server: &FakeServer) {
 
 async fn agenda(store: &Store) -> Vec<String> {
     let now = now_ms();
-    events_between(&mut store.pool().acquire().await.unwrap(), "u1", now - 30 * HOUR * 24, now + 70 * 24 * HOUR)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|e| e.title)
-        .collect()
+    events_between(
+        &mut store.pool().acquire().await.unwrap(),
+        "u1",
+        now - 30 * HOUR * 24,
+        now + 70 * 24 * HOUR,
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|e| e.title)
+    .collect()
 }
 
 #[tokio::test]
@@ -109,7 +114,13 @@ async fn reads_events_hides_cancelled_and_declined_and_replaces_on_each_pass() {
             ev("kept", t, 1, EventResponse::Accepted, "confirmed"),
             ev("declined", t, 1, EventResponse::Declined, "confirmed"),
             ev("cancelled", t, 1, EventResponse::None, "cancelled"),
-            ev("far", now_ms() + 90 * 24 * HOUR, 1, EventResponse::None, "confirmed"),
+            ev(
+                "far",
+                now_ms() + 90 * 24 * HOUR,
+                1,
+                EventResponse::None,
+                "confirmed",
+            ),
         ],
     )])));
     pass(&store, &server).await;
@@ -124,7 +135,13 @@ async fn reads_events_hides_cancelled_and_declined_and_replaces_on_each_pass() {
     // The event moved: the old copy is gone after the next pass.
     server.set_calendar(Some(Ok(vec![(
         cal(),
-        vec![ev("moved", t + HOUR, 1, EventResponse::Tentative, "confirmed")],
+        vec![ev(
+            "moved",
+            t + HOUR,
+            1,
+            EventResponse::Tentative,
+            "confirmed",
+        )],
     )])));
     pass(&store, &server).await;
     assert_eq!(agenda(&store).await, ["moved"]);
@@ -135,7 +152,10 @@ async fn a_pass_inside_the_ttl_reads_nothing() {
     let (_d, store) = setup().await;
     let server = FakeServer::new();
     let t = now_ms() + HOUR;
-    server.set_calendar(Some(Ok(vec![(cal(), vec![ev("a", t, 1, EventResponse::None, "confirmed")])])));
+    server.set_calendar(Some(Ok(vec![(
+        cal(),
+        vec![ev("a", t, 1, EventResponse::None, "confirmed")],
+    )])));
     pass(&store, &server).await;
     server.set_calendar(Some(Ok(vec![(cal(), vec![])])));
     let mut a = server.adapter();
@@ -149,7 +169,9 @@ async fn a_pass_inside_the_ttl_reads_nothing() {
 async fn refused_access_needs_a_reconnect_and_is_not_retried() {
     let (_d, store) = setup().await;
     let server = FakeServer::new();
-    server.set_calendar(Some(Err(ProviderError::Rejected("403: insufficient scope".into()))));
+    server.set_calendar(Some(Err(ProviderError::Rejected(
+        "403: insufficient scope".into(),
+    ))));
     pass(&store, &server).await;
     let st = get_state(&mut store.pool().acquire().await.unwrap(), "a1")
         .await
@@ -157,7 +179,16 @@ async fn refused_access_needs_a_reconnect_and_is_not_retried() {
         .unwrap();
     assert_eq!(st.state, Some(CalendarState::NeedsReconnect));
     // Even if access appears, the account waits for a reconnect (which resets the state).
-    server.set_calendar(Some(Ok(vec![(cal(), vec![ev("x", now_ms() + HOUR, 1, EventResponse::None, "confirmed")])])));
+    server.set_calendar(Some(Ok(vec![(
+        cal(),
+        vec![ev(
+            "x",
+            now_ms() + HOUR,
+            1,
+            EventResponse::None,
+            "confirmed",
+        )],
+    )])));
     pass(&store, &server).await;
     assert!(agenda(&store).await.is_empty());
     mael_store::calendar::reset_state(&mut store.pool().acquire().await.unwrap(), "a1")
@@ -171,7 +202,16 @@ async fn refused_access_needs_a_reconnect_and_is_not_retried() {
 async fn an_unreachable_provider_keeps_the_old_events() {
     let (_d, store) = setup().await;
     let server = FakeServer::new();
-    server.set_calendar(Some(Ok(vec![(cal(), vec![ev("a", now_ms() + HOUR, 1, EventResponse::None, "confirmed")])])));
+    server.set_calendar(Some(Ok(vec![(
+        cal(),
+        vec![ev(
+            "a",
+            now_ms() + HOUR,
+            1,
+            EventResponse::None,
+            "confirmed",
+        )],
+    )])));
     pass(&store, &server).await;
     server.set_calendar(Some(Err(ProviderError::Offline("down".into()))));
     pass(&store, &server).await;
