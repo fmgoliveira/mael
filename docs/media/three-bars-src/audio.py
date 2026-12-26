@@ -7,10 +7,11 @@ Usage: python3 audio.py out.wav
 import sys, wave
 import numpy as np
 
-SR, BPM, BEATS = 48000, 128, 112
+SR, BPM, BEATS = 48000, 128, 152
 BEAT = 60 / BPM
 N = int(SR * BEAT * BEATS)
 rng = np.random.default_rng(3)
+AT = 0  # film beat minus scene beat: sections keep their own numbering, as in film.js
 
 
 def hz(m): return 440.0 * 2 ** ((m - 69) / 12)
@@ -35,7 +36,7 @@ class Bus:
     def __init__(self): self.d = np.zeros((2, N))
 
     def add(self, x, beat, gain=1.0, pan=0.0):
-        o = int(beat * BEAT * SR)
+        o = int((beat + AT) * BEAT * SR)
         if o >= N: return
         x = np.atleast_2d(x); n = min(x.shape[1], N - o)
         l, r = np.cos((pan + 1) * np.pi / 4) * 1.414, np.sin((pan + 1) * np.pi / 4) * 1.414
@@ -136,7 +137,7 @@ HOOK = {'F': (72, 68, 75, 89), 'Db': (72, 68, 77, 89), 'Eb': (70, 67, 75, 91), '
 
 
 def k(b, g=1.0, cond=True):
-    if cond: drums.add(K, b, g * 0.95); kicks.append((b, g))
+    if cond: drums.add(K, b, g * 0.95); kicks.append((b + AT, g))
 
 
 def hook(b, c, g=1.0, chords=True, pans=(0, 0, 0, 0)):
@@ -196,6 +197,31 @@ fx.add(impact(1.8), 24, .30); groove(24, 2, ['Db', 'Eb'], hats=2, arp=True)
 groove(32, 2, ['F', 'Ab'], hats=2, chords=True)
 for s in range(16):
     fx.add(ping([77, 80, 84, 87, 89, 87, 84, 80][s % 8] + (0 if s < 8 else 3), .3, 1), 32 + s / 2, .09, (-.8, -.3, .3, .8)[s % 4])
+# 40-48  newsletter cleanup: paper lands in sixteenths, then a downward sweep clears it
+fx.add(impact(1.6), 40, .30); groove(40, 2, ['Db', 'C'], hats=1)
+def paper(d=.07):
+    t = tt(d); return band(rng.standard_normal((2, len(t))), 1800, 8000) * np.exp(-t * 70) * np.minimum(1, t / .002)
+for i, o in enumerate((0, .75, 1.5)):
+    for s in range(7): fx.add(paper(), 40 + o + s * .09, .30, (-.1, .3, .7)[i])
+for i, o in enumerate((2, 2.5, 3)): air.add(ping((77, 80, 84)[i], .5, 1), 40 + o, .17, (0, .3, .6)[i])
+fx.add(clack(), 44, 1.0); fx.add(impact(2.2), 44, .42); fx.add(noise_sweep(3 * BEAT, False) * np.linspace(1, 0, len(tt(3 * BEAT))), 44, .26)
+for s in range(26): fx.add(paper(.09), 44.1 + s * .1 + rng.uniform(0, .05), .26 * (1 - s / 34), rng.uniform(-.8, .8))
+fx.add(noise_sweep(BEAT) * np.linspace(0, 1, len(tt(BEAT))) ** 2, 47, .20)
+# 48-56  one-time code: reels tick, and stop on the hook
+fx.add(clack(), 48, .7); low.add(bass(41, .3), 48, .5); k(48); music.add(stab([53, 60, 68], .6), 48, .26)
+fx.add(noise_sweep(1.0 * BEAT) * np.linspace(0, 1, len(tt(BEAT))) ** 2, 49, .30)
+for b in (50, 51, 52, 53, 54): k(b, .9)
+for b in range(50, 54): drums.add(C, b + .0, .30) if b % 2 else None; drums.add(HO, b + .5, .15)
+for s in range(18):
+    b = 50 + s / 4
+    for i, stop in enumerate((52, 52.75, 53.5)):
+        if b < stop: fx.add(ping((72, 77, 80)[(s + i) % 3] + 12, .07, .6), b + i / 12, .055, (-.6, 0, .6)[i])
+    if b < 53.5: low.add(bass(41 if s % 8 < 5 else 44, .09), b, .34 if s % 4 else .1)
+for i, b in enumerate((52, 52.75, 53.5)):
+    fx.add(clack(), b, 1.0, (-.5, 0, .5)[i]); music.add(stab([HOOK['F'][i], HOOK['F'][i] - 12, *CH['F']], .5), b, .26, (-.5, 0, .5)[i]); low.add(bass(41, .2), b, .46)
+air.add(ping(89, 2.4), 54.5, .34); fx.add(clack(), 54.5, .8); fx.add(impact(1.6), 54.5, .34); k(54.5)
+for s in range(6): drums.add(C, 55 + s / 6, .07 + .03 * s)
+AT = 16
 # 40-48  keyboard: one key per beat, everything else gets out of the way
 for i in range(8):
     b = 40 + i; k(b); drums.add(C, b + .5, .22) if i % 2 else None
@@ -218,12 +244,43 @@ for s in range(8): drums.add(C, 54 + s / 4, .05 + .022 * s)
 fx.add(impact(2.), 56, .42); groove(56, 2, ['F', 'Db'], hats=1, chords=True)
 fx.add(clack(), 60, .9)
 for i, m in enumerate((77, 80, 84, 89, 92, 96)): air.add(ping(m, .9), 60 + i / 8, .13, -.5 + .2 * i)
+# 80-88  free slots: events on the stabs, gaps on the pings
+AT = 0
+fx.add(impact(1.8), 80, .30); groove(80, 2, ['Ab', 'Eb'], hats=2, arp=True)
+for i, o in enumerate((2, 2.5, 3)): air.add(ping((80, 84, 87)[i], 1.2), 80 + o, .20, (-.5, 0, .5)[i]); fx.add(clack(), 80 + o, .35)
+for i, o in enumerate((4, 4.75, 5.5)): fx.add(clack(), 80 + o, .8); air.add(ping((84, 87, 92)[i], .8), 80 + o, .15, .3)
+fx.add(clack(), 86.5, 1.0); fx.add(noise_sweep(1.5 * BEAT) * np.linspace(0, 1, len(tt(1.5 * BEAT))) ** 2, 86.5, .30)
+# 88-96  the forgotten attachment: full speed, then the tape stops (the stop itself is in the mix, below)
+fx.add(impact(1.6), 88, .30); groove(88, 1, ['F'], hats=2, arp=True)
+LATE = Bus()  # what is heard after the tape stop
+def late(x, b, g, pan=0.0): LATE.add(x, b, g, pan)
+t_ = tt(3.4 * BEAT); drone = np.sin(2 * np.pi * hz(36) * t_) * np.minimum(1, t_ / .2) * np.minimum(1, (t_[-1] - t_) / .1)
+late(impact(1.5), 90, .55); late(drone, 90.5, .20)
+for i in range(6): late(clack() * .5, 91 + i / 2, .34 if i % 2 == 0 else .16, .5 if i % 2 else -.5)
+late(ping(77, 1.2), 91, .22); late(ping(76, 1.4), 91.5, .22)
+late(clack(), 92.5, .9); late(noise_sweep(.55 * BEAT), 92.55, .14)
+late(clack(), 93.5, 1.2); late(ping(89, 1.0), 93.5, .30); late(noise_sweep(BEAT) * np.linspace(0, 1, len(tt(BEAT))) ** 2, 93, .34)
+fx.add(impact(2.2), 94, .55)
+for b in (94, 95): k(b); drums.add(HO, b + .5, .17); drums.add(H, b + .25, .1); drums.add(H, b + .75, .1)
+drums.add(C, 95, .40); music.add(stab([68, 56, *CH['C']], .9), 94, .30); low.add(bass(36, .4), 94, .5); low.add(bass(36, .2), 95, .42); low.add(bass(40, .2), 95.5, .42)
+air.add(ping(91, 1.8), 94.75, .30); fx.add(noise_sweep(1.2 * BEAT, False) * np.exp(-tt(1.2 * BEAT) * 3), 94, .4)
+for s in range(4): drums.add(C, 95 + s / 4, .10 + .05 * s)
+AT = 32
 # 64-72  night and day (the whole mix is filtered by the switch, below)
 groove(64, 2, ['Eb', 'C'], hats=2, arp=True)
 FLIPS = [64, 66, 68, 69, 70, 71, 72]
 for b in FLIPS[:-1]: fx.add(clack(), b, .9)
 # 72-80  three devices: the hook walks left, centre, right
 fx.add(impact(1.8), 72, .34); groove(72, 2, ['F', 'Ab'], hats=2, arp=True, pans=(-.85, 0, .85, 0))
+# 112-120  widgets: lighter, then three rows swept off the home screen
+AT = 0
+fx.add(impact(1.6), 112, .26); groove(112, 2, ['Db', 'Eb'], hats=1, arp=True)
+for i, o in enumerate((0, .75, 1.5)): fx.add(clack(), 112 + o, .7, (0, -.5, .5)[i])
+fx.add(noise_sweep(BEAT) * np.linspace(0, 1, len(tt(BEAT))) ** 2, 115, .24); fx.add(impact(1.6), 116, .34)
+for i, o in enumerate((4.75, 5.5, 6.5)): fx.add(noise_sweep(.5 * BEAT) * np.exp(-tt(.5 * BEAT) * 8), 112 + o, .5); air.add(ping((84, 87, 92)[i], 1.2), 112 + o, .22)
+fx.add(impact(1.4), 118.5, .30)
+for s in range(6): drums.add(C, 119 + s / 6, .08 + .03 * s)
+AT = 40
 # 80-88  your server: half time, three blades
 for i, b in enumerate((80, 81, 82)):
     k(b, 1.); fx.add(impact(2.), b, .52 if i == 0 else .40); low.add(bass((41, 41, 37)[i], .4), b, .5)
@@ -245,6 +302,8 @@ for i, o in enumerate((0, .75, 1.5)):
     music.add(stab([HOOK['F'][i], HOOK['F'][i] - 12, HOOK['F'][i] - 24, *CH['F']], 1.4, .8), 104 + o, .22); low.add(bass(41, .3), 104 + o, .4)
 air.add(ping(89, 3), 106.5, .36)
 music.add(pad((41, 53, 60, 68), 4 * BEAT), 104, .10)
+
+AT = 0
 
 # ---------------------------------------------------------------- mix
 t = np.arange(N) / SR
@@ -273,13 +332,17 @@ def gate(x, a, z, fade=.012):
 
 night = band(full, None, 420); mask = np.zeros(N)
 for i, b in enumerate(FLIPS[:-1]):
-    if i % 2 == 0: mask[int(b * BEAT * SR):int(FLIPS[i + 1] * BEAT * SR)] = 1
+    if i % 2 == 0: mask[int((b + 32) * BEAT * SR):int((FLIPS[i + 1] + 32) * BEAT * SR)] = 1
 s = int(.006 * SR); mask = np.convolve(mask, np.ones(s) / s, 'same')
 full = full * (1 - mask) + night * 1.35 * mask
 quiet = full.copy()
 full = gate(full, 14, 16)
 i, j = int(14 * BEAT * SR), int(16 * BEAT * SR); full[:, i:j] += fx.d[:, i:j] * (tt(2 * BEAT)[:j - i] > .3 * BEAT) + wet[:, i:j] * .35
-full = gate(full, 87, 88); i, j = int(87 * BEAT * SR), int(88 * BEAT * SR); full[:, i:j] += wet[:, i:j] * .3
+# the tape stop: beats 90-91 replay the running groove, slower and slower, then only LATE is left until 94
+i, j, z = int(90 * BEAT * SR), int(91.2 * BEAT * SR), int(94 * BEAT * SR); u = np.linspace(0, 1, j - i)
+pos = i - .75 * BEAT * SR + np.cumsum((1 - u) ** 1.6); brake = np.stack([np.interp(pos, np.arange(i - SR, i + SR), c[i - SR:i + SR]) for c in quiet]) * (1 - u) ** .4
+full[:, i:z] = 0; full[:, i:j] += brake * .9; full += LATE.d * 1.15
+full = gate(full, 127, 128); i, j = int(127 * BEAT * SR), int(128 * BEAT * SR); full[:, i:j] += wet[:, i:j] * .3
 full = band(full, 28)
 full *= .92 / np.quantile(np.abs(full), .999)
 full = np.tanh(full * 1.25) / np.tanh(1.25)
