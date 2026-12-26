@@ -417,7 +417,8 @@ mod tests {
     #[test]
     fn conflicts_table() {
         let t = |h: i64| h * 3_600_000;
-        let cases: [(&str, (i64, i64), (i64, i64), bool, bool); 5] = [
+        type Case = (&'static str, (i64, i64), (i64, i64), bool, bool);
+        let cases: [Case; 5] = [
             ("overlap", (t(10), t(11)), (t(10) + 1, t(12)), true, true),
             (
                 "adjacent after",

@@ -12,6 +12,8 @@
   import ReaderPane from './ReaderPane.svelte';
   import { ui } from '../../lib/ui.svelte';
   import { list } from '../../lib/list.svelte';
+  import AgendaPanel from '../../lib/components/AgendaPanel.svelte';
+  import { calendar } from '../../lib/calendar/calendar.svelte';
 
   let { view, threadId }: { view: string; threadId: string | null } = $props();
 
@@ -56,6 +58,10 @@
     else return;
     e.preventDefault();
   }
+
+  // The Today panel needs room: wide windows only.
+  const agendaOn = $derived(calendar.panelOn && viewport.layout === 'wide');
+  $effect(() => calendar.watch());
 
   // --- sidebar: icons-only rail, or the drawer on narrow windows ---
   const collapsed = $derived(settings.value.sidebarCollapsed || rail);
@@ -139,6 +145,9 @@
           </ListPane>
         </div>
       </section>
+    {/if}
+    {#if agendaOn}
+      <AgendaPanel onclose={() => calendar.togglePanel()} />
     {/if}
   </main>
 </div>

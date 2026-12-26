@@ -10,6 +10,7 @@ import { mail } from '../sync/mail.svelte';
 import { toasts } from '../toast.svelte';
 import { openSearch } from '../search/search.svelte';
 import { ui } from '../ui.svelte';
+import { calendar } from '../calendar/calendar.svelte';
 import type { IconName } from '../components/icons';
 
 export type Group = 'Actions' | 'Compose' | 'Navigate' | 'Go to' | 'Interface';
@@ -342,6 +343,20 @@ export const commands: Command[] = [
     icon: 'menu',
     keys: { default: ['['] },
     run: () => ui.sidebarToggle(),
+  },
+  {
+    id: 'agenda',
+    title: 'Toggle agenda',
+    group: 'Interface',
+    icon: 'calendar',
+    keys: {},
+    run: () => {
+      if (!calendar.enabled) {
+        toasts.show('No calendar yet. Reconnect a Google or Microsoft account in Settings → Accounts.');
+        return;
+      }
+      calendar.togglePanel();
+    },
   },
 ];
 

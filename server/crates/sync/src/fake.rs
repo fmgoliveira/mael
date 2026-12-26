@@ -10,6 +10,9 @@ use mael_proto::{MailboxRole, MessageFlags};
 
 use crate::adapter::*;
 
+/// What the fake calendar answers: calendars with their events, or an error.
+pub type FakeCalendar = Result<Vec<(RemoteCalendar, Vec<RemoteEvent>)>, ProviderError>;
+
 #[derive(Debug, Clone)]
 struct FakeMessage {
     raw: Vec<u8>,
@@ -38,7 +41,7 @@ struct State {
     fail_body: Option<ProviderError>,
     connects: u32,
     /// What the calendar answers; `None` means the provider has no calendar.
-    calendar: Option<Result<Vec<(RemoteCalendar, Vec<RemoteEvent>)>, ProviderError>>,
+    calendar: Option<FakeCalendar>,
     /// Like Gmail: a stored draft gets a `Message-ID` of the provider's own.
     rewrite_draft_ids: bool,
 }
@@ -59,10 +62,7 @@ impl FakeServer {
     }
 
     /// Gives the server a calendar with these contents, or makes it refuse access.
-    pub fn set_calendar(
-        &self,
-        calendar: Option<Result<Vec<(RemoteCalendar, Vec<RemoteEvent>)>, ProviderError>>,
-    ) {
+    pub fn set_calendar(&self, calendar: Option<FakeCalendar>) {
         self.lock().calendar = calendar;
     }
 

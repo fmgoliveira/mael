@@ -13,6 +13,7 @@
   import Templates from './Templates.svelte';
   import Desktop from './Desktop.svelte';
   import Health from './Health.svelte';
+  import Calendar from './Calendar.svelte';
   import { health } from '../../lib/health.svelte';
   import { isDesktop } from '../../lib/platform';
 
@@ -25,6 +26,7 @@
     { id: 'templates', label: 'Templates', icon: 'file' },
     { id: 'rules', label: 'Rules', icon: 'layers' },
     { id: 'productivity', label: 'Sending & screening', icon: 'shield' },
+    { id: 'calendar', label: 'Calendar', icon: 'calendar' },
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
     { id: 'appearance', label: 'Appearance', icon: 'sliders' },
     { id: 'devices', label: 'Devices', icon: 'monitor' },
@@ -79,6 +81,7 @@
           {:else if current === 'templates'}<Templates />
           {:else if current === 'rules'}<Rules />
           {:else if current === 'productivity'}<Productivity />
+          {:else if current === 'calendar'}<Calendar />
           {:else if current === 'notifications'}<Notifications />
           {:else if current === 'desktop'}<Desktop />
           {:else if current === 'health'}<Health />
