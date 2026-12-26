@@ -56,15 +56,27 @@ class Actions(private val repo: MailRepository) {
         if (ts.isNotEmpty()) repo.perform(Op.MarkRead(ts.map { it.id }, read))
     }
 
+    /**
+     * Operations that put a conversation back where it was. The server's `label` op refuses system
+     * mailboxes (Inbox, Archive, Trash, ...), so the folder it sat in (Inbox, else Archive) comes back with
+     * a `move`, and only its own labels (plus taking [remove] off) with a `label` op.
+     */
+    private fun restoreOps(t: ThreadSummary, remove: List<String>, mb: MailboxIndex): List<Op> {
+        val folder = t.labels.firstOrNull { mb.roleOf(it) == MailboxRole.Inbox }
+            ?: t.labels.firstOrNull { mb.roleOf(it) == MailboxRole.Archive }
+        val own = t.labels.filter { mb.roleOf(it) == MailboxRole.Custom }
+        val off = remove.filter { mb.roleOf(it) == MailboxRole.Custom }
+        return listOfNotNull(
+            folder?.let { Op.Move(listOf(t.id), it) },
+            if (own.isNotEmpty() || off.isNotEmpty()) Op.Label(listOf(t.id), add = own, remove = off) else null,
+        )
+    }
+
     suspend fun trash(ts: List<ThreadSummary>): Undoable? {
         if (ts.isEmpty()) return null
         val mb = repo.mailboxIndex.first()
         val inverse = ts.flatMap { t ->
-            val trashId = mb.find(t.accountId, MailboxRole.Trash)
-            listOfNotNull(
-                Op.Label(listOf(t.id), add = t.labels, remove = listOfNotNull(trashId)),
-                if (t.pinned) Op.Pin(listOf(t.id), true) else null,
-            )
+            restoreOps(t, emptyList(), mb) + listOfNotNull(if (t.pinned) Op.Pin(listOf(t.id), true) else null)
         }
         return Undoable(
             plural(ts.size, "Moved to Trash", "{n} conversations moved to Trash"),
@@ -86,10 +98,11 @@ class Actions(private val repo: MailRepository) {
     /** Moves to a folder; undo restores each thread's exact labels. */
     suspend fun move(ts: List<ThreadSummary>, mailboxId: String, name: String): Undoable? {
         if (ts.isEmpty()) return null
+        val mb = repo.mailboxIndex.first()
         return Undoable(
             "Moved to $name",
             repo.perform(Op.Move(ts.map { it.id }, mailboxId)),
-            ts.map { t -> Op.Label(listOf(t.id), add = t.labels, remove = listOf(mailboxId)) },
+            ts.flatMap { t -> restoreOps(t, listOf(mailboxId), mb) },
         )
     }
 

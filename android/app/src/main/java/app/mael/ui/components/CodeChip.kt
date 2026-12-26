@@ -43,16 +43,19 @@ fun copyCode(context: Context, code: String) {
 /** `ClipDescription.EXTRA_IS_SENSITIVE` (API 33); the same string is ignored on older versions. */
 private const val SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
-/** "Copy 482913": tap to copy a one-time login code. At least 44dp tall to touch. */
+/**
+ * "Copy 482913": tap to copy a one-time login code. At least 44dp tall to touch, except in a list row
+ * ([compact]): the row itself is the large target there and a 44dp chip would stretch its line.
+ */
 @Composable
-fun CodeChip(code: String, modifier: Modifier = Modifier) {
+fun CodeChip(code: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     val colors = MaelTheme.colors
     val context = LocalContext.current
     Row(
         modifier
             .clip(RoundedCornerShape(MaelRadius.radiusPill))
             .clickable(role = Role.Button, onClickLabel = "Copy code") { copyCode(context, code) }
-            .defaultMinSize(minHeight = TouchTarget)
+            .then(if (compact) Modifier else Modifier.defaultMinSize(minHeight = TouchTarget))
             .padding(horizontal = MaelSpacing.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
