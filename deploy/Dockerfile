@@ -22,6 +22,11 @@ COPY crates ./crates
 COPY server ./server
 # The server embeds the built web app (server/mael-server/src/static_files.rs).
 COPY --from=web /web/dist ./web/dist
+# The release version (the tag without its leading v), baked in at compile time and reported by
+# `mael-server --version`, the health page, /status and backup manifests. Declared late so changing it
+# only invalidates the compile step; empty (local builds) falls back to "<crate version>-dev".
+ARG MAEL_VERSION=
+ENV MAEL_VERSION=$MAEL_VERSION
 # musl targets link statically by default, so the result runs on a distroless base.
 # The cache mounts keep downloaded crates and compiled dependencies between builds on the same
 # machine, so after the first build only the workspace crates are compiled again. (They are
