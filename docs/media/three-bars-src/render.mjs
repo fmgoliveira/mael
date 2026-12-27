@@ -29,7 +29,7 @@ if (mode === 'stills') {
   await browser.close();
 } else {
   // Workers render separate spans of frames; the spans are joined and encoded once.
-  const [fps, sub, audio, b0 = 0, b1 = 112] = rest, from = Math.round((+b0 * 60 * +fps) / 128), to = Math.round((+b1 * 60 * +fps) / 128), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mael-film-'));
+  const [fps, sub, audio, b0 = 0, b1 = 152] = rest, from = Math.round((+b0 * 60 * +fps) / 128), to = Math.round((+b1 * 60 * +fps) / 128), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mael-film-'));
   let next = from; const step = 30, t0 = Date.now();
   await Promise.all([...Array(Math.max(1, os.cpus().length))].map(async () => {
     const { browser, page } = await open(+scale);

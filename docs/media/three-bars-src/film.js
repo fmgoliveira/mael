@@ -2,9 +2,10 @@
  * Mael film: three bars and a dot.
  * The logo is the only actor. Its bars are accounts, rows, buttons, devices and server blades; its dot is
  * the ping, the full stop, the cursor, the sun, the switch and the status light. Time is counted in beats
- * (128 BPM) and lines up with audio.py.
+ * (128 BPM) and lines up with audio.py. The beats inside a scene are the scene's own clock: CUTS, at the end,
+ * places every scene in the film. The scenes of version 1.1 are in features.js.
  */
-const BPM = 128, BEATS = 112, DURATION = (BEATS * 60) / BPM;
+const BPM = 128, BEATS = 152, DURATION = (BEATS * 60) / BPM;
 const GOLD_D = '#F0A800';
 const shake = (b, list, amp) => { const k = hit(b, list, 6) * amp; return [Math.sin(b * 61) * k, Math.cos(b * 47) * k]; };
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -293,11 +294,11 @@ function glowFloor(G) { for (let i = 0; i < 5; i++) poly((x, y, z) => G(x, 300, 
 const B3 = (f) => [0, 1, 2].map(f);
 const POSE = [
   { bg: 'brand', word: 'mael', bars: markBars(CX - 20.9 * 17, CY - 17 * 17, 17, C.white, true), dot: markDot(CX - 20.9 * 17, CY - 17 * 17, 17) },
-  { bg: C.gold, word: 'Every inbox', bars: B3((i) => ({ x: CX, y: CY + (i - 1) * 190, w: 1240, h: 130, r: 36, fill: C.ink })), dot: { x: CX - 520, y: CY - 190, r: 26 }, dc: C.gold },
+  { bg: '#1F7D8F', word: '482913', bars: B3((i) => ({ x: CX + (i - 1) * 380, y: CY, w: 320, h: 520, r: 140, fill: C.ink })), dot: { x: CX + 380, y: CY - 310, r: 32 }, tx: ['48', '29', '13'], big: 1 },
   { bg: '#1B8A5E', word: "You're in", bars: B3((i) => ({ x: CX + (i - 1) * 480, y: CY, w: 420, h: 150, fill: C.white })), dot: { x: CX - 480, y: CY, r: 40 }, tx: ['', 'Maybe', 'Decline'] },
   { bg: C.ink, word: 'Night, day', bars: B3((i) => ({ x: CX + (i - 1) * 420, y: CY, w: 330, h: 150, fill: [C.lilac, C.indigo, '#2B3052'][i] })), dot: { x: CX - 420 + 90, y: CY, r: 58 } },
   { bg: '#D4592A', word: 'Everywhere', bars: [{ x: CX - 430, y: CY, w: 760, h: 480, r: 26 }, { x: CX + 230, y: CY - 30, w: 440, h: 540, r: 26, fill: '#FFE3D4' }, { x: CX + 660, y: CY + 10, w: 270, h: 560, r: 54 }], dot: { x: CX + 660, y: CY + 230, r: 24 } },
-  { bg: C.paper, word: 'E S P Z', bars: B3((i) => ({ x: CX + (i - 1) * 380, y: CY, w: 310, h: 310, r: 64, fill: [C.indigo, C.violet, '#C9407A'][i] })), dot: { x: CX + 380 + 105, y: CY - 105, r: 22 }, tx: ['E', 'S', 'P'], big: 1 },
+  { bg: C.paper, word: 'Free at 13:00', bars: [{ x: CX - 560, y: CY, w: 300, h: 480, r: 34, fill: C.work }, { x: CX - 120, y: CY, w: 300, h: 480, r: 34, fill: C.personal }, { x: CX + 560, y: CY, w: 300, h: 480, r: 34, fill: C.old }], dot: { x: CX + 220, y: CY, r: 90 } },
   { bg: '#0E0F17', word: 'Your server', bars: B3((i) => ({ x: CX, y: CY + (i - 1) * 180, w: 980, h: 150, r: 40, fill: [C.lilac, '#A9B6FF', '#C6CFFF'][i] })), dot: { x: CX - 410, y: CY + 180, r: 26 } },
   { bg: 'brand', word: 'mael', bars: markBars(CX - 41 * 15.6, CY - 15 * 15.6, 15.6, C.white, true).map((m) => ({ ...m, rot: Math.PI })), dot: markDot(CX - 41 * 15.6, CY - 15 * 15.6, 15.6) },
 ];
@@ -336,10 +337,13 @@ function sEnd(b) {
 }
 
 // ---------------------------------------------------------------- timeline
-const PUMP = [[16, 48], [56, 87], [88, 104]];
+// [film beat, scene, the scene's own first beat]
+const CUTS = [[0, sNoise, 0], [16, sLogo, 16], [24, (b) => { sWindow(b); if (b > 31.35) sSort(b); }, 24], [32, sSort, 32], [40, sCleanup, 0], [48, sCode, 0], [56, sKeys, 40], [64, sSnooze, 48], [72, sInvite, 56], [80, sFree, 0],
+  [88, sWait, 0], [96, sSwitch, 64], [104, sDevices, 72], [112, sWidgets, 0], [120, sServer, 80], [128, sMontage, 88], [136, sFinale, 96], [144, sEnd, 104]];
+const PUMP = [[16, 64], [72, 90], [94, 127], [128, 144]];
 function draw(b) {
   const pump = PUMP.some(([p, q]) => b >= p && b < q) ? 1 + 0.009 * kickEnv(b, 6) : 1; ctx.translate(CX, CY); ctx.scale(pump, pump); ctx.translate(-CX, -CY);
-  if (b < 16) sNoise(b); else if (b < 24) sLogo(b); else if (b < 32) { sWindow(b); if (b > 31.35) sSort(b); } else if (b < 40) sSort(b); else if (b < 48) sKeys(b); else if (b < 56) sSnooze(b); else if (b < 64) sInvite(b); else if (b < 72) sSwitch(b); else if (b < 80) sDevices(b); else if (b < 88) sServer(b); else if (b < 96) sMontage(b); else if (b < 104) sFinale(b); else sEnd(b);
+  const [at, scene, from] = CUTS.findLast((c) => b >= c[0]); scene(b - at + from);
 }
 /** Renders beat b into the output canvas, averaging `sub` exposures over `shutter` of a frame. */
 let out, octx, work;
