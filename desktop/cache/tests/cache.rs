@@ -219,3 +219,40 @@ async fn rows_without_an_id_are_rejected_and_nothing_is_half_applied() {
     assert_eq!(s["state"], 0);
     assert_eq!(s["accounts"], json!([]));
 }
+
+#[tokio::test]
+async fn the_tray_badge_counts_unread_inbox_threads_only() {
+    let (c, _d) = open().await;
+    let t = |id: &str, unread: bool, screened: bool, labels: &[&str], wake: Value| json!({"id": id, "unread": unread, "screened": screened, "labels": labels, "wake_reason": wake});
+    c.apply_changes(&json!({
+        "state": 1,
+        "upserts": {
+            "accounts": [{"id": "a1", "email": "Me@Example.com"}],
+            "identities": [{"id": "i1", "email": "alias@example.com"}],
+            "mailboxes": [
+                {"id": "inbox", "role": "inbox"},
+                {"id": "arch", "role": "archive"},
+            ],
+            "threads": [
+                t("counted", true, false, &["inbox"], Value::Null),
+                t("read", false, false, &["inbox"], Value::Null),
+                t("held", true, true, &["inbox"], Value::Null),
+                t("archived", true, false, &["arch"], Value::Null),
+                t("reminder", true, false, &["arch"], json!("reminder")),
+                t("snooze", true, false, &["arch"], json!("snooze")),
+            ],
+        },
+        "deletes": {},
+    }))
+    .await
+    .unwrap();
+    assert_eq!(c.unread_inbox_count().await.unwrap(), 2);
+    let own = c.own_addresses().await.unwrap();
+    assert!(own.contains("me@example.com") && own.contains("alias@example.com"));
+    let found = c
+        .threads_by_ids(&["counted".into(), "nope".into()])
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found["counted"]["unread"], true);
+}

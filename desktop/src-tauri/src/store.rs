@@ -45,24 +45,27 @@ fn path_for(app: &AppHandle, scope: &str) -> Result<PathBuf, String> {
     Ok(dir.join(format!("cache-{}.db", sanitize_scope(scope))))
 }
 
-#[tauri::command]
-pub async fn cache_open(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    scope: String,
-) -> Result<(), String> {
-    let path = path_for(&app, &scope)?;
+/// Opens the cache of `scope` (a server address) unless it is open already.
+pub async fn open_for(app: &AppHandle, scope: &str) -> Result<Arc<Cache>, String> {
+    let state = app.state::<AppState>();
+    let path = path_for(app, scope)?;
     let mut slot = state.cache.write().await;
-    if state.cache_path.lock().expect("lock").as_ref() == Some(&path) && slot.is_some() {
-        return Ok(());
+    if state.cache_path.lock().expect("lock").as_ref() == Some(&path) {
+        if let Some(c) = slot.as_ref() {
+            return Ok(c.clone());
+        }
     }
-    *slot = Some(Arc::new(Cache::open(&path).await.map_err(err)?));
-    *state.cache_path.lock().expect("lock") = Some(path);
+    let cache = Arc::new(Cache::open(&path).await.map_err(err)?);
     let cap = state.prefs.lock().expect("lock").cache_cap_bytes();
-    if let Some(c) = slot.as_ref() {
-        c.set_cap(cap).await.map_err(err)?;
-    }
-    Ok(())
+    cache.set_cap(cap).await.map_err(err)?;
+    *slot = Some(cache.clone());
+    *state.cache_path.lock().expect("lock") = Some(path);
+    Ok(cache)
+}
+
+#[tauri::command]
+pub async fn cache_open(app: AppHandle, scope: String) -> Result<(), String> {
+    open_for(&app, &scope).await.map(|_| ())
 }
 
 #[tauri::command]

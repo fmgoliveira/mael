@@ -54,7 +54,7 @@ Empty by default (the web UI needs none). Nothing is allowed by wildcard. With `
   count (`9+` above nine, drawn in `badge.rs`). Closing the window hides it to the tray (setting).
 - **Toasts.** For new People and Invitations mail (not muted, not held by the Gatekeeper, not a
   snooze waking up), only while the window is not focused. Buttons: Done, Mark read, Reply. Done
-  and Mark read are sent as ops by the hidden window's JavaScript, so nothing opens. Toasts are
+  and Mark read are sent as ops (by the hidden window's JavaScript, or by Rust once the page is destroyed), so nothing opens. Toasts are
   made with `tauri-winrt-notification`: `tauri-plugin-notification` cannot show buttons on desktop.
 - **mailto.** The installer registers the `mailto` scheme. Windows still asks which app should
   handle it: choose Mael under *Settings → Apps → Default apps → Choose defaults by link type*.
@@ -101,8 +101,42 @@ start, the whole folder on exit. Browsers cannot do this: the attachment URL nee
 Target: under 150 MB idle across the app and its WebView2 processes. `desktop.yml` starts the built
 app on a Windows runner and writes the number to the job summary (at the sign-in screen, so it is
 a lower bound). Tactics in place: one WebView, a 3-connection SQLite pool, the editor loaded on
-demand, body cache capped, pop-out windows closed when done. Heavy work while hidden is handled by
-WebView2 pausing a hidden page; the sync socket stays connected.
+demand, body cache capped, pop-out windows closed when done.
+
+### The tray holds no WebView
+
+A hidden page still costs hundreds of MB (WebView2 keeps its processes), so after the main window
+has been hidden for 5 minutes (`lifecycle::RELEASE_AFTER`) its page is **destroyed** and the
+WebView2 processes exit. Only `mael.exe` stays: tray, toasts, updater, and the background sync in
+`headless.rs`. Nothing is lost while the page is gone:
+
+- **Sync.** Rust keeps the same websocket (`/events`) and applies `/changes` to the same SQLite
+  cache the page uses, so a new page starts from it and catches up. A `410` resets the cache like
+  the page does. After a drop it reconnects with the page's backoff; 90 s of silence counts as dead.
+- **Toasts.** Same rules as the page: new mail only (never the first sync), not muted, held by the
+  Gatekeeper or snoozed, not a snooze or reminder waking; then the notification policy (VIPs,
+  muted accounts, categories, quiet hours). `policy.rs` is a port of `web/src/lib/notify/`: keep
+  both in step. The page pushes its `notify.*` settings (`headless_prefs_set`), and Rust applies
+  later changes from `/changes`. One-time codes show in the toast. The badge counts like the
+  "All inboxes" view, in SQL (`Cache::unread_inbox_count`).
+- **Buttons.** Done and Mark read are queued as ops in the cache and sent from Rust, nothing
+  opens. Ops the page left unsent are sent too. Open and Reply (and `mailto:` links, the tray menu
+  and a second launch) create the page again and queue their action until it listens.
+- **Session.** The page owns the session while it exists and reports every change
+  (`session_sync`, saved in `session.json` in the config folder). While it is gone Rust refreshes
+  the tokens (one refresh at a time, the refresh token rotates). A new page gets Rust's copy
+  through an initialisation script before its own code runs. A refused refresh signs out: the next
+  page shows the sign-in screen.
+- **Settings and library changes** that arrive while the page is gone are kept in the cache
+  (`pending_extras`) and applied by the page when it starts.
+- **Kept alive instead:** the page stays while any pop-out is open, and when nobody is signed in.
+  Starting with `--minimized` (autostart) never creates a page when a session is saved.
+- The app does not exit when its last window is destroyed (`ExitRequested` without a code is
+  prevented); Quit in the tray still exits.
+
+Known limits: the quiet-hours UTC offset is the one last saved by a page, so a daylight-saving
+change while only the tray runs shifts that window by an hour until the window is opened once.
+Reopening after a destroy reloads the page (about a second or two), unlike a quick close and reopen.
 
 ## Not done in M5
 

@@ -1,4 +1,5 @@
 import type { Session, TokenStore } from '../api/client';
+import { syncSessionToShell } from '../platform/session';
 
 const KEY = 'mael.session';
 
@@ -17,9 +18,11 @@ export class LocalTokenStore implements TokenStore {
   }
   save(session: Session): void {
     localStorage.setItem(KEY, JSON.stringify(session));
+    syncSessionToShell(session);
   }
   clear(): void {
     localStorage.removeItem(KEY);
+    syncSessionToShell(null);
   }
 }
 
