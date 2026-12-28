@@ -6,9 +6,19 @@ import { isDesktop } from './index';
 import { parseMailto } from './mailto';
 import { toastsFor, type ToastRequest } from './notify';
 import { toastBodyWithCode } from '../mail/code';
-import { decide, policyFrom } from '../notify/policy';
+import {
+  decide,
+  policyFrom,
+  NOTIFY_CATEGORIES,
+  NOTIFY_MUTED_ACCOUNTS,
+  NOTIFY_VIPS,
+  NOTIFY_QUIET,
+} from '../notify/policy';
 import { settings } from '../settings.svelte';
 import { invoke, listen } from './tauri';
+import { library } from '../library/library.svelte';
+import { syncSessionToShell } from './session';
+import { tokenStore } from '../api';
 
 /** Settings kept by the Windows shell itself (the Rust side applies them). */
 export interface DesktopPrefs {
@@ -35,6 +45,7 @@ class Desktop {
   readonly popout = new URLSearchParams(location.search).get('popout');
 
   private links: string[] = [];
+  private actions: ToastAction[] = [];
   private started = false;
 
   /** Wires the shell's events to the UI. Safe to call once at start-up. */
@@ -43,11 +54,29 @@ class Desktop {
     this.started = true;
     this.prefs = await invoke<DesktopPrefs>('desktop_prefs_get');
     await listen<string>('mael://link', (url) => this.openLink(url));
-    await listen<ToastAction>('mael://toast-action', (a) => void this.toastAction(a));
+    await listen<ToastAction>('mael://toast-action', (a) => this.queueAction(a));
     await listen<string>('mael://update', (v) => (this.update = { kind: 'available', version: v }));
     for (const url of await invoke<string[]>('take_pending_links')) this.openLink(url);
+    // The shell holds the session for the background sync while no page exists: tell it ours.
+    syncSessionToShell(tokenStore.load());
     // The main window owns notifications and the tray; pop-outs only read and write.
     if (!this.popout) {
+      for (const a of await invoke<ToastAction[]>('take_pending_actions')) this.queueAction(a);
+      await this.applyMissed();
+      // The shell decides toasts by these settings while this page is gone.
+      $effect.root(() => {
+        $effect(() => {
+          const p = settings.prefs;
+          void invoke('headless_prefs_set', {
+            prefs: {
+              [NOTIFY_CATEGORIES]: p[NOTIFY_CATEGORIES],
+              [NOTIFY_MUTED_ACCOUNTS]: p[NOTIFY_MUTED_ACCOUNTS],
+              [NOTIFY_VIPS]: p[NOTIFY_VIPS],
+              [NOTIFY_QUIET]: p[NOTIFY_QUIET],
+            },
+          }).catch(() => {});
+        });
+      });
       mail.onNewMail = (threads) => void this.notify(threads);
       void invoke<string | null>('update_status').then((v) => {
         if (v) this.update = { kind: 'available', version: v };
@@ -61,9 +90,29 @@ class Desktop {
     this.flushLinks();
   }
 
+  /** A toast button was pressed; it runs once mail state is ready. */
+  private queueAction(a: ToastAction): void {
+    this.actions.push(a);
+    this.flushLinks();
+  }
+
+  /**
+   * What happened while the page was gone (the shell kept syncing): settings that changed on
+   * another device, and whether signatures, rules and the like moved.
+   */
+  private async applyMissed(): Promise<void> {
+    const missed = await invoke<{ settings: { key: string; value: unknown }[]; library: boolean }>(
+      'headless_take_pending',
+    ).catch(() => null);
+    if (!missed) return;
+    if (missed.settings.length) settings.applyRemote(missed.settings);
+    if (missed.library) void library.refresh();
+  }
+
   /** Called when mail state becomes ready, so links that arrived at launch are not lost. */
   flushLinks(): void {
     if (!auth.signedIn || !mail.ready) return;
+    for (const a of this.actions.splice(0)) void this.toastAction(a);
     for (const url of this.links.splice(0)) {
       const req = parseMailto(url);
       if (req) ui.compose(req);

@@ -4,6 +4,7 @@
 //! know every field, only the few it indexes. Message *bodies* live in their own table with a
 //! size budget and least-recently-used eviction; everything else is small and kept whole.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -217,6 +218,51 @@ impl Cache {
         Self::set_meta_in(&mut tx, "state", &json!(state)).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The cached summaries of `ids` (missing ones are absent from the map).
+    pub async fn threads_by_ids(&self, ids: &[String]) -> Result<HashMap<String, Value>> {
+        let mut out = HashMap::new();
+        for id in ids {
+            let json: Option<String> =
+                sqlx::query_scalar("SELECT json FROM row WHERE kind = 'threads' AND id = ?1")
+                    .bind(id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+            if let Some(j) = json {
+                out.insert(id.clone(), serde_json::from_str(&j)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Unread conversations in the inbox of any account: what the tray badge counts. Same rule as
+    /// the page's "all inboxes" view (not held by the Gatekeeper, filed in an inbox or brought back
+    /// by a reminder), worked out in SQL so a big mailbox is never loaded into memory.
+    pub async fn unread_inbox_count(&self) -> Result<u32> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM row t WHERE t.kind = 'threads'
+               AND json_extract(t.json, '$.unread') = 1
+               AND coalesce(json_extract(t.json, '$.screened'), 0) = 0
+               AND (json_extract(t.json, '$.wake_reason') = 'reminder'
+                    OR EXISTS (SELECT 1 FROM json_each(t.json, '$.labels') l
+                               JOIN row m ON m.kind = 'mailboxes' AND m.id = l.value
+                               WHERE json_extract(m.json, '$.role') = 'inbox'))",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u32::try_from(n).unwrap_or(0))
+    }
+
+    /// The addresses of the person's own accounts and identities, lower-cased.
+    pub async fn own_addresses(&self) -> Result<HashSet<String>> {
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT lower(json_extract(json, '$.email')) FROM row
+             WHERE kind IN ('accounts', 'identities') AND json_extract(json, '$.email') IS NOT NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 
     /// Messages of a thread, oldest first.

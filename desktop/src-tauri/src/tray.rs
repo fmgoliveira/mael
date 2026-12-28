@@ -4,17 +4,31 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{image::Image, AppHandle, Manager};
 
-use crate::{badge, links};
+use crate::{badge, lifecycle, links};
 
 const ID: &str = "main";
 
 /// Brings the main window to the front, un-hiding and un-minimising it.
 pub fn show_main(app: &AppHandle) {
+    lifecycle::shown(app);
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        raise(&w);
+        return;
     }
+    // The page was destroyed in the tray: create it again. Not on this thread: building a window
+    // from an event handler on the main thread deadlocks on Windows.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(w) = lifecycle::ensure_main(&app) {
+            raise(&w);
+        }
+    });
+}
+
+fn raise(w: &tauri::WebviewWindow) {
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
 }
 
 /// Creates the tray icon.

@@ -2,8 +2,8 @@
 //!
 //! `tauri-plugin-notification` cannot show action buttons on Windows, so toasts are made with
 //! `tauri-winrt-notification` (the library that plugin itself uses there). A button press comes
-//! back as a `mael://toast-action` event to the main window, whose JavaScript keeps running while
-//! the window is hidden, so "Done" archives the thread without opening anything.
+//! back through `actions`: to the page while it exists (its JavaScript keeps running while the
+//! window is hidden), otherwise handled here so "Done" archives the thread without opening anything.
 
 // Only the Windows build shows toasts, so elsewhere the toast helpers are unused (tests still run).
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -14,7 +14,7 @@ use tauri::{AppHandle, State};
 use crate::AppState;
 
 /// What the page asks to show.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Toast {
     pub thread_id: String,
     pub title: String,
@@ -54,7 +54,6 @@ pub fn decode(arg: Option<&str>, thread_id: &str) -> Option<Action> {
 
 #[cfg(windows)]
 fn show_toast(app: &AppHandle, t: &Toast) -> Result<(), String> {
-    use tauri::Emitter;
     use tauri_winrt_notification::Toast as Win;
 
     // An installed app uses its own identifier; a dev build borrows PowerShell's so toasts show at all.
@@ -71,11 +70,7 @@ fn show_toast(app: &AppHandle, t: &Toast) -> Result<(), String> {
         .text2(&t.detail)
         .on_activated(move |arg| {
             if let Some(a) = decode(arg.as_deref(), &thread_id) {
-                // A press on the toast itself surfaces the window at once; the page then opens the thread.
-                if a.action == "open" {
-                    crate::tray::show_main(&handle);
-                }
-                let _ = handle.emit_to("main", "mael://toast-action", a);
+                crate::actions::on_toast(&handle, a);
             }
             Ok(())
         });
@@ -93,6 +88,23 @@ fn show_toast(_app: &AppHandle, t: &Toast) -> Result<(), String> {
 }
 
 /// Shows a toast, unless notifications are switched off.
+pub fn show(app: &AppHandle, toast: &Toast) {
+    use tauri::Manager;
+    if !app
+        .state::<AppState>()
+        .prefs
+        .lock()
+        .expect("lock")
+        .notifications
+    {
+        return;
+    }
+    if let Err(e) = show_toast(app, toast) {
+        tracing::warn!("toast failed: {e}");
+    }
+}
+
+/// The page asks for a toast (the window is open but not focused).
 #[tauri::command]
 pub fn toast_show(app: AppHandle, state: State<'_, AppState>, toast: Toast) -> Result<(), String> {
     if !state.prefs.lock().expect("lock").notifications {

@@ -32,6 +32,11 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 rfd = "0.18.0"
+# Background sync while the window is closed to the tray (docs/desktop.md, "Memory budget").
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 drag = "2.2"
