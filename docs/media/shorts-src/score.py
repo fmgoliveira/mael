@@ -1,0 +1,128 @@
+"""Scores of the Shorts, on the instruments of ../three-bars-src/synth.py (no samples, no licences).
+
+Each score is a function that counts beats like its scene file does, so keep the two in step.
+Usage: python3 score.py <short> out.wav
+"""
+import sys, wave
+from pathlib import Path
+import numpy as np
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).parent.parent / 'three-bars-src'))
+from synth import *
+
+ROOT = {'F': 29, 'Db': 25, 'Eb': 27, 'Ab': 32, 'C': 24}
+CH = {'F': (53, 60, 68), 'Db': (53, 61, 68), 'Eb': (55, 63, 70), 'Ab': (56, 60, 63), 'C': (55, 60, 64)}
+HOOK = {'F': (72, 68, 75, 89), 'Db': (72, 68, 77, 89), 'Eb': (70, 67, 75, 91), 'Ab': (72, 68, 75, 92), 'C': (70, 67, 76, 91)}
+BL = [(0, 0, .22), (.75, 0, .2), (1.25, 12, .12), (1.5, 0, .22), (2.25, 0, .2), (2.5, 12, .12), (3.0, 7, .2), (3.5, 10, .2)]
+K, C, H, HO = kick(), clap(), hat(), hat(0.16, 22)
+
+
+def blip(m, d=.16, duty=.25):
+    """Square-wave blip of an old tennis game."""
+    t = tt(d); x = sum(np.sin(np.pi * n * duty) / n * np.cos(2 * np.pi * n * hz(m) * t) for n in range(1, min(24, int(15000 / hz(m)))))
+    return x * np.exp(-t * 16) * np.minimum(1, t / .001)
+
+
+class Score:
+    def __init__(s, bpm, beats):
+        s.beat = 60 / bpm; s.n = int(round(SR * s.beat * beats)); s.kicks = []
+        s.drums, s.low, s.music, s.air, s.fx = (np.zeros((2, s.n)) for _ in range(5))
+
+    def add(s, bus, x, b, g=1.0, pan=0.0):
+        o = int(b * s.beat * SR)
+        if o >= s.n or o < 0: return
+        x = np.atleast_2d(x); n = min(x.shape[1], s.n - o)
+        bus[0, o:o + n] += x[0, :n] * g * np.cos((pan + 1) * np.pi / 4) * 1.414
+        bus[1, o:o + n] += x[-1, :n] * g * np.sin((pan + 1) * np.pi / 4) * 1.414
+
+    def k(s, b, g=1.0): s.add(s.drums, K, b, g * .95); s.kicks.append((b, g))
+
+    def stabs(s, b, c, g=1.0, chords=True):
+        n = HOOK[c]
+        for i, o in enumerate((0, .75, 1.5)): s.add(s.music, stab([n[i], n[i] - 12] + (list(CH[c]) if chords else [])), b + o, .17 * g)
+        s.add(s.air, ping(n[3]), b + 2.5, .20 * g, .15)
+
+    def groove(s, b0, prog, hats=1, arp=False, g=1.0, hook=True):
+        for i, c in enumerate(prog):
+            b = b0 + 4 * i
+            for q in range(4):
+                s.k(b + q); s.add(s.drums, HO, b + q + .5, .17, .2)
+                if q % 2: s.add(s.drums, C, b + q, .40)
+            if hats > 1:
+                for x in range(16): s.add(s.drums, H, b + x / 4, (.13 if x % 4 else .05) * (1 if x % 2 else .7), .35 if x % 2 else -.35)
+            for o, iv, d in BL: s.add(s.low, bass(ROOT[c] + 12 + iv, d * 1.05), b + o, .40 * g)
+            if hook: s.stabs(b, c, g)
+            if arp:
+                seq = [HOOK[c][0], HOOK[c][2], HOOK[c][0] + 12, HOOK[c][1] + 12]
+                for x in range(16): s.add(s.air, pluck(seq[x % 4]), b + x / 4, .075, -.6 if x % 2 else .6)
+
+    def sweep(s, b, beats, g=.3, up=True):
+        u = np.linspace(0, 1, len(tt(beats * s.beat))); s.add(s.fx, noise_sweep(beats * s.beat, up) * (u if up else 1 - u) ** 2, b, g)
+
+    def roll(s, a, z, step, g0, g1):
+        for b in np.arange(a, z - 1e-6, step): s.add(s.drums, C, b, g0 + (g1 - g0) * (b - a) / (z - a))
+
+    def write(s, path, silent=(), loop=False):
+        """Mix: side-chain from the kicks, hall, echo, soft clip. `silent` lists (from, to) where only fx and the hall sound."""
+        N, t = s.n, np.arange(s.n) / SR; duck = np.ones(N)
+        for b, g in s.kicks:
+            o = int(b * s.beat * SR); n = min(int(.36 * SR), N - o); duck[o:o + n] = np.minimum(duck[o:o + n], 1 - .78 * g * np.exp(-np.arange(n) / SR * 11))
+        L = int(1.9 * SR); ir = band(rng.standard_normal((2, L)) * np.exp(-np.arange(L) / SR * 3.4), 260, 7500); ir /= np.sqrt((ir ** 2).sum(1, keepdims=True))
+        send = s.music * .30 + s.air * .60 + s.fx * .10 + band(s.drums, 1200) * .10; wet = np.stack([conv(send[c], ir[c]) for c in range(2)])
+        if loop: wet[:, :wet.shape[1] - N] += wet[:, N:]  # the hall of the last beat rings into the first
+        wet = wet[:, :N]; e = int(.75 * s.beat * SR); src = band(s.air * .5 + s.music * .16, 500, 6000); echo = np.zeros_like(src)
+        for i in range(1, 4): echo[:, i * e:] += (src[::-1] if i % 2 else src)[:, :-i * e] * .5 ** i
+        full = (s.music * 2.3 + s.air * 1.35 + wet * 1.35 + echo * 1.5) * duck + band(s.low, 45, None, 2) * .62 * (duck * .9 + .1) + band(s.low, 350, 4500, 2) * .75 * duck + s.drums * .80 + band(s.drums, 1500) * .75
+        g = np.ones(N); f = int(.012 * SR)
+        for a, z in silent: i, j = int(a * s.beat * SR), int(z * s.beat * SR); g[i:j] = 0; g[i - f:i] = np.linspace(1, 0, f)
+        full = full * g + wet * .4 * (1 - g) + s.fx * np.where(g < 1, 1, .4 + .6 * duck)
+        full = band(full, 28); full *= .92 / np.quantile(np.abs(full), .999); full = np.tanh(full * 1.25) / np.tanh(1.25) * .64
+        edge = np.minimum(1, np.minimum(t, N / SR - t) / .004); pcm = (np.clip(full * edge, -1, 1).T * 32767).astype('<i2')
+        with wave.open(path, 'wb') as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
+
+
+def tennis(path):
+    s = Score(140, 48); a = s.add
+    # 0-16 the rally: every hit is a kick and a blip (you low, Sam high); the gaps halve, the filter opens
+    hits = [0, 2, 4, 6, 7, 8, 9, 10, 11, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.25, 15.5, 15.75]
+    mel = [77, 84, 77, 84, 80, 87, 80, 87, 82, 89, 77, 84, 79, 86, 80, 87, 82, 89, 91]
+    a(s.fx, impact(1.6), 0, .34)
+    for i, b in enumerate(hits):
+        pan = -.25 if i % 2 == 0 else .25; s.k(b, 1.0 if b < 12 or b % 1 == 0 else .7); a(s.air, blip(mel[i]), b, .34, pan); a(s.air, blip(mel[i] + 12, .09), b + .06, .12, -pan); a(s.fx, clack(), b, .7, pan)
+        a(s.music, stab([mel[i] - 24, *CH['F' if i % 4 < 2 else 'Db']], .35, 2.2 - .07 * i), b, .15 + .004 * i, pan)
+    for b in range(16):
+        r = [41, 41, 37, 37, 39, 39, 36, 36][b // 2]
+        for q in range(4):
+            if (b + q / 4) not in hits: a(s.low, bass(r + (12 if q == 2 and b > 5 else 0), .1), b + q / 4, .20 + .016 * b)
+        a(s.drums, HO, b + .5, .10 + .006 * b)
+        if b % 2 and b > 1: a(s.drums, C, b, .30)
+        if b > 5:
+            for q in range(4): a(s.drums, H, b + q / 4, .05 + .006 * b, .3 if q % 2 else -.3)
+    s.roll(14, 16, .25, .08, .3); a(s.fx, riser(6, s.beat), 10, .34)
+    # 16-20 silence: a boom, a bouncing ball, a sigh
+    a(s.fx, impact(2.6), 16, .62)
+    for b, g, m in ((17, .42, 72), (17.62, .28, 73), (18.06, .18, 74), (18.36, .12, 75), (18.56, .06, 76)): a(s.fx, blip(m, .2), b, g); a(s.fx, clack(), b, g)
+    t = tt(1.1); a(s.fx, np.sin(2 * np.pi * np.cumsum(420 * 2 ** (-t * .9)) / SR) * np.sin(np.pi * t / 1.1) ** .6, 17.5, .05)
+    s.sweep(19, 1, .55); a(s.fx, blip(84, .12), 19.3, .2)
+    # 20-28 the day, then the gaps
+    a(s.fx, impact(), 20, .6); s.groove(20, ['F', 'Db'], 2, True)
+    for o in (0, .75, 1.5): a(s.fx, clack(), 20 + o, .7)
+    for i, b in enumerate((22.5, 23, 23.5)): a(s.air, ping((80, 84, 87)[i], 1.2), b, .22, (-.5, 0, .5)[i]); a(s.fx, clack(), b, .4)
+    for i, b in enumerate((24.75, 25.5, 26.5)): s.sweep(b - .6, .6, .22); a(s.fx, clack(), b, .9); a(s.air, ping((84, 87, 92)[i], .9), b, .20, .2)
+    # 28-34 send, toss, smash
+    a(s.fx, clack(), 28, 1.1); a(s.fx, impact(1.4), 28, .36); a(s.air, ping(89, 1.4), 28, .3); s.k(28)
+    t = tt(1.0 * s.beat); u = t / t[-1]; a(s.fx, np.sin(2 * np.pi * np.cumsum(500 * 2 ** (np.sin(np.pi * u) * 1.3)) / SR) * np.sin(np.pi * u), 28.95, .09); s.sweep(29, 1, .5)
+    a(s.fx, impact(3), 30, .75); a(s.fx, clack(), 30, 1.3); a(s.air, blip(65, .3), 30, .4); s.sweep(30, .8, .5, False); s.groove(30, ['F'], 2, True, hook=False)
+    for i in range(3): a(s.air, blip(84 + 5 * i, .2), 31 + i / 6, .26, .3)
+    # 34-38 game, set, meeting
+    a(s.fx, impact(2), 34, .5); s.groove(34, ['Eb'], 2, True, 1.15)
+    for i, o in enumerate((0, .75, 1.5)): a(s.fx, clack(), 34 + o, 1.0); a(s.fx, impact(1.2), 34 + o, .3)
+    s.roll(37, 38, .25, .1, .28)
+    # 38-48 closing card, and a pick-up into the first serve
+    a(s.fx, impact(3), 38, .62); s.groove(38, ['F', 'Db', 'Eb'], 1, True)
+    for i in range(3): a(s.fx, clack(), 38 + (0, .75, 1.5)[i], .6)
+    a(s.air, ping(89, 2.4), 40.5, .3); s.sweep(46.9, 1.1, .5); s.roll(47, 48, .25, .1, .28)
+    s.write(path, silent=[(16, 20), (28.9, 30)], loop=True)
+
+
+if __name__ == '__main__': globals()[sys.argv[1]](sys.argv[2])

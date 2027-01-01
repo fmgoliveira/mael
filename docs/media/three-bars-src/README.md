@@ -6,7 +6,7 @@
 - `features.js`: the scenes added for version 1.1 (newsletter cleanup, one-time codes, free slots, the "attached" check, Android widgets) and their mockups.
 - `ui.js`: mockups of the web, Windows and Android clients, drawn from `design/tokens.json`, the app's own icons and the logo paths.
 - `lib.js`: easing, springs, kinetic type, extruded slabs and textured quads in 3D (canvas 2D plus WebGL2, no libraries).
-- `audio.py`: the score, synthesised with numpy (no samples, no licences). Its hook is the logo: three stabs and a ping. `AT` shifts a section, as `CUTS` does for a scene; both must stay in step.
+- `synth.py` and `audio.py`: the instruments and the score, synthesised with numpy (no samples, no licences). Its hook is the logo: three stabs and a ping. `AT` shifts a section, as `CUTS` does for a scene; both must stay in step.
 - `render.mjs`: renders with Playwright's Chromium and encodes with ffmpeg.
 
 ```sh

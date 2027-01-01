@@ -6,15 +6,6 @@
  * places every scene in the film. The scenes of version 1.1 are in features.js.
  */
 const BPM = 128, BEATS = 152, DURATION = (BEATS * 60) / BPM;
-const GOLD_D = '#F0A800';
-const shake = (b, list, amp) => { const k = hit(b, list, 6) * amp; return [Math.sin(b * 61) * k, Math.cos(b * 47) * k]; };
-const fmt = (n) => Math.round(n).toLocaleString('en-US');
-function flood(b, at, x, y, paint, d = 0.55) { const p = P(b, at, d, E.out3); if (p >= 1) paint(); else withClipCircle(x, y, p * 2300, paint); }
-/** Text whose full stop is the gold dot. Returns the dot position. */
-function stopAt(s, size, x, y, align = 'center', wt = 800) { const w = measure(s, size, wt); const l = x - w * { left: 0, center: 0.5, right: 1 }[align]; return { x: l + w + size * 0.12, y: y - size * 0.075, r: size * 0.085 }; }
-/** Dot travelling from p to q as a hop that lands exactly at beat a + d. */
-function hop(b, p, q, a, d, height) { const u = clamp((b - a) / d); return { x: lerp(p.x, q.x, u), y: lerp(p.y, q.y, u) - 4 * height * u * (1 - u), r: lerp(p.r, q.r, u) }; }
-const land = (b, at) => { const k = hit(b, [at], 9); return [1 + 0.5 * k, 1 - 0.4 * k]; };
 
 // ---------------------------------------------------------------- 0-16: the noise
 const SLAM = [4, 6, 8], TOWER = [{ n: 'Work', c: C.work, v: 1204, x: -390 }, { n: 'Personal', c: C.personal, v: 862, x: 0 }, { n: 'That old one', c: C.old, v: 3310, x: 390 }];
@@ -345,17 +336,3 @@ function draw(b) {
   const pump = PUMP.some(([p, q]) => b >= p && b < q) ? 1 + 0.009 * kickEnv(b, 6) : 1; ctx.translate(CX, CY); ctx.scale(pump, pump); ctx.translate(-CX, -CY);
   const [at, scene, from] = CUTS.findLast((c) => b >= c[0]); scene(b - at + from);
 }
-/** Renders beat b into the output canvas, averaging `sub` exposures over `shutter` of a frame. */
-let out, octx, work;
-function setup(scale) { SCALE = scale; out = document.getElementById('out'); work = document.createElement('canvas'); for (const c of [out, work]) { c.width = W * scale; c.height = H * scale; } octx = out.getContext('2d', { alpha: false }); ctx = work.getContext('2d', { alpha: false }); }
-const probe = document.createElement('canvas'); probe.width = 192; probe.height = 108; const pctx = probe.getContext('2d', { willReadFrequently: true });
-const thumb = () => { pctx.drawImage(work, 0, 0, 192, 108); return pctx.getImageData(0, 0, 192, 108).data; };
-function expose(t) { ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.shadowColor = 'transparent'; draw((Math.min(t, DURATION - 1e-4) * BPM) / 60); }
-function render(t, fps = 60, sub = 1, shutter = 0.6) {
-  const at = (i) => t + (i / sub) * (shutter / fps), put = (i) => { octx.globalAlpha = 1 / (i + 1); octx.drawImage(work, 0, 0); };
-  expose(t); put(0); if (sub < 2) return;
-  // near-still frames need no blur: compare the first and last exposure before paying for the rest
-  const p = thumb(); expose(at(sub - 1)); const q = thumb(); let peak = 0; for (let i = 0; i < p.length; i++) peak = Math.max(peak, Math.abs(p[i] - q[i])); put(1);
-  if (peak > 5) for (let i = 1; i < sub - 1; i++) { expose(at(i)); put(i + 1); }
-}
-window.READY = (async () => { await Promise.all([400, 600, 800].flatMap((w) => [document.fonts.load(`${w} 40px Bricolage`), document.fonts.load(`${w} 40px Inter`)])); return true; })();

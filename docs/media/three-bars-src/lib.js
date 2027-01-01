@@ -1,5 +1,6 @@
 /* Small deterministic motion toolkit: easing, type, capsules, and textured quads in 3D (WebGL2). */
-const W = 1920, H = 1080, CX = W / 2, CY = H / 2, PERSP = 1900;
+/** The stage is 1920x1080 unless the page sets another size first (the Shorts are vertical). */
+const [W, H] = window.STAGE || [1920, 1080], CX = W / 2, CY = H / 2, PERSP = 1900;
 const TAU = Math.PI * 2;
 
 // ---------------------------------------------------------------- maths and easing
@@ -189,3 +190,30 @@ const GL = (() => {
   function flush(alpha = 1) { if (!dirty) return; ctx.save(); ctx.globalAlpha *= alpha; ctx.drawImage(cv, 0, 0, W, H); ctx.restore(); gl.clear(gl.COLOR_BUFFER_BIT); dirty = false; }
   return { quad, flush };
 })();
+
+// ---------------------------------------------------------------- shared by the scenes
+const GOLD_D = '#F0A800';
+const shake = (b, list, amp) => { const k = hit(b, list, 6) * amp; return [Math.sin(b * 61) * k, Math.cos(b * 47) * k]; };
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+function flood(b, at, x, y, paint, d = 0.55) { const p = P(b, at, d, E.out3); if (p >= 1) paint(); else withClipCircle(x, y, p * 2300, paint); }
+/** Text whose full stop is the gold dot. Returns the dot position. */
+function stopAt(s, size, x, y, align = 'center', wt = 800) { const w = measure(s, size, wt); const l = x - w * { left: 0, center: 0.5, right: 1 }[align]; return { x: l + w + size * 0.12, y: y - size * 0.075, r: size * 0.085 }; }
+/** Dot travelling from p to q as a hop that lands exactly at beat a + d. */
+function hop(b, p, q, a, d, height) { const u = clamp((b - a) / d); return { x: lerp(p.x, q.x, u), y: lerp(p.y, q.y, u) - 4 * height * u * (1 - u), r: lerp(p.r, q.r, u) }; }
+const land = (b, at) => { const k = hit(b, [at], 9); return [1 + 0.5 * k, 1 - 0.4 * k]; };
+
+// ---------------------------------------------------------------- frame loop; the page defines draw(beat), BPM and DURATION
+/** Renders beat b into the output canvas, averaging `sub` exposures over `shutter` of a frame. */
+let out, octx, work;
+function setup(scale) { SCALE = scale; out = document.getElementById('out'); work = document.createElement('canvas'); for (const c of [out, work]) { c.width = W * scale; c.height = H * scale; } octx = out.getContext('2d', { alpha: false }); ctx = work.getContext('2d', { alpha: false }); }
+const probe = document.createElement('canvas'); [probe.width, probe.height] = [W / 10, H / 10]; const pctx = probe.getContext('2d', { willReadFrequently: true });
+const thumb = () => { pctx.drawImage(work, 0, 0, probe.width, probe.height); return pctx.getImageData(0, 0, probe.width, probe.height).data; };
+function expose(t) { ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0); ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.shadowColor = 'transparent'; draw((Math.min(t, DURATION - 1e-4) * BPM) / 60); }
+function render(t, fps = 60, sub = 1, shutter = 0.6) {
+  const at = (i) => t + (i / sub) * (shutter / fps), put = (i) => { octx.globalAlpha = 1 / (i + 1); octx.drawImage(work, 0, 0); };
+  expose(t); put(0); if (sub < 2) return;
+  // near-still frames need no blur: compare the first and last exposure before paying for the rest
+  const p = thumb(); expose(at(sub - 1)); const q = thumb(); let peak = 0; for (let i = 0; i < p.length; i++) peak = Math.max(peak, Math.abs(p[i] - q[i])); put(1);
+  if (peak > 5) for (let i = 1; i < sub - 1; i++) { expose(at(i)); put(i + 1); }
+}
+window.READY = (async () => { await Promise.all([400, 600, 800].flatMap((w) => [document.fonts.load(`${w} 40px Bricolage`), document.fonts.load(`${w} 40px Inter`)])); return true; })();
