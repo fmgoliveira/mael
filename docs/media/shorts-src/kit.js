@@ -21,17 +21,18 @@ function shoved(lines, size, cx, cy, color, B, reach = 270) {
 }
 
 /** What the closing card says. Change it here for all five. */
-const END = { line: ['All your accounts', 'in one inbox'], small: 'Free, open source, self-hosted', cta: 'Full film linked below' };
+const END = { line: ['All your accounts', 'in one inbox'], small: 'Free, open source, self-hosted', url: 'github.com/fmgoliveira/mael', cta: 'Full film linked below' };
 /** Closing card, 10 beats from `t`: the bars land on the hook, the dot pings, and the card clears by beat 9. */
 function endCard(b, t) {
-  const u = b - t, H3 = HOOK, s = 10, ox = CX - 41 * s, oy = 500, out = P(u, 8.9, 0.5, E.in3), [sx, sy] = shake(u, H3.slice(0, 3), 16);
+  const u = b - t, H3 = HOOK, s = 10, ox = CX - 41 * s, oy = 470, out = P(u, 8.9, 0.5, E.in3), [sx, sy] = shake(u, H3.slice(0, 3), 16);
   fillBg(C.ink); glow(CX, 680, 1000, C.indigo, (0.5 * P(u, 0, 1) + 0.14 * hit(u, H3, 3)) * (1 - out)); pulse(u, C.indigo, 0.5, P(u, 0, 0.6) * (1 - out)); ctx.save(); ctx.translate(sx, sy);
   const mv = P(u, 2.45, 0.6, E.ioX), dx = (1 - mv) * (41 - 20.9) * s, dy = (1 - mv) * 220, B = markBars(ox + dx, oy + dy, s);
   B.forEach((m, i) => { const f = P(u, H3[i] - 0.22, 0.22, E.in3), k = hit(u, [H3[i]], 6); if (u < H3[i] - 0.22 || u > 8.9) return; m.y -= (1 - f) * 1300; bar({ ...dance(m, -0.16 * k + 0.16 * hookEnv(i, u) * (u > 3.5)), w: m.w * (1 + 0.3 * k) }); });
   ctx.save(); ctx.beginPath(); ctx.rect(ox, oy - 12 * s, 90 * s, 42.8 * s); ctx.clip(); ctx.translate(ox, oy + (1 - P(u, 2.85, 0.5) + out) * 60 * s); ctx.scale(s, s); ctx.fillStyle = C.white; ctx.fill(LOGO); ctx.restore();
-  END.line.forEach((l, i) => type(l, { b: u, in: 3 + i * 0.25, out: 8.7, size: 104, x: CX, y: 1010 + i * 112, stag: 0.015 }));
-  type(END.small, { b: u, in: 3.7, out: 8.7, size: 40, x: CX, y: 1200, wt: 480, fam: F.u, color: T.dark['ink-muted'], stag: 0.006 });
-  const c = spring(u, 4, 1.2, 5) * (1 - out), nod = Math.abs(Math.sin(u * Math.PI)) * 9; if (u > 4 && c > 0.02) { ctx.save(); ctx.translate(CX, 1330); ctx.scale(c, c); bar({ x: 0, y: 0, w: 690, h: 112, fill: C.gold }); ctx.textAlign = 'left'; setFont(ctx, 50, 760); ctx.fillStyle = C.ink; ctx.fillText(END.cta, -295, 17); ctx.strokeStyle = C.ink; ctx.lineWidth = 9; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(282, -24 + nod); ctx.lineTo(282, 20 + nod); ctx.moveTo(262, 2 + nod); ctx.lineTo(282, 22 + nod); ctx.lineTo(302, 2 + nod); ctx.stroke(); ctx.restore(); }
+  END.line.forEach((l, i) => type(l, { b: u, in: 3 + i * 0.25, out: 8.7, size: 104, x: CX, y: 960 + i * 108, stag: 0.015 }));
+  type(END.small, { b: u, in: 3.7, out: 8.7, size: 40, x: CX, y: 1136, wt: 480, fam: F.u, color: T.dark['ink-muted'], stag: 0.006 });
+  type(END.url, { b: u, in: 3.5, out: 8.7, size: fit([END.url], 900, 80, 760), x: CX, y: 1244, wt: 760, color: C.gold, stag: 0.01 });
+  const c = spring(u, 4, 1.2, 5) * (1 - out), nod = Math.abs(Math.sin(u * Math.PI)) * 9; if (u > 4 && c > 0.02) { ctx.save(); ctx.translate(CX, 1368); ctx.scale(c, c); bar({ x: 0, y: 0, w: 690, h: 112, fill: C.gold }); ctx.textAlign = 'left'; setFont(ctx, 50, 760); ctx.fillStyle = C.ink; ctx.fillText(END.cta, -295, 17); ctx.strokeStyle = C.ink; ctx.lineWidth = 9; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(282, -24 + nod); ctx.lineTo(282, 20 + nod); ctx.moveTo(262, 2 + nod); ctx.lineTo(282, 22 + nod); ctx.lineTo(302, 2 + nod); ctx.stroke(); ctx.restore(); }
   ctx.restore(); return { bars: B, dot: markDot(ox + dx, oy + dy, s) };
 }
 /** Ghost equaliser along the foot of a colour field: rhythm for the part the interface covers. */
