@@ -26,8 +26,14 @@ use mael_sync::supervisor::{AdapterFactory, Supervisor, SupervisorConfig};
 use state::AppState;
 use tracing_subscriber::EnvFilter;
 
-/// Version string reported by `mael-server --version` and the health endpoint.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version string reported by `mael-server --version`, the health endpoint, `/status` and backups.
+///
+/// Release images set `MAEL_VERSION` at compile time (the tag without its `v`, see
+/// `deploy/Dockerfile`); other builds report `<crate version>-dev`.
+pub const VERSION: &str = match option_env!("MAEL_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => concat!(env!("CARGO_PKG_VERSION"), "-dev"),
+};
 
 /// Installs the global `tracing` subscriber according to `config`.
 pub fn init_logging(config: &Config) -> anyhow::Result<()> {
