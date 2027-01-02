@@ -116,7 +116,7 @@ function sMatch(b) {
 
 // ---------------------------------------------------------------- 38-48: closing card, then back to the first serve
 function sClose(b) {
-  const E0 = endCard(b, 38), m = E0.dot, pr = hit(b, [40.5, 42.5, 44.5, 46.5], 3), go = P(b, 46.9, 0.98, E.io3), A = [paddleAt(-0.12, false), null, paddleAt(-0.12, true)];
+  const E0 = endCard(b, 38, true), m = E0.dot, pr = hit(b, [40.5, 42.5, 44.5, 46.5], 3), go = P(b, 46.9, 0.98, E.io3), A = [paddleAt(-0.12, false), null, paddleAt(-0.12, true)];
   if (b >= 46.9) [0, 2].forEach((i) => { bar({ ...mixBar({ ...E0.bars[i], rot: -Math.PI / 2, w: E0.bars[i].h, h: E0.bars[i].w, a: 1 }, A[i], go), rot: lerp(-Math.PI / 2, 0, go) }); });
   if (b < 39.7) return; const d = b < 40.5 ? hop(b, { x: 1160, y: 100, r: m.r }, m, 39.7, 0.8, 90) : b < 46.9 ? m : hop(b, m, { x: HITS[0].x, y: edge(HITS[0]), r: 40 }, 46.9, 0.98, 120);
   [40.5, 44.5].forEach((q) => { const u = (b - q) / 1.4; if (u > 0 && u < 1) ring(m.x, m.y, m.r + 320 * E.out3(u), 12 * (1 - u), C.gold, 1 - u); }); dot(d.x, d.y, d.r * (1 + 0.18 * pr), C.gold, ...land(b, 40.5));

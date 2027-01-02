@@ -1,0 +1,52 @@
+/*
+ * Short 3, "The tower": one camera move. 299 unread newsletters pile up past the clouds to the moon (the dot); the
+ * clean-up (Cleanup.svelte) brings them down and the camera falls back to a quiet street. 42 beats at 132 BPM.
+ */
+const BPM = 132, BEATS = 42, DURATION = (BEATS * 60) / BPM;
+const TOPB = 16, TICK = [20, 20.5, 21], PRESS = 22, GROUND = 27.5, OUT = 32, NN = 299, HIGH = 293, PITCH = 50, TX = 785, TW = 440, GY = 1560;
+/** Camera height in issues, and the height at which a street-level object with parallax k appears. */
+const alt = (b) => (b < 18 ? 3 + (HIGH - 3) * (0.5 * (clamp(b / TOPB) ** 2.2) + 0.5 * E.io3(clamp(b / TOPB) ** 1.15)) : b < PRESS ? HIGH : 3 + (HIGH - 3) * (1 - E.io3(clamp((b - PRESS - 0.1) / (GROUND - PRESS - 0.1)))));
+const SKYT = [[0, '#FF9E6B', '#FFD9A0'], [0.13, '#5B72DA', '#F2A98F'], [0.4, '#4A5BC4', '#9DB2FF'], [0.65, '#23265F', '#4A57B0'], [0.85, '#0C0E2A', '#252A63'], [1, '#090A1C', '#1A1D48']];
+function skyAt(f) { let i = 0; while (i < SKYT.length - 2 && f > SKYT[i + 1][0]) i++; const u = clamp((f - SKYT[i][0]) / (SKYT[i + 1][0] - SKYT[i][0])); return [mix(SKYT[i][1], SKYT[i + 1][1], u), mix(SKYT[i][2], SKYT[i + 1][2], u)]; }
+const NAMES = ['The Weekly Fold', 'Daily Deals', 'Gadget Hour'], PAPER = ['#FFFFFF', '#FFF1E6', '#FFE3D0'], INKS = [RUST, PLUM, C.indigo];
+const mag = (n) => tex('mag' + n, TW, PITCH - 4, (g, w, h) => { const s = n % 3; g.fillStyle = PAPER[(n + (n >> 2)) % 3]; rr(g, 0, 0, w, h, 12); g.fill(); g.fillStyle = INKS[s]; rr(g, 0, 0, 74, h, 12); g.fill(); g.fillRect(40, 0, 34, h); txt(g, NAMES[s], 96, 32, 27, C.ink, 640); txt(g, '#' + (40 + n * 7), w - 20, 32, 23, rgba(C.ink, 0.5), 520, { align: 'right' }); }, 1.5, 3);
+const cloud = (x, y, s, a) => { [[0, 0, 340, 90], [-70, -46, 190, 110], [60, -70, 200, 140]].forEach(([dx, dy, w, h]) => bar({ x: x + dx * s, y: y + dy * s, w: w * s, h: h * s, fill: '#fff', a })); };
+function world(b) {
+  const a = alt(b), f = (a - 3) / (HIGH - 3), [t0, t1] = skyAt(f), Y = (h, k = 1) => GY + (a - 3) * PITCH * k - h * PITCH * k * 1; fillBg(grad(0, 0, 0, H, t0, t1));
+  const st = P(f, 0.5, 0.3, E.lin); if (st > 0) for (let i = 0; i < 90; i++) { ctx.fillStyle = rgba(C.white, st * (0.3 + 0.6 * Math.abs(Math.sin(b * 1.3 + i)))); ctx.beginPath(); ctx.arc(rand(i) * W, (rand(i + 300) * 2100 + a * 9) % 2000, 2 + 3.4 * rand(i + 5), 0, TAU); ctx.fill(); }
+  // the moon is the dot, far behind everything
+  const my = 560 - (HIGH - a) * 26; if (my > -400 && b < 20) { const mr = 1 - P(b, 19.35, 0.4, E.io3); glow(TX, my, 620, C.gold, 0.45 * mr); dot(TX, my, 180 * mr); [[-50, -40, 34], [60, 30, 46], [-20, 80, 22]].forEach(([x, y, r]) => dot(TX + x * mr, my + y * mr, r * mr, GOLD_D)); }
+  // street: a skyline of bars
+  for (let L = 0; L < 2; L++) for (let i = 0; i < 9; i++) { const h = (L ? 360 : 620) + 300 * rand(i + L * 20), y = GY + 190 + Math.max(0, a - 3) * PITCH * (L ? 0.9 : 0.6); if (y - h < H) { const c = mix(t1, '#7A2F3A', L ? 0.75 : 0.35); bar({ x: 60 + i * 120 + L * 50, y: y - h / 2 + 200, w: 104, h: h + 400, r: 40, fill: c }); for (let q = 0; q < 4; q++) if (rand(i * 7 + q + L) > 0.45) bar({ x: 60 + i * 120 + L * 50, y: y - h + 80 + q * 74, w: 26, h: 34, r: 8, fill: C.gold, a: L ? 0.9 : 0.5 }); } }
+  for (let i = 0; i < 9; i++) cloud(600 + rand(i + 3) * 420, GY - (34 + i * 13) * PITCH * 0.7 + a * PITCH * 0.7, 0.9 + rand(i + 8), 0.85);
+  const gy = GY + 26 + (a - 3) * PITCH; if (gy < H) { ctx.fillStyle = '#4A1C2C'; ctx.fillRect(0, gy, W, H); }
+  // a plane and a satellite, made of bars
+  const py = 700 + (a - 150) * 34, px = 1250 - (b < 18 ? b - 8 : 99) * 300; if (py > -200 && py < H + 200) { ctx.save(); ctx.translate(px, py); ctx.rotate(0.06); bar({ x: 0, y: 0, w: 380, h: 74 }); bar({ x: 30, y: 30, w: 70, h: 220, rot: -0.9, fill: C.lilac }); bar({ x: 160, y: -50, w: 50, h: 120, rot: -0.5, fill: C.lilac }); for (let i = 0; i < 6; i++) dot(-120 + i * 40, -8, 9, C.indigo); ctx.restore(); }
+  const qx = -300 + (a - 205) * 17; if (b < 18 && qx > -300 && qx < 900) { ctx.save(); ctx.translate(qx, 1340 - qx * 0.25); ctx.rotate(0.5 + b * 0.05); bar({ x: 0, y: 0, w: 110, h: 110, r: 24, fill: C.white }); [-1, 1].forEach((q) => { bar({ x: q * 170, y: 0, w: 190, h: 90, r: 14, fill: C.sky }); }); dot(0, 0, 20); ctx.restore(); }
+  return { a, Y };
+}
+function tower(b, a) {
+  const boom = b - PRESS; if (boom > 0) return; const base = (n) => GY + (a - 3) * PITCH - n * PITCH, sway = Math.sin(b * 1.7) * 10 * P(b, 6, 8, E.lin);
+  for (let n = Math.max(0, Math.floor(a - 20)); n < NN; n++) { const y = base(n); if (y < -80) break; const gap = b < TOPB ? clamp((y + 60) / 620) : 1, q = E.out3(gap), side = n % 2 ? 1 : -1, lean = sway * clamp((1700 - y) / 1700) ** 2 * 2, tk = b >= 20 ? hit(b, [TICK[n % 3]], 4) * 24 : 0; ctx.save(); ctx.translate(TX + (rand(n) - 0.5) * 46 + lean + tk + (1 - q) * side * 900, y - (1 - q) * 160); ctx.rotate((1 - q) * side * 0.9 + (rand(n + 9) - 0.5) * 0.02); ctx.fillStyle = rgba(C.ink, 0.16); rr(ctx, -TW / 2 + 10, -PITCH / 2 + 12, TW, PITCH, 12); ctx.fill(); blit(mag(n % 24), -TW / 2, -PITCH / 2); ctx.restore(); }
+}
+const SND = [['The Weekly Fold', '142 mails · 2% opened'], ['Daily Deals', '96 mails · 0% opened'], ['Gadget Hour', '61 mails · 2% opened']], CW = 900, CH = 690;
+const cleanTex = (n) => tex('clean' + n, CW, CH, (g, w, h) => { const k = T.light; face(g, w, h); SND.forEach(([s, t], i) => { const y = 40 + i * 150, on = i < n; if (on) { g.fillStyle = k['accent-soft']; rr(g, 24, y - 8, w - 48, 136, 26); g.fill(); } g.fillStyle = on ? k.accent : '#fff'; g.strokeStyle = on ? k.accent : k['line-strong']; g.lineWidth = 5; rr(g, 56, y + 32, 56, 56, 15); g.fill(); g.stroke(); if (on) icon(g, 'check', 61, y + 37, 46, '#fff', 3); txt(g, s, 146, y + 54, 46, k.ink, 660); txt(g, t, 146, y + 102, 35, k['ink-muted']); });
+  g.fillStyle = k.line; g.fillRect(24, 500, w - 48, 3); txt(g, n + ' selected', 48, 608, 36, k['ink-muted'], 560); g.fillStyle = rgba(k.ink, 0.07); rr(g, 268, 548, 300, 92, 22); g.fill(); txt(g, 'Unsubscribe', 418, 607, 40, k.ink, 600, { align: 'center' }); g.fillStyle = k.accent; rr(g, 596, 548, 256, 92, 22); g.fill(); txt(g, 'Both', 724, 608, 43, k['on-accent'], 660, { align: 'center' }); }, 1.5, 100);
+function draw(b) {
+  if (b >= OUT) { closing(b, OUT, () => draw(0)); return; }
+  const shk = shake(b, [PRESS, GROUND], 34); ctx.save(); ctx.translate(...shk); const { a } = world(b); tower(b, a);
+  // left column: the count
+  const n = Math.round(lerp(24, NN, clamp((a - 3) / (HIGH - 3)))), tone = (c) => mix('#3A1230', c, P(a, 42, 3, E.lin)), out = P(b, 19.3, 0.4, E.in3); if (b < 19.8) { ctx.save(); ctx.translate(-out * 700, 0); const k = b < TOPB ? kickEnv(b, 6) * 0.05 : 0.16 * hit(b, [TOPB], 4); setFont(ctx, 270 * (1 + k), 800); ctx.fillStyle = tone(C.white); ctx.fillText(String(n), 50, 480); setFont(ctx, 82, 760); ctx.fillText('unread', 60, 580); ctx.fillText('newsletters', 60, 662); ctx.restore(); }
+  [['Taller than you', 0.9, 4.4], ['Above the roofs', 4.6, 7.2], ['Above the clouds', 7.4, 10], ['Hello, pilot', 10.2, 12.4], ['Leaving Earth', 12.6, 15.6]].forEach(([s, i, o]) => { const w = s.split(' '), l = w.length > 2 ? [w.slice(0, -1).join(' '), w.at(-1)] : w; l.forEach((x, q) => type(x, { b, in: i + q * 0.1, out: o, size: 76, x: 60, y: 830 + q * 82, align: 'left', color: tone(C.gold), wt: 760, stag: 0.012 })); });
+  type('You opened', { b, in: 16.7, out: 19.2, size: 88, x: 60, y: 850, align: 'left', color: C.gold }); type('four', { b, in: 17.5, out: 19.2, size: 220, x: 52, y: 1040, align: 'left', color: C.gold, mode: 'slam' });
+  // the clean-up
+  if (b > 19.2 && b < PRESS + 0.9) { const inn = spring(b, 19.3, 1, 5), go = P(b, PRESS + 0.1, 0.5, E.in3), c = TICK.filter((t) => b >= t).length, pr = P(b, PRESS - 0.1, 0.1, E.in3) * (1 - P(b, PRESS, 0.2)); type('Clean up', { b, in: 19.5, out: PRESS, size: 200, x: CX, y: 430, stag: 0.02 }); ctx.save(); ctx.translate(CX, 900 + (1 - inn) * 1300 + go * 1500 + pr * 14); ctx.rotate((1 - inn) * 0.15 + go * 0.4); blit(cleanTex(c), -CW / 2, -CH / 2); ctx.restore(); }
+  const bx = (i) => ({ x: 174, y: 900 - CH / 2 + 100 + i * 150, r: 34 }), both = { x: 860, y: 1150, r: 34 }; if (b > 19.3 && b < PRESS + 0.25) { const d = b < 20 ? hop(b, { x: TX, y: 560, r: 60 }, bx(0), 19.4, 0.6, 120) : b < 20.5 ? hop(b, bx(0), bx(1), 20, 0.5, 70) : b < 21 ? hop(b, bx(1), bx(2), 20.5, 0.5, 70) : hop(b, bx(2), both, 21.15, 0.85, 240); ball(d.x, d.y, d.r, C.gold, land(b, b < 20.5 ? 20 : b < 21 ? 20.5 : b < 21.5 ? 21 : PRESS)); }
+  // the fall: paper everywhere
+  if (b >= PRESS && b < 31) { const u = b - PRESS, e = P(b, GROUND - 0.8, 1.6, E.lin); if (u < 0.8) { ring(both.x, both.y, 60 + 1700 * E.out3(u / 0.8), 60 * (1 - u / 0.8), C.gold, 1 - u / 0.8); } rush(99999 - u * 2600, 0.35 * (1 - P(b, GROUND - 1, 1, E.lin)) * P(b, PRESS + 0.5, 1, E.lin));
+    for (let i = 0; i < 64; i++) { const sp = 380 + 620 * rand(i + 4), x0 = TX + (rand(i) - 0.5) * 300, x = lerp(x0, rand(i + 50) * W, E.out3(clamp(u / 1.2))) + Math.sin(u * 2 + i) * 60, y = i < 32 ? 1900 - i * 60 - u * sp * (0.3 + u * 0.35) : H + 200 + (i - 32) * 110 - u * sp * 0.9; if (y < -120 || e >= 1) continue; ctx.save(); ctx.globalAlpha = 1 - e; ctx.translate(x, y); ctx.rotate(u * (rand(i + 9) - 0.5) * 5); const s = 0.6 + rand(i + 2) * 0.9; ctx.scale(s, s * Math.cos(u * 3 * (0.5 + rand(i + 12)) + i)); blit(mag(i % 24), -TW / 2, -PITCH / 2); ctx.restore(); } }
+  const U = 'Unsubscribed', us = fit([U], 900, 220); const pl = (y, h, w, at, c) => { const p = spring(b, at, 1.2, 5), o = P(b, 26.8, 0.35, E.in3); if (b > at && o < 1) { ctx.save(); ctx.translate(CX, y); ctx.rotate(-0.03); solid({ x: 0, y: 0, w: w * p * (1 - o), h: h * (1 - o * 0.5), r: 44, fill: c }, 18); ctx.restore(); } }; pl(662, 250, 1020, PRESS + 0.42, RUST); pl(846, 130, 880, 24.1, C.ink);
+  type(U, { b, in: PRESS + 0.5, out: 26.8, size: us, x: CX, y: 720, mode: 'slam' }); type('and swept to Trash', { b, in: 24.2, out: 26.8, size: 92, x: CX, y: 874, color: C.gold, stag: 0.015 });
+  const q = 'Quiet', e = stopAt(q, 300, CX - 20, 800); type(q, { b, in: 28, out: 31.3, size: 300, x: CX - 20, y: 800, stag: 0.05 }); if (b > 27.6) { const d = b < 29 ? hop(b, { x: 1160, y: 200, r: 60 }, e, 28.2, 0.8, 120) : e, f = P(b, 31.3, 0.5, E.in3); ball(d.x, d.y, d.r * (1 - f), C.gold, land(b, 29)); } ctx.restore();
+  if (b > 31.4) { const p = P(b, 31.4, 0.6, E.in3); ctx.fillStyle = C.ink; ctx.fillRect(0, H * (1 - p), W, H); }
+}
